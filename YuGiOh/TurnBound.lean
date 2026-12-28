@@ -4114,6 +4114,7 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
     · exact State.core_modifyPlayer (fun _ => rfl) (State.core_missTiming h1)
     · exact h1
   · exact Nat.le_trans (State.removeSpellTraps_core _ _ _ false) (State.removeSpellTraps_core _ _ _ false)
+  · exact Nat.le_trans (State.removeMonsters_core _ _ _ false) (State.removeMonsters_core _ _ _ false)
   · exact absurd ⟨_, rfl⟩ hm
   · exact Nat.le_trans (State.stripMats_core _ _ _) (State.stripMats_core _ _ _)
   · exact Nat.le_refl _
@@ -6593,8 +6594,7 @@ theorem PickCost.payRest_weight (k : PickCost) (h t : List Nat) (p : Player) : (
   split
   · exact Nat.le_refl _
   · exact Nat.le_refl _
-  · simp only [Player.weight]
-    omega
+  · split <;> simp only [Player.weight] <;> omega
   · simp only [Player.weight]
     omega
 
@@ -6602,7 +6602,11 @@ theorem PickCost.payRest_fields (k : PickCost) (h t : List Nat) (p : Player) :
     (k.payRest h t p).monsters = p.monsters ∧ (k.payRest h t p).spellTraps = p.spellTraps ∧
       (k.payRest h t p).effectsLeft = p.effectsLeft := by
   unfold PickCost.payRest
-  split <;> exact ⟨rfl, rfl, rfl⟩
+  split
+  · exact ⟨rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl⟩
 
 /-- 支付代价：预算不会增加 -/
 theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).weight ≤ p.weight := by
@@ -6724,6 +6728,15 @@ theorem Cost.pay_weight_discarded (c : Cost) (d : List Nat) (p : Player) :
     have := length_pickIdxs_add_dropIdxs d p.hand 0
     have := stCount_dropIdxs_le d p.hand 0
     omega
+  | pick k =>
+    by_cases hk : k.how = .discard
+    · have := length_pickIdxs_add_dropIdxs (picksIn 2 d) p.hand 0
+      have := stCount_dropIdxs_le (picksIn 2 d) p.hand 0
+      have := length_dropIdxs_le (picksIn 3 d) p.deck 0
+      have := stCount_dropIdxs_le (picksIn 3 d) p.deck 0
+      simp only [Cost.pay, PickCost.payRest, Cost.discarded, hk, Player.weight, beq_self_eq_true, ↓reduceIte]
+      omega
+    · simpa [Cost.discarded, hk] using Cost.pay_weight (.pick k) d p
   | _ => simpa [Cost.discarded] using Cost.pay_weight _ d p
 
 /-- 火灵术-「红」的伤害、继承之力的攻击力、非常食的基本分在发动时定下来：结算时预算最多增加的不变 -/
@@ -6744,6 +6757,83 @@ theorem Effect.fit_growth (e : Effect) {g : CardFilter → CardFilter} (hg : ∀
   | more m => cases m <;> rfl
   | search f lock fromGrave => cases fromGrave <;> simp only [Effect.fit, Effect.growth, hg, Effect.safe]
   | _ => rfl
+
+/-- 填进数值，效果的「重量」不会增加（以卡为对象的效果只取前几张） -/
+theorem Effect.fill_growth (e : Effect) (n : Nat) : (e.fill n).growth ≤ e.growth := by
+  cases e with
+  | bounceCards fs up deck =>
+    simp only [Effect.fill, Effect.growth, List.length_take]
+    exact Nat.mul_le_mul_left _ (Nat.min_le_right _ _)
+  | more m => cases m <;> exact Nat.le_refl _
+  | _ => exact Nat.le_refl _
+
+theorem Effect.fill_safe (e : Effect) (n : Nat) : (e.fill n).safe = e.safe := by
+  cases e with
+  | more m => cases m <;> rfl
+  | _ => rfl
+
+theorem Effect.fit_safe (e : Effect) (g : CardFilter → CardFilter) : (e.fit g).safe = e.safe := by
+  cases e with
+  | more m => cases m <;> rfl
+  | search f lock fromGrave => cases fromGrave <;> rfl
+  | _ => rfl
+
+/-- 按代价算出来的效果（`Meter.apply`）的「重量」不超过卡片上写的 -/
+theorem Meter.apply_growth (z : Meter) (cs : List Paid) (e : Effect) : (z.apply cs e).growth ≤ e.growth := by
+  unfold Meter.apply
+  split
+  · exact Nat.le_refl _
+  · exact Nat.le_of_eq (e.fit_growth fun f => Tie.fit_sort ..)
+  · exact e.fill_growth _
+
+theorem Meter.apply_safe (z : Meter) (cs : List Paid) (e : Effect) : (z.apply cs e).safe = e.safe := by
+  unfold Meter.apply
+  split
+  · rfl
+  · exact e.fit_safe _
+  · exact e.fill_safe _
+
+/-- 怪兽的起动效果按代价算出来的，和当作一般的效果来算一样 -/
+theorem TrigEffect.fill_toEffect (e : TrigEffect) (n : Nat) : (e.fill n).toEffect = e.toEffect.fill n := by
+  cases e with
+  | more m => cases m <;> rfl
+  | _ => rfl
+
+theorem TrigEffect.fit_toEffect (e : TrigEffect) (g : CardFilter → CardFilter) :
+    (e.fit g).toEffect = e.toEffect.fit g := by
+  cases e with
+  | more m => cases m <;> rfl
+  | _ => rfl
+
+theorem Meter.trig_toEffect (z : Meter) (cs : List Paid) (e : TrigEffect) :
+    (z.trig cs e).toEffect = z.apply cs e.toEffect := by
+  unfold Meter.trig Meter.apply
+  split
+  · rfl
+  · exact e.fit_toEffect _
+  · exact e.fill_toEffect _
+
+theorem State.cardEval_growth (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) (e : Effect) :
+    (s.cardEval fromHand i c d e).growth ≤ e.growth := by
+  unfold State.cardEval
+  split
+  · exact Nat.le_refl _
+  · exact Meter.apply_growth ..
+
+theorem State.quickEval_growth (s : State) (who : Side) (q : QuickAbility) (ts : List Nat) :
+    (s.quickEval who q ts).growth ≤ q.effect.growth := by
+  unfold State.quickEval
+  split
+  · exact Nat.le_refl _
+  · exact Meter.apply_growth ..
+
+theorem State.ignEval_growth (s : State) (m : Monster) (g : IgnAbility) (ts : List Nat) :
+    (s.ignEval m g ts).toEffect.growth ≤ 86 * g.effect.units := by
+  unfold State.ignEval IgnAbility.eval
+  split
+  · exact IgnEffect.eval_growth ..
+  · rw [Meter.trig_toEffect]
+    exact Nat.le_trans (Meter.apply_growth ..) (IgnEffect.eval_growth ..)
 
 /-- 以作为代价的怪兽为基准（`Card.tie`），效果的「重量」不变 -/
 theorem Card.tied_growth (c : Card) (d : List Nat) (p : Player) (e : Effect) : (c.tied d p e).growth = e.growth := by
@@ -7599,6 +7689,8 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
     split at h
     · contradiction
     · rename_i e t' he
+      obtain ⟨e0, he0, rfl⟩ := State.pickEval_some he
+      have hle := s.cardEval_growth fromHand i c d e0
       split at h
       · rename_i hcan
         split at h
@@ -7610,9 +7702,10 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
             have hfee : c.fee ≤ (s.player s.priority).effectsLeft := by
               simp only [State.canActivate, State.condOk, Bool.and_eq_true, decide_eq_true_eq] at hcan
               exact hcan.2.1.2.2.2
-            refine State.pushLink_budget _ _ _ _ _ _ _ _ hi hok hfee (Card.pick_growth_leave he) ?_
-            have h1 := (c.feeOf_growth e).2
-            have h2 := Card.pick_fee he
+            have h0 := Card.pick_growth_leave he0
+            refine State.pushLink_budget _ _ _ _ _ _ _ _ hi hok hfee (by omega) ?_
+            have h1 := (c.feeOf_growth e0).2
+            have h2 := Card.pick_fee he0
             omega
       · contradiction
 
@@ -8003,8 +8096,7 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
                 omega
             have hch : (s.payIgn i g ts).chain = s.chain :=
               (State.modifyPlayer_chain' _ _ _).trans (State.payAct_wc ..).2
-            have hes := IgnEffect.eval_growth g.effect
-              ((pickIdxs (g.cost.tributeIdxs ts) s.me.monsters).map (s.atkOf .mine)).sum (s.atkOf .mine m)
+            have hes := s.ignEval_growth m g ts
             have hun : g.units = g.effect.units + (!g.bounded).toNat + (g.follow.any Follow.picks).toNat := rfl
             generalize s.payIgn i g ts = s3 at hp hp2 hch ⊢
             have h0 : windowWeight (some Event.activation) = 0 := rfl
@@ -8080,12 +8172,14 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ts
                   generalize q.cost = c at hd
                   cases c <;> simp_all [IgnCost.discards, IgnCost.handCost, Cost.cards] <;> omega
                 omega
-            have hg := Effect.growth_units q.effect
-            rw [← Effect.named_growth q.effect (some m.id), ← Effect.bound_growth _ r] at hg
+            have hg := Nat.le_trans (s.quickEval_growth s.priority q ts) (Effect.growth_units q.effect)
+            rw [← Effect.named_growth (s.quickEval s.priority q ts) (some m.id), ← Effect.bound_growth _ r] at hg
             have hun : q.units = q.effect.units + (!q.bounded).toNat + (q.follow.any Follow.picks).toNat := rfl
             have hhv : (q.follow.any Follow.picks && ((none : Option TrigEffect).isSome ||
-                ((q.effect.named (some m.id)).bound r).safe)).toNat ≤ (q.follow.any Follow.picks).toNat := by
-              cases q.follow.any Follow.picks <;> cases ((q.effect.named (some m.id)).bound r).safe <;> decide
+                (((s.quickEval s.priority q ts).named (some m.id)).bound r).safe)).toNat ≤
+                (q.follow.any Follow.picks).toNat := by
+              cases q.follow.any Follow.picks <;>
+                cases (((s.quickEval s.priority q ts).named (some m.id)).bound r).safe <;> decide
             have hch : (s.payQuick s.priority i q ts).chain = s.chain := (State.payAct_wc ..).2
             have hwb0 : 0 ≤ s.windowBudget := Nat.zero_le _
             have hwin : windowWeight (some (s.window.getD .activation)) =

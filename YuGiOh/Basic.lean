@@ -512,6 +512,9 @@ structure MonsterFilter where
   came : Came := .any
   /-- 不是这个系列的怪兽。废铁搜索鸟（「废铁」怪兽以外） -/
   notSeries : Option String := none
+  /-- 以它为对象破坏的效果结算时再看一次：还是表侧表示，等级还在范围里（`MonsterFilter.stillOk`；ygopro 的
+  `tc:IsFaceup() and tc:IsLevelBelow(e:GetLabel())`）。碎纸机器人 -/
+  held : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -724,6 +727,8 @@ inductive SpecCond where
   | special
   /-- 攻击力或者守备力是 `n`。电子龙·次代星（2100） -/
   | stat (n : Nat)
+  /-- 攻击力和守备力加起来是 `n`（连接怪兽没有守备力，不满足）。魂之造型家（`Tie.total`） -/
+  | total (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -2049,6 +2054,10 @@ inductive More where
   /-- 选场上的 1 张满足 `f` 的卡破坏（不取对象；没有这样的卡的话什么都不做）。`burn` 为真时，破坏的是怪兽的话给与对方
   它的攻击力数值的伤害。只作为后半句（`Next.pick`）：龙星的九支、阿努比斯的裁决（`burn`） -/
   | wreck (f : FieldFilter) (burn : Bool := false)
+  /-- 双方场上（`f.side`）满足 `f`、现在的攻击力（`dfn` 为真的话是守备力；连接怪兽没有守备力，不满足）在 `cap` 以下的怪兽全部破坏
+  （没有对象，结算时看；没有这样的怪兽的话不能发动）。`cap` 是按代价算的（`Meter`）。
+  摩门、爆裂龙息（双方场上，守备力） -/
+  | raze (f : MonsterFilter) (cap : Nat) (dfn : Bool := false)
   /-- 把卡变成超量素材（`Stack`） -/
   | stack (k : Stack)
   /-- 取除超量素材（`Strip`）。取除的素材送去持有者的墓地 -/
@@ -2750,6 +2759,38 @@ structure Tie where
   atk : Bool := false
   /-- 卡名是它的卡名后面加上这个。爆裂模式（「/爆裂体」） -/
   suffix : Option String := none
+  /-- 攻击力和守备力的合计相同（卡上写的；连接怪兽没有守备力，不行）。魂之造型家 -/
+  total : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 作为代价付出的卡，看它的什么来算效果的数值（`Meter.of`） -/
+inductive Gauge where
+  /-- 张数 -/
+  | count
+  /-- 现在的攻击力（ygopro 的 `GetAttack`；手卡、墓地的怪兽是卡上写的） -/
+  | atk
+  /-- 原本的攻击力（`GetBaseAttack`） -/
+  | base
+  /-- 卡上写的攻击力（`GetTextAttack`） -/
+  | text
+  /-- 等级（场上的怪兽看现在的） -/
+  | level
+  /-- 连接标记的数量 -/
+  | link
+  deriving Repr, DecidableEq
+
+/-- **按代价算出来的效果**（「把那只怪兽的攻击力数值……」「每除外 1 张……」「和那只怪兽相同等级……」）：卡片上写的效果是样子，
+发动的时候按作为代价付出的卡把数值（`Effect.fill`）或者条件（`tie`，`Effect.fit`）填进去（`Meter.apply`）。
+数值是付出的卡的 `of` 加起来，除以 `per`（舍去小数），乘 `times`，加 `plus`：
+宝石骑士·红玉（攻击力）、食魂者 巴祖（每除外 1 张 300：`times`）、电磁轨道炮（攻击力每 1000 一张：`per`）、
+魔救之救碎（解放的数量 +1：`plus`） -/
+structure Meter where
+  of : Gauge := .count
+  times : Nat := 1
+  per : Nat := 1
+  plus : Nat := 0
+  /-- 不是填数值，是让效果的卡和付出的第一张卡有这样的关系。异虫女王（等级在它以下）、电子人博士（等级、属性相同） -/
+  tie : Option Tie := none
   deriving Repr, DecidableEq
 
 /-- 后半句要再选的卡和前半句的卡有什么关系（`Kin.fit`） -/
@@ -3137,6 +3178,8 @@ inductive Among where
 inductive PickHow where
   /-- 送去墓地（不算丢弃）：去不了墓地的怪兽不可以（`Monster.payable`） -/
   | send
+  /-- 丢弃（只用于手卡）：「被丢弃时」的效果诱发（`Cost.discarded`）。冰结界之龙 天枪龙（丢弃最多 2 张） -/
+  | discard
   /-- 解放 -/
   | tribute
   /-- 表侧表示除外 -/
@@ -3164,6 +3207,11 @@ structure PickCost where
   how : PickHow := .send
   /-- 选 `n` 张以上。机甲大炮（手卡的机械族怪兽 1 只以上） -/
   more : Bool := false
+  /-- `more` 的话最多这么多张。冰结界之龙 天枪龙（1 张或者 2 张） -/
+  most : Option Nat := none
+  /-- 自己的墓地也可以（`deck` 是假的时候用：墓地的第 `i` 张的编号和卡组的一样，`pickDeck i`），除外的代价。
+  食魂者 巴祖（最多 3 只怪兽）、龙咬虫（手卡、场上、墓地） -/
+  grave : Bool := false
   /-- 自己场上的怪兽要全部选上。真魔兽 加泽特（自己场上的怪兽全部解放） -/
   all : Bool := false
   /-- 起动效果的代价（`IgnCost.pick`）：不能选发动的怪兽自己（「这张卡以外的」）。霞之谷的祈祷师 -/
@@ -3301,6 +3349,12 @@ structure IgnAbility where
   /-- 「这张卡有……在作为超量素材的场合，得到以下效果」（`Monster.hasMat`；发动时看，支付代价之前）。
   诱发效果的是 `TrigAbility.mat`（混沌超量 机装魔人 引擎天将） -/
   mat : Option CardFilter := none
+  /-- 效果的数值按代价算（`Meter`，`IgnAbility.eval`）。宝石骑士·红玉 -/
+  meter : Option Meter := none
+  /-- 只能在主要阶段 1 发动。暗黑俯冲轰炸机 -/
+  main1 : Bool := false
+  /-- 「这张卡攻击表示存在的场合」（只在发动时看）。城堡之门 -/
+  stand : Bool := false
   deriving Repr, DecidableEq
 
 /-- 代价里有解放 -/
@@ -3379,6 +3433,8 @@ structure QuickAbility where
   perBattle : Bool := false
   /-- 「这张卡有……在作为超量素材的场合，得到以下效果」（和 `IgnAbility.mat` 一样） -/
   mat : Option CardFilter := none
+  /-- 效果的数值按代价算（`Meter`，`QuickAbility.eval`）。假面英雄 光牙 -/
+  meter : Option Meter := none
   deriving Repr, DecidableEq
 
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
@@ -3405,7 +3461,8 @@ def pickHand (i : Nat) : Nat := 4 * i + 2
 /-- 自己卡组的第 `i` 张卡作为代价的编号 -/
 def pickDeck (i : Nat) : Nat := 4 * i + 3
 
-/-- 选的编号 `d` 里区域 `z` 的那些，在那个区域里是第几张（0 是怪兽区，1 是魔法与陷阱区，2 是手卡，3 是卡组） -/
+/-- 选的编号 `d` 里区域 `z` 的那些，在那个区域里是第几张（0 是怪兽区，1 是魔法与陷阱区，2 是手卡，3 是卡组，
+`PickCost.grave` 的话是墓地） -/
 def picksIn (z : Nat) (d : List Nat) : List Nat := (d.filter (· % 4 == z)).map (· / 4)
 
 /-- 发动的代价 -/
@@ -5064,6 +5121,8 @@ structure Card where
   /-- 特殊召唤的怪兽以作为代价离场（丢弃）的那只怪兽为基准（魔法陷阱卡；`Card.tied`）：发动时那样的怪兽就要有。
   孵化、突然变异、爆裂模式 -/
   tie : Option Tie := none
+  /-- 发动这张卡的效果的数值按代价算（`Meter`，`Card.eval`）。奇策 -/
+  meter : Option Meter := none
   deriving Repr, DecidableEq
 
 /-- 这张卡的「发动和处理时都要满足的条件」：怪兽的，或者魔法陷阱卡的发动的 -/

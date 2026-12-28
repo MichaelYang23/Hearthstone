@@ -1484,6 +1484,7 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
     · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h.removeMonsters.removeMonsters.missTiming
     · exact h.removeMonsters.removeMonsters
   · exact h.removeSpellTraps.removeSpellTraps
+  · exact h.removeMonsters.removeMonsters
   · exact h.stack who _ _ x
   · exact h.stripMats.stripMats
   · exact h

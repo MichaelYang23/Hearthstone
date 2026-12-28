@@ -103,7 +103,7 @@ def State.ignitions (s : State) : List Action :=
       | some g =>
         (s.me.payWays i m g.cost).flatMap fun ts =>
           (if g.effect.targeted then
-              (s.payIgn i g ts).targetChoices ++ (s.payIgn i g ts).multiChoices (g.effect.eval 0).toEffect
+              (s.payIgn i g ts).targetChoices ++ (s.payIgn i g ts).multiChoices (s.ignEval m g ts).toEffect
             else [none]).map (Action.ignite i ts)
       | none => []
     | none => []
@@ -207,7 +207,8 @@ def State.quicksOf (s : State) (i : Nat) : List Action :=
     | some q =>
       ((s.player s.priority).payWays i m q.cost).flatMap fun ds =>
         (if q.effect.targeted then
-            (s.payQuick s.priority i q ds).targetChoices ++ (s.payQuick s.priority i q ds).multiChoices q.effect
+            (s.payQuick s.priority i q ds).targetChoices ++
+              (s.payQuick s.priority i q ds).multiChoices (s.quickEval s.priority q ds)
           else [none]).map fun t => Action.quick i t ds
     | none => []
   | none => []
@@ -237,10 +238,10 @@ def Target.inAlt (k : Nat) : Option Target → Option Target
   | some t => some (.altAt k t)
 
 /-- 「从以下效果选择 1 个发动」的卡 `c` 发动第 2 个起的效果的所有对象选择（`Target.inAlt`）：
-每个效果的每个对象（以复数的卡为对象的效果另外加上 `State.multiChoices`）。别的卡没有 -/
-def State.altChoices (s : State) (c : Card) : List (Option Target) :=
+每个效果的每个对象（以复数的卡为对象的效果另外加上 `State.multiChoices`；`g` 是按代价填数值，`State.cardEval`）。别的卡没有 -/
+def State.altChoices (s : State) (c : Card) (g : Effect → Effect) : List (Option Target) :=
   (List.range c.alt.length).flatMap fun k =>
-    (s.targetChoices ++ ((c.altEffect k).map s.multiChoices).getD []).map (Target.inAlt k)
+    (s.targetChoices ++ ((c.altEffect k).map fun e => s.multiChoices (g e)).getD []).map (Target.inAlt k)
 
 /-- 发动卡 `c` 时从手卡、场上、卡组里选的代价（`Cost.pick`）、取除超量素材的代价（`Cost.detach`）的所有选法 -/
 def Cost.picks (c : Cost) (p : Player) : List (List Nat) :=
@@ -258,7 +259,9 @@ def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : Lis
       ((s.player s.priority).leave fromHand i c).spellTraps.length ++
     c.kind.cost.picks ((s.player s.priority).leave fromHand i c)).flatMap fun d =>
     let ts := s.targetState fromHand i c d
-    (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD [] ++ ts.altChoices c).map fun t => (d, t)
+    let g := s.cardEval fromHand i c d
+    (ts.targetChoices ++ (c.kind.effect?.map fun e => ts.multiChoices (g e)).getD [] ++ ts.altChoices c g).map
+      fun t => (d, t)
 
 /-- 墓地的效果另外的代价的所有选法（`n` 是手卡的张数，`g` 是墓地别的卡的张数）：丢弃（除外）`k` 张手卡、
 除外 `k` 张墓地的卡的话每一组 `k` 张（编号从小到大），否则不选（从手卡、场上选的见 `Cost.picks`） -/
@@ -1682,8 +1685,8 @@ theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pi
     exact Or.inl ⟨he', rfl⟩
 
 theorem State.mem_altChoices {ts : State} {c : Card} {k : Nat} {e : Effect} {t : Option Target}
-    (hk : c.altEffect k = some e) (hm : t ∈ ts.targetChoices ++ ts.multiChoices e) :
-    Target.inAlt k t ∈ ts.altChoices c := by
+    {g : Effect → Effect} (hk : c.altEffect k = some e) (hm : t ∈ ts.targetChoices ++ ts.multiChoices (g e)) :
+    Target.inAlt k t ∈ ts.altChoices c g := by
   unfold State.altChoices
   refine List.mem_flatMap.2 ⟨k, List.mem_range.2 (Card.altEffect_lt hk), List.mem_map.2 ⟨t, ?_, rfl⟩⟩
   rw [hk]
@@ -1692,8 +1695,8 @@ theorem State.mem_altChoices {ts : State} {c : Card} {k : Nat} {e : Effect} {t :
 theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
     t ∈ (s.targetState fromHand i c d).targetChoices ++
-      (c.kind.effect?.map (s.targetState fromHand i c d).multiChoices).getD [] ++
-      (s.targetState fromHand i c d).altChoices c := by
+      (c.kind.effect?.map fun e => (s.targetState fromHand i c d).multiChoices (s.cardEval fromHand i c d e)).getD [] ++
+      (s.targetState fromHand i c d).altChoices c (s.cardEval fromHand i c d) := by
   unfold State.activateCard at h
   split at h
   · contradiction
@@ -1706,7 +1709,8 @@ theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t :
       | none => simp [hrf] at h
       | some r =>
         have hm := State.target_mem_choices hr hrf
-        rcases Card.pick_cases hp with ⟨he, rfl⟩ | ⟨k, hk, rfl⟩
+        obtain ⟨e0, hp0, rfl⟩ := State.pickEval_some hp
+        rcases Card.pick_cases hp0 with ⟨he, rfl⟩ | ⟨k, hk, rfl⟩
         · rw [he]
           exact List.mem_append_left _ hm
         · exact List.mem_append_right _ (State.mem_altChoices hk hm)
@@ -1764,7 +1768,18 @@ theorem PickCost.mem_choices {k : PickCost} {p : Player} {d : List Nat} (h : (Co
     | none => simp [hl] at hq
     | some x => exact lt_length_of_getElem? hl
   unfold PickCost.okAt at hok
-  split at hok <;> simp only [Bool.and_eq_true] at hok <;> have := key _ _ hok.2 <;> omega
+  split at hok
+  case h_4 =>
+    split at hok
+    · have := key _ _ hok
+      omega
+    · simp only [Bool.and_eq_true] at hok
+      have := key _ _ hok.2
+      omega
+  all_goals
+    simp only [Bool.and_eq_true] at hok
+    have := key _ _ hok.2
+    omega
 
 /-- 取除超量素材的代价的合法选法都列出来了 -/
 theorem Cost.mem_detach {k : Nat} {p : Player} {d : List Nat} (h : (Cost.detach k).ok p d = true) :
@@ -1902,12 +1917,54 @@ theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a o :
     (e.eval a o).targeted = false := by
   cases e <;> simp_all [IgnEffect.targeted, IgnEffect.eval, TrigEffect.targeted]
 
-/-- 取对象的起动效果以复数的卡为对象的选法和解放的怪兽、这张卡的攻击力无关 -/
-theorem IgnEffect.eval_multi (s : State) {e : IgnEffect} (he : e.targeted = true) (a b o p : Nat) :
-    s.multiChoices (e.eval a o).toEffect = s.multiChoices (e.eval b p).toEffect := by
-  cases e with
-  | trig _ | sendBelow _ | vs _ => rfl
-  | halfTributeAtk => simp [IgnEffect.targeted] at he
+/-- 数值按代价填进去、关系按代价定下来（`Meter`）之后，取不取对象不变 -/
+theorem TrigEffect.fill_targeted (e : TrigEffect) (n : Nat) : (e.fill n).targeted = e.targeted := by
+  unfold TrigEffect.fill
+  split <;> rfl
+
+theorem TrigEffect.fit_targeted (e : TrigEffect) (g : CardFilter → CardFilter) :
+    (e.fit g).targeted = e.targeted := by
+  unfold TrigEffect.fit
+  split <;> rfl
+
+theorem Meter.trig_targeted (z : Meter) (cs : List Paid) (e : TrigEffect) :
+    (z.trig cs e).targeted = e.targeted := by
+  unfold Meter.trig
+  split
+  · rfl
+  · exact TrigEffect.fit_targeted ..
+  · exact TrigEffect.fill_targeted ..
+
+theorem Effect.fill_targeted (e : Effect) (n : Nat) : (e.fill n).targeted = e.targeted := by
+  unfold Effect.fill
+  split <;> rfl
+
+theorem Effect.fit_targeted (e : Effect) (g : CardFilter → CardFilter) : (e.fit g).targeted = e.targeted := by
+  unfold Effect.fit
+  split <;> rfl
+
+theorem Meter.apply_targeted (z : Meter) (cs : List Paid) (e : Effect) :
+    (z.apply cs e).targeted = e.targeted := by
+  unfold Meter.apply
+  split
+  · rfl
+  · exact Effect.fit_targeted ..
+  · exact Effect.fill_targeted ..
+
+theorem State.ignEval_targeted (s : State) (m : Monster) {g : IgnAbility} (he : g.effect.targeted = false)
+    (ts : List Nat) : (s.ignEval m g ts).targeted = false := by
+  unfold State.ignEval IgnAbility.eval
+  split
+  · exact IgnEffect.eval_targeted he _ _
+  · rw [Meter.trig_targeted]
+    exact IgnEffect.eval_targeted he _ _
+
+theorem State.quickEval_targeted (s : State) (who : Side) (q : QuickAbility) (ts : List Nat) :
+    (s.quickEval who q ts).targeted = q.effect.targeted := by
+  unfold State.quickEval
+  split
+  · rfl
+  · exact Meter.apply_targeted ..
 
 theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m.detachOk n ds = true) :
     ds ∈ combos n (List.range m.xyzMats.length) := by
@@ -2046,11 +2103,10 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
             cases hte : g.effect.targeted with
             | true =>
               simp only [↓reduceIte]
-              rw [IgnEffect.eval_multi _ hte 0 _ 0 _]
               exact List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩
             | false =>
               simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [TrigEffect.refFor_untargeted (IgnEffect.eval_targeted hte _ _) hr]
+              rw [TrigEffect.refFor_untargeted (State.ignEval_targeted _ _ hte _) hr]
               exact List.mem_singleton_self _
           · contradiction
         · contradiction
@@ -2113,7 +2169,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
               exact List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩
             | false =>
               simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [Effect.refFor_untargeted hte hr]
+              rw [Effect.refFor_untargeted ((State.quickEval_targeted ..).trans hte) hr]
               exact List.mem_singleton_self _
           · contradiction
         · contradiction

@@ -333,6 +333,16 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「with a different name from the cards you control」（命运女郎呼召）是 `SummonFrom.fresh`。
 只能用某个系列的卡的效果特殊召唤的怪兽（「龙辉巧」怪兽）：`MonsterSpec.only` 写系列名，那些卡的效果写 `calls := some "Drytron"`。
 
+由代价决定大小的效果（`paid`、`PAID_DOES`）：代价和后面的句子分开读，效果里要填的数先写 0，`meter := some { of := …, times := …, per := …, plus := … }` 写怎么算：
+「this card gains 1000 ATK for each」（爆炎集合体 地球之魂）是张数（`of` 不写），`times := 1000`；「gains ATK equal to the ATK that Tributed monster had on the field」（宝石骑士·红玉）是 `.atk`，
+「original ATK」有的是 `.base`（刚鬼 固定眼镜蛇），有的是卡上写的 `.text`（城堡之门、弹射战士），照 ygopro 的脚本；「equal to the Tributed monster's Level on the field x 200」（暗黑俯冲轰炸机）是 `.level` 和 `times := 200`；
+「1 card on the field for every 1000 original ATK」（电磁轨道炮）是 `per := 1000`；「equal to that number +1」（魔救之救碎）是 `plus := 1`；「equal to its Link Rating」（零日冲击波）是 `.link`。
+「then target the same number of cards your opponent controls」（冰结界之龙 天枪龙、冰结界之龙 光枪龙、猞猁连接杀手、隐蔽射击）是 `.destroyCards`、`.bounceCards`，对象正好是那个数量。
+「destroy all face-up monsters with DEF equal to or less than the ATK of the Tributed card」（摩门、爆裂龙息）是 `More.raze`。
+「with the same Level that the Tributed monster had」「but with a different original name」这样和付出的怪兽比较的（异虫女王、电子人博士、苦涩的默札、燕贝、怒气土器）是 `meter` 的 `tie`；
+「whose combined original ATK/DEF equals …」（魂之造型家）是 `total := true`。
+代价是「up to 2」「up to 3」的写 `PickCost.most`，「any number of」的只写 `more := true`，从墓地除外的写 `grave := true`，丢弃手卡的写 `how := .discard`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

@@ -998,6 +998,17 @@ import YuGiOh.TurnBound
 * **更多的条件**：「自己墓地的怪兽只有……」（森之圣兽 绿叶独角兽、毒蛇苏生；`GraveCond.holds_only`、`State.ignite_piles`），和自己场上的卡
   卡名不同（命运女郎呼召；`State.newName_monster`、`State.newName_spellTrap`），先破坏自己的卡的话看它离开以后的空位
   （`State.mateOk_leaves`、`State.quickEffect_mate`）。
+* **由代价决定大小的效果**（`Meter`）：数值按支付代价**之前**付出的卡算（`State.cardEval_meter`、`State.ignEval_meter`）：
+  解放的怪兽看在场上的攻击力（宝石骑士·红玉；`State.paidCards_tribute`），丢弃的手卡、除外的墓地的怪兽看卡上写的
+  （`State.paidCards_discard`、`State.paidCards_banishGY`），也可以是张数、等级、连接标记的数量（`Meter.num_count`、
+  `Meter.num_one`）。「以那个数量的卡为对象」不能多也不能少（冰结界之龙 天枪龙；`State.refFor_destroyCards_paid`）。
+* **和付出的卡比较的条件**：同一个种族（同族感电病毒；`Meter.trig_race`）、攻击力·守备力的合计相同（魂之造型家；
+  `Tie.fit_total`）；攻击力、守备力、等级在那个数值以下的怪兽结算的时候再看一次（武装龙 LV5、碎纸机器人；
+  `State.sendOff_outgrown`、`MonsterFilter.stillOk_held`），全部破坏的（摩门；`More.raze`）不包括连接怪兽
+  （`State.razeHits_link`），没有可以破坏的怪兽就不能发动（`State.moreAim_raze`）。
+* **更多的代价和条件**：最多几张（`PickCost.lenOk_most`）、从墓地除外（`Cost.pay_pick_grave`）、丢弃任意数量的手卡
+  （`Cost.discarded_pick_discard`），主要阶段 1（暗黑俯冲轰炸机；`State.ignIf_main1`）、攻击表示（城堡之门；
+  `State.ignIf_stand`）。
 -/
 
 namespace YuGiOh
@@ -2639,6 +2650,7 @@ theorem State.Frame.more (s : State) (who : Side) (m : More) (r : Option Ref) (x
         (State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.refl s))))
     · exact State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.refl s))
   · exact State.Frame.removeSpellTraps (State.Frame.removeSpellTraps (State.Frame.refl s))
+  · exact State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.refl s))
   · exact State.Frame.stack s who _ _ x
   · exact State.Frame.stripMats (State.Frame.stripMats (State.Frame.refl s))
   · exact State.Frame.refl s
@@ -3730,7 +3742,11 @@ theorem PickCost.payRest_frame (k : PickCost) (h t : List Nat) (p : Player) :
     (k.payRest h t p).normalSummoned = p.normalSummoned ∧ (k.payRest h t p).cannotAttack = p.cannotAttack ∧
       (k.payRest h t p).locked = p.locked ∧ (k.payRest h t p).oaths = p.oaths := by
   unfold PickCost.payRest
-  split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  split
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- 支付代价不改变怪兽区（丢弃的是手卡） -/
 theorem Cost.pay_frame (c : Cost) (d : List Nat) (p : Player) :
@@ -6977,7 +6993,8 @@ theorem State.step_pending_pop {s s' : State} {a : Action} {p : Pend} {ps : List
     · contradiction
   | _ => simp [State.pendStep] at hc
 
-@[simp] theorem Cost.exiled_nil (c : Cost) : c.exiled [] = [] := by cases c <;> rfl
+@[simp] theorem Cost.exiled_nil (c : Cost) : c.exiled [] = [] := by
+  cases c <;> first | rfl | simp [Cost.exiled, picksIn]
 
 /-- 没有从墓地除外的代价的话，下面的各环不变 -/
 @[simp] theorem State.chainShift_nil (s : State) (who : Side) : s.chainShift who [] = s.chain := by
@@ -9658,7 +9675,7 @@ theorem State.targetState_reborn {s : State} {i : Nat} {c : Card} {d : List Nat}
 /-- 不过**支付代价之前墓地里就要有可以选的卡**（官方的补充说明）：自己墓地里没有满足条件的卡的话不能发动，
 即使作为代价丢弃的卡满足条件 -/
 theorem State.recover_needs_target {s : State} {fromHand : Bool} {i : Nat} {t t' : Option Target} {d : List Nat}
-    {c : Card} {srcId : Option Nat} {f : CardFilter} (he : c.pick t = some (.recover f, t'))
+    {c : Card} {srcId : Option Nat} {f : CardFilter} (he : s.pickEval fromHand i c d t = some (.recover f, t'))
     (hg : (s.player s.priority).grave.any (f.matches ·.lying) = false) :
     s.activateCard fromHand i t d c srcId = none := by
   unfold State.activateCard
@@ -9673,7 +9690,7 @@ theorem State.recover_needs_target {s : State} {fromHand : Bool} {i : Nat} {t t'
 不能发动，即使送去墓地的那只满足条件 -/
 theorem State.reborn_needs_target {s : State} {fromHand : Bool} {i : Nat} {t t' : Option Target} {d : List Nat}
     {c : Card} {srcId : Option Nat} {own dfn neg : Bool} {f : CardFilter} {lim : AtkLimit}
-    (he : c.pick t = some (.reborn own f dfn neg .grave lim, t'))
+    (he : s.pickEval fromHand i c d t = some (.reborn own f dfn neg .grave lim, t'))
     (hg : ∀ side, (s.player side).grave.any (f.matches ·.lying) = false) :
     s.activateCard fromHand i t d c srcId = none := by
   have h : ∀ side (g : Card → Bool), (s.player side).grave.any (fun c => f.matches c.lying && g c) = false := by
@@ -15965,7 +15982,8 @@ theorem State.resolve_destroyCards_gone (s : State) (who side : Side) (fs : List
 /-- **发动的盖放的卡不能以自己为对象**：对象（以复数的卡为对象的话，其中的一张）是编号为 `j` 的这张卡自己的话
 不能发动（发动之后它就不在魔法与陷阱区了；ygopro 的 `SelectTarget` 排除 `e:GetHandler()`） -/
 theorem State.activateCard_hitsSelf {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
-    {c : Card} {j : Nat} {e : Effect} {r : Option Ref} {t' : Option Target} (he : c.pick t = some (e, t'))
+    {c : Card} {j : Nat} {e : Effect} {r : Option Ref} {t' : Option Target}
+    (he : s.pickEval fromHand i c d t = some (e, t'))
     (hr : (s.targetState fromHand i c d).refFor s.priority e t' = some r) (hj : Ref.hitsSelf r (some j) = true) :
     s.activateCard fromHand i t d c (some j) = none := by
   unfold State.activateCard
@@ -15982,7 +16000,7 @@ theorem Ref.hitsSelf_cards {ids : List Nat} {j : Nat} (h : j ∈ ids) :
 /-- **大风暴、邪神之大灾害不算自己**：盖放的卡（编号 `j`）发动「破坏魔法与陷阱区的全部卡」的效果，范围里除了它自己
 没有卡的话不能发动（ygopro：`Duel.IsExistingMatchingCard(...,1,c)`） -/
 theorem State.activateCard_onlySelf {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
-    {c : Card} {j : Nat} {e : Effect} {t' : Option Target} (he : c.pick t = some (e, t'))
+    {c : Card} {j : Nat} {e : Effect} {t' : Option Target} (he : s.pickEval fromHand i c d t = some (e, t'))
     (ho : s.onlySelf s.priority e (some j) = true) :
     s.activateCard fromHand i t d c (some j) = none := by
   unfold State.activateCard
@@ -16410,11 +16428,11 @@ theorem Card.altEffect_monster {c : Card} {spec : MonsterSpec} (h : c.kind = .mo
     c.altEffect k = none := by
   simp [Card.altEffect, h]
 
-/-- **发动**：发动的是选的效果（`Card.pick`）：按那个效果和它的对象判断能不能发动（`State.canActivate`、
-`State.refFor`），加入连锁的也是那个效果（`State.pushLink`） -/
+/-- **发动**：发动的是选的效果（`Card.pick`；数值按代价算好，`State.pickEval`）：按那个效果和它的对象判断能不能发动
+（`State.canActivate`、`State.refFor`），加入连锁的也是那个效果（`State.pushLink`） -/
 theorem State.activateCard_pick {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
     {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
-    ∃ e t' r, c.pick t = some (e, t') ∧ s.canActivate fromHand i c t' d = true ∧
+    ∃ e t' r, s.pickEval fromHand i c d t = some (e, t') ∧ s.canActivate fromHand i c t' d = true ∧
       (s.targetState fromHand i c d).refFor s.priority e t' = some r ∧
       x = s.pushLink fromHand i c e r srcId d := by
   unfold State.activateCard at h
@@ -16431,13 +16449,14 @@ theorem State.activateCard_pick {s x : State} {fromHand : Bool} {i : Nat} {t : O
         · exact ⟨e, t', r, hp, hc, hr, (Option.some.inj h).symm⟩
     · contradiction
 
-/-- 以 `.alt k` 发动的话，加入连锁的是第 `k + 2` 个效果 -/
+/-- 以 `.alt k` 发动的话，加入连锁的是第 `k + 2` 个效果（数值按代价算好，`State.cardEval`） -/
 theorem State.activateCard_alt {s x : State} {fromHand : Bool} {i : Nat} {k : Nat} {d : List Nat} {c : Card}
     {srcId : Option Nat} (h : s.activateCard fromHand i (some (.alt k)) d c srcId = some x) :
-    ∃ e r, c.altEffect k = some e ∧ x = s.pushLink fromHand i c e r srcId d := by
+    ∃ e r, c.altEffect k = some e ∧ x = s.pushLink fromHand i c (s.cardEval fromHand i c d e) r srcId d := by
   obtain ⟨e, t', r, hp, -, -, rfl⟩ := State.activateCard_pick h
-  simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at hp
-  obtain ⟨e', he, rfl, rfl⟩ := hp
+  obtain ⟨e, hp0, rfl⟩ := State.pickEval_some hp
+  simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at hp0
+  obtain ⟨e', he, rfl, rfl⟩ := hp0
   exact ⟨e', r, he, rfl⟩
 
 /-- 没有第 `k + 2` 个效果（`Card.altEffect` 是 `none`：卡只有 `k + 1` 个以下的效果，或者是怪兽卡）的话
@@ -16446,7 +16465,7 @@ theorem State.activateCard_no_alt {s : State} {fromHand : Bool} {i : Nat} {k : N
     {srcId : Option Nat} (h : c.altEffect k = none) (t : Target) :
     s.activateCard fromHand i (some (.alt k)) d c srcId = none ∧
       s.activateCard fromHand i (some (.altAt k t)) d c srcId = none := by
-  simp [State.activateCard, Card.pick, h]
+  simp [State.activateCard, State.pickEval, Card.pick, h]
 
 /-- **闪电风暴的发动条件**：「自己场上没有表侧表示的卡存在的场合才能发动」（`Card.ifNoFaceUp`）的卡，
 自己的怪兽区或者魔法与陷阱区（场地区、灵摆区也算）有表侧表示的卡的话不能发动（选哪个效果都一样） -/
@@ -16494,6 +16513,23 @@ theorem State.ignite_turnSet_onFlip {s : State} {i : Nat} {ts : List Nat} {tg : 
   have hc : m.spec.canTurnSet = false := by simp [MonsterSpec.canTurnSet, ht, hw]
   simp [State.ignite, hm, hg, he, hc, State.selfOk]
 
+/-- 没有要按代价填的数值、也不选卡的效果，写不写 `Meter` 都一样 -/
+theorem Meter.trig_plain (z : Meter) (cs : List Paid) {e : TrigEffect} (h1 : ∀ n, e.fill n = e)
+    (h2 : ∀ g, e.fit g = e) : z.trig cs e = e := by
+  unfold Meter.trig
+  split
+  · rfl
+  · exact h2 _
+  · exact h1 _
+
+theorem State.ignEval_plain (s : State) (m : Monster) {g : IgnAbility} (ts : List Nat) {e : TrigEffect}
+    (he : g.effect = .trig e) (h1 : ∀ n, e.fill n = e) (h2 : ∀ g, e.fit g = e) : s.ignEval m g ts = e := by
+  unfold State.ignEval IgnAbility.eval
+  rw [he]
+  split
+  · rfl
+  · exact Meter.trig_plain _ _ h1 h2
+
 /-- **「把这张卡变成里侧守备表示」记着的是发动的怪兽自己**（不是对象，`IgnEffect.selfRef`）：
 加入连锁的这一环的效果是 `Effect.turnSet`，结算时它还表侧表示在场上的话变成里侧守备表示（`Monster.turnSet`） -/
 theorem State.ignite_turnSet_ref {s x : State} {i : Nat} {ts : List Nat} {tg : Option Target} {m : Monster}
@@ -16502,13 +16538,13 @@ theorem State.ignite_turnSet_ref {s x : State} {i : Nat} {ts : List Nat} {tg : O
     ∃ l rest, x.chain = l :: rest ∧ l.effect = .turnSet ∧ l.ref = some (.monster m.id) ∧ l.mon = some m.id := by
   unfold State.ignite at h
   rw [hm] at h
-  simp only [hg] at h
+  simp only [hg, s.ignEval_plain m ts he (fun _ => rfl) (fun _ => rfl)] at h
   split at h
   · split at h
     · split at h
       · simp only [Option.some.injEq] at h
         subst h
-        exact ⟨_, _, rfl, by simp [he, IgnEffect.eval, TrigEffect.toEffect, Effect.named, Effect.bound],
+        exact ⟨_, _, rfl, by simp [TrigEffect.toEffect, Effect.named, Effect.bound],
           by simp [IgnEffect.selfRef, he], rfl⟩
       · contradiction
     · contradiction
@@ -17944,11 +17980,18 @@ theorem State.isTop_lastAttacker : ({ s with lastAttacker := x } : State).isTop 
   unfold State.isTop State.topStat
   rw [ha, hd, hp]
 
+theorem State.razeHits_lastAttacker : ({ s with lastAttacker := x } : State).razeHits = s.razeHits := by
+  have ha : ({ s with lastAttacker := x } : State).atkOf = s.atkOf := rfl
+  have hd : ({ s with lastAttacker := x } : State).defOf = s.defOf := rfl
+  funext who f n d side m
+  unfold State.razeHits
+  rw [ha, hd]
+
 theorem State.perils_lastAttacker (l : Link) : ({ s with lastAttacker := x } : State).perils l = s.perils l := by
   have h : ({ s with lastAttacker := x } : State).shotAt = s.shotAt := rfl
   unfold State.perils
   simp only [State.shots_lastAttacker, State.monShots_lastAttacker, State.setShots_lastAttacker,
-    State.victimShots_lastAttacker, State.isTop_lastAttacker, h]
+    State.victimShots_lastAttacker, State.isTop_lastAttacker, State.razeHits_lastAttacker, h]
 
 theorem Harm.ok_lastAttacker (h : Harm) (who : Side) (l : Link) :
     h.ok { s with lastAttacker := x } who l = h.ok s who l := by
@@ -18325,10 +18368,10 @@ theorem MonsterFilter.matches_noMats {f : MonsterFilter} {who side : Side} {m : 
     (hf : f.noMats = true) (h : m.xyzMats ≠ []) : f.matches who side m = false := by
   simp [MonsterFilter.matches, hf, h]
 
-/-- 没有表示形式、怪兽的种类的条件的话结算时不再看对象（雷击、地割这些以前的卡不变） -/
-theorem MonsterFilter.stillOk_plain {f : MonsterFilter} (m : Monster) (hd : f.defense = none) (ht : f.type = none) :
-    f.stillOk m = true := by
-  simp [MonsterFilter.stillOk, hd, ht]
+/-- 没有表示形式、怪兽的种类、等级（`MonsterFilter.held`）的条件的话结算时不再看对象（雷击、地割这些以前的卡不变） -/
+theorem MonsterFilter.stillOk_plain {f : MonsterFilter} (m : Monster) (hd : f.defense = none) (ht : f.type = none)
+    (hh : f.held = false) : f.stillOk m = true := by
+  simp [MonsterFilter.stillOk, hd, ht, hh]
 
 /-! ## 以墓地的复数的卡为对象：除外（魂之解放、掘墓的食尸鬼）、加入手卡（暗之量产工厂）、回到卡组（贪欲之壶） -/
 
@@ -18713,13 +18756,13 @@ theorem State.ignite_twice_ref {s x : State} {i : Nat} {ts : List Nat} {tg : Opt
     ∃ l rest, x.chain = l :: rest ∧ l.effect = .strikes .twice ∧ l.ref = some (.monster m.id) ∧ l.mon = some m.id := by
   unfold State.ignite at h
   rw [hm] at h
-  simp only [hg] at h
+  simp only [hg, s.ignEval_plain m ts he (fun _ => rfl) (fun _ => rfl)] at h
   split at h
   · split at h
     · split at h
       · simp only [Option.some.injEq] at h
         subst h
-        exact ⟨_, _, rfl, by simp [he, IgnEffect.eval, TrigEffect.toEffect, Effect.named, Effect.bound],
+        exact ⟨_, _, rfl, by simp [TrigEffect.toEffect, Effect.named, Effect.bound],
           by simp [IgnEffect.selfRef, he], rfl⟩
       · contradiction
     · contradiction
@@ -18974,7 +19017,11 @@ theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.b
   cases c with
   | pick k =>
     simp only [Cost.pay, PickCost.payRest]
-    split <;> simp [hx]
+    split
+    · exact hx
+    · exact hx
+    · split <;> simp [hx]
+    · exact hx
   | _ => simp [Cost.pay, Player.damage, Player.mill, hx]
 
 /-- **发动墓地的效果**：墓地的第 `i` 张卡 `c` 有墓地的效果 `g`；「这张卡送去墓地的回合不能发动」的话 `c` 是一开始就在墓地的卡，
@@ -20789,7 +20836,7 @@ theorem State.aimOk_monster (s : State) (x : Source) (e : Effect) (side : Side) 
 /-- **魔法·陷阱卡不能以有保护的怪兽为对象**：发动成功的话，对象的怪兽（支付代价之后的局面里）能成为这张卡的对象 -/
 theorem State.activateCard_aims {s x : State} {fromHand : Bool} {i : Nat} {d : List Nat} {c : Card}
     {srcId : Option Nat} {t : Option Target} (h : s.activateCard fromHand i t d c srcId = some x) :
-    ∃ e t', c.pick t = some (e, t') ∧
+    ∃ e t', s.pickEval fromHand i c d t = some (e, t') ∧
       (s.targetState fromHand i c d).aimOk (.of s.priority (some c.kind) false e) e t' = true := by
   unfold State.activateCard at h
   split at h
@@ -22382,10 +22429,12 @@ theorem Cost.effectOf_send (k m n : Nat) (f : CardFilter) (g : MonsterFilter) (m
       (Cost.tribute n g true true).effectOf k ms (.pump p) = .pump { p with n := (ms.map (·.spec.atk)).sum } ∧
       (Cost.sendST n f).effectOf k ms (.gainLP m) = .gainLP m := ⟨rfl, rfl, rfl⟩
 
-/-- **即神佛、暗黑终结龙的结算**：双方场上少了的只有这只怪兽（来源不影响的情况）；`still` 的话它换了控制者就留在场上 -/
+/-- **即神佛、暗黑终结龙的结算**：双方场上少了的只有这只怪兽（来源不影响的情况）；`still` 的话它换了控制者就留在场上，
+破坏「攻击力在 `n` 以下的 1 只怪兽」（武装龙 LV5）的话它还要表侧表示、攻击力还在 `n` 以下 -/
 theorem State.sendOff_monsters (s : State) (who side : Side) (h : Send) (id : Nat) :
     ((s.sendOff who h id).player side).monsters = (s.player side).monsters.filter fun m =>
-      !(m.id == id && (!h.still || h.f.side.all fun r => side == if r == .mine then who else who.other)) := by
+      !(m.id == id && (!h.still || h.f.side.all fun r => side == if r == .mine then who else who.other) &&
+        (!h.kill || h.maxAtk.all fun n => m.faceUp && decide (s.atkOf side m ≤ n))) := by
   have key : ∀ (t : State) (n : Nat), ((t.modifyPlayer who.other (·.damage n)).player side).monsters =
       (t.player side).monsters := by
     intro t n
@@ -26649,11 +26698,13 @@ theorem Cost.ok_pick (k : PickCost) (p : Player) (d : List Nat) (hm : k.more = f
       strictlyIncreasing d = true ∧ d.length = k.n ∧ ∀ j ∈ d, k.okAt p j = true := by
   simp [Cost.ok, PickCost.lenOk, hm, ha, and_assoc]
 
-/-- **`n` 张以上**（`PickCost.more`；机甲大炮：手卡的机械族怪兽 1 只以上） -/
+/-- **`n` 张以上**（`PickCost.more`；机甲大炮：手卡的机械族怪兽 1 只以上），写了 `PickCost.most` 的话不超过那么多
+（冰结界之龙 天枪龙：最多 2 张） -/
 theorem Cost.ok_pick_more (k : PickCost) (p : Player) (d : List Nat) (hm : k.more = true) (ha : k.all = false) :
     (Cost.pick k).ok p d = true ↔
-      strictlyIncreasing d = true ∧ k.n ≤ d.length ∧ ∀ j ∈ d, k.okAt p j = true := by
-  simp [Cost.ok, PickCost.lenOk, hm, ha, and_assoc]
+      strictlyIncreasing d = true ∧ k.n ≤ d.length ∧ (∀ n, k.most = some n → d.length ≤ n) ∧
+        ∀ j ∈ d, k.okAt p j = true := by
+  cases hk : k.most <;> simp [Cost.ok, PickCost.lenOk, hm, ha, hk, and_assoc]
 
 /-- 选场上的怪兽：写着「场上」，那只怪兽满足条件、是表侧表示（暗之增产工厂里侧表示的也可以），要送去墓地的话去得了墓地，
 要解放的话能解放，要回到手卡的话回得去（除外的话不看这些：衍生物也可以；`PickHow.fits`） -/
@@ -26686,13 +26737,13 @@ theorem PickCost.okAt_hand (k : PickCost) (p : Player) (i : Nat) :
   simp [Option.any_eq_true]
 
 /-- 选卡组的卡：写着「卡组」（真红眼看破、投石攻击、侵略的手段），那张卡满足条件 -/
-theorem PickCost.okAt_deck (k : PickCost) (p : Player) (i : Nat) :
+theorem PickCost.okAt_deck (k : PickCost) (p : Player) (i : Nat) (hg : k.grave = false) :
     k.okAt p (pickDeck i) = true ↔ k.deck = true ∧ ∃ c, p.deck[i]? = some c ∧ k.f.matches c = true := by
   have h1 : pickDeck i % 4 = 3 := by unfold pickDeck; omega
   have h2 : pickDeck i / 4 = i := by unfold pickDeck; omega
   unfold PickCost.okAt
   rw [h1, h2]
-  simp [Option.any_eq_true]
+  simp [Option.any_eq_true, hg]
 
 /-- 每个编号正好是一个区域里的一张卡 -/
 theorem pick_cases (j : Nat) :
@@ -26714,14 +26765,16 @@ theorem Cost.pay_pick (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .s
   simp [Cost.pay, PickCost.payRest, h]
 
 /-- **除外的代价**（七星宝刀）：选的手卡除外，不送去墓地 -/
-theorem Cost.pay_pick_banish (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .banish) :
+theorem Cost.pay_pick_banish (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .banish) (hg : k.grave = false) :
     let q := (Cost.pick k).pay d p
     q.hand = dropIdxs (picksIn 2 d) p.hand ∧ q.grave = p.grave ∧
       q.banished = p.banished ++ (pickIdxs (picksIn 2 d) p.hand ++ pickIdxs (picksIn 3 d) p.deck) := by
-  simp [Cost.pay, PickCost.payRest, h]
+  simp [Cost.pay, PickCost.payRest, h, hg]
 
 /-- **不是丢弃**：手卡作为这样的代价送去墓地的话，「被丢弃去墓地时」的效果不诱发 -/
-theorem Cost.discarded_pick (k : PickCost) (d : List Nat) (p : Player) : (Cost.pick k).discarded d p = [] := rfl
+theorem Cost.discarded_pick (k : PickCost) (d : List Nat) (p : Player) (h : (k.how == .discard) = false) :
+    (Cost.pick k).discarded d p = [] := by
+  simp only [Cost.discarded, h, Bool.false_eq_true, ↓reduceIte]
 
 /-- 只选了手卡、卡组的卡的话，场上不变 -/
 theorem State.payTributes_pick_off (s : State) (who : Side) (k : PickCost) (d : List Nat)
@@ -26823,8 +26876,10 @@ theorem SpecCond.ok_kinds (spec : MonsterSpec) :
 
 /-- **丢弃和送去墓地不一样**：作为代价丢弃的手卡（暗黑战士 格雷法、阈电压电子人）「被丢弃时」的效果诱发，
 送去墓地的手卡（合成龙、机甲大炮）的不诱发 -/
-theorem Cost.discarded_discard (n : Nat) (f : CardFilter) (k : PickCost) (d : List Nat) (p : Player) :
-    (Cost.discard n f).discarded d p = pickIdxs d p.hand ∧ (Cost.pick k).discarded d p = [] := ⟨rfl, rfl⟩
+theorem Cost.discarded_discard (n : Nat) (f : CardFilter) (k : PickCost) (d : List Nat) (p : Player)
+    (h : (k.how == .discard) = false) :
+    (Cost.discard n f).discarded d p = pickIdxs d p.hand ∧ (Cost.pick k).discarded d p = [] :=
+  ⟨rfl, Cost.discarded_pick k d p h⟩
 
 /-! ## 特殊召唤的怪兽（`Monster.sp`、`MonsterFilter.came`、`TrigWhen.born`、`MonsterSpec.sweeps`） -/
 
@@ -29291,9 +29346,166 @@ theorem State.mateFor_spellTrap {s : State} {who : Side} {e e' : Effect} {f : Fo
 /-- 选好的对象不行的话（`State.mateFor`）诱发即时效果不能发动 -/
 theorem State.quickEffect_mate {s : State} {i : Nat} {t : Option Target} {ts : List Nat} {m : Monster}
     {q : QuickAbility} (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q)
-    (h : (s.payQuick s.priority i q ts).mateFor s.priority q.effect q.follow t = false) :
+    (h : (s.payQuick s.priority i q ts).mateFor s.priority (s.quickEval s.priority q ts) q.follow t = false) :
     s.quickEffect i t ts = none := by
   unfold State.quickEffect
   simp only [hm, hq, h, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ite_self]
+
+/-! ## 第 154 轮：由代价决定大小的效果 -/
+
+/-- **还没有付出代价的时候，效果就是卡片上写的样子**（`Meter.apply`） -/
+theorem Meter.apply_nil (z : Meter) (e : Effect) : z.apply [] e = e := by
+  cases z.tie <;> rfl
+
+/-- **按张数算**（爆炎集合体 地球之魂、食魂者 巴祖、生存本能、魔救之救碎）：每付出 1 张 `times`，再加 `plus` -/
+theorem Meter.num_count {z : Meter} (cs : List Paid) (h : z.of = .count) (hp : z.per = 1) :
+    z.num cs = cs.length * z.times + z.plus := by
+  have h1 : (cs.map fun _ => 1).sum = cs.length := by
+    induction cs with
+    | nil => rfl
+    | cons c cs ih => simp only [List.map_cons, List.sum_cons, List.length_cons, ih]; omega
+  have h2 : cs.map (·.num z.of) = cs.map fun _ => 1 := by rw [h]; rfl
+  rw [Meter.num, h2, h1, hp, Nat.div_one]
+
+/-- **按付出的那 1 张卡的数值算**（攻击力、等级、连接标记）：每 `per` 算 `times`（暗黑俯冲轰炸机的「等级×200」、
+电磁轨道炮的「原本攻击力每 1000」） -/
+theorem Meter.num_one (z : Meter) (x : Paid) : z.num [x] = x.num z.of / z.per * z.times + z.plus := by
+  simp [Meter.num]
+
+/-- **解放的怪兽看的是支付之前、在场上的攻击力**（宝石骑士·红玉、摩门、爆裂龙息）：上升、下降都算进去 -/
+theorem State.paidCards_tribute (s : State) (who : Side) (p : Player) (n : Nat) (f : MonsterFilter) (b send : Bool)
+    (d : List Nat) :
+    s.paidCards who p (.tribute n f b send) d = (pickIdxs d p.monsters).map fun m =>
+      { card := m.seen, orig := m.toCard, atk := s.atkOf who m, base := s.origAtkOf who m } := by
+  simp [State.paidCards, Cost.mons, Cost.loose]
+
+/-- **丢弃、送去墓地的手卡看卡上写的攻击力**（奇策、武装龙 LV5、光天使 天剑） -/
+theorem State.paidCards_discard (s : State) (who : Side) (p : Player) (n : Nat) (f : CardFilter) (d : List Nat) :
+    s.paidCards who p (.discard n f) d = (pickIdxs d p.hand).map fun c =>
+      { card := c, orig := c, atk := c.textAtk, base := c.textAtk } := by
+  simp [State.paidCards, Cost.mons, Cost.loose, Cost.chosen, pickIdxs_nil]
+
+/-- **除外的墓地的怪兽也看卡上写的**（废品狂战士、假面英雄 光牙） -/
+theorem State.paidCards_banishGY (s : State) (who : Side) (p : Player) (n : Nat) (f : CardFilter) (need : Nat)
+    (w : Among) (d : List Nat) :
+    s.paidCards who p (.banishGY n f need w) d = (pickIdxs d p.grave).map fun c =>
+      { card := c.lying, orig := c.lying, atk := c.lying.textAtk, base := c.lying.textAtk } := by
+  simp [State.paidCards, Cost.mons, Cost.loose, Cost.chosen, pickIdxs_nil]
+
+/-- **发动卡的时候就定下来**（`Card.meter`）：按支付代价之前的局面里付出的卡算 -/
+theorem State.cardEval_meter (s : State) (fromHand : Bool) (i : Nat) {c : Card} {z : Meter} (d : List Nat) (e : Effect)
+    (h : c.meter = some z) : s.cardEval fromHand i c d e =
+      z.apply (s.paidCards s.priority ((s.player s.priority).leave fromHand i c) c.kind.cost d) e := by
+  simp [State.cardEval, h]
+
+/-- 怪兽的起动效果（`IgnAbility.meter`）也一样，发动的时候定下来 -/
+theorem State.ignEval_meter (s : State) (m : Monster) {g : IgnAbility} {z : Meter} (ts : List Nat)
+    (h : g.meter = some z) : s.ignEval m g ts = z.trig (s.paidCards .mine s.me g.cost.asCost ts)
+      (g.effect.eval ((pickIdxs (g.cost.tributeIdxs ts) s.me.monsters).map (s.atkOf .mine)).sum (s.atkOf .mine m)) := by
+  simp [State.ignEval, IgnAbility.eval, h]
+
+/-- **「以那个数量的卡为对象」正好是付出的张数**（冰结界之龙 天枪龙、冰结界之龙 光枪龙、猞猁连接杀手、隐蔽射击）：
+卡片上写着最多 `k` 张，付出了 `n` 张的话，对象是 `min n k` 张，不能多也不能少 -/
+theorem State.refFor_destroyCards_paid {s : State} {who : Side} {f : FieldFilter} {k n : Nat} {xs : List Spot}
+    {r : Option Ref}
+    (h : s.refFor who ((Effect.destroyCards (List.replicate k f)).fill n) (some (.cards xs)) = some r) :
+    xs.length = min n k := by
+  obtain ⟨_, _, _, _, _, h1, _⟩ := State.refFor_destroyCards_spec h
+  simpa using h1
+
+/-- **一张也数不到的话不能发动**（电磁轨道炮，解放的怪兽原本攻击力不到 1000）：没有合法的对象 -/
+theorem State.refFor_destroyCards_zero (s : State) (who : Side) (fs : List FieldFilter) (up : Bool) (xs : List Spot) :
+    s.refFor who ((Effect.destroyCards fs up).fill 0) (some (.cards xs)) = none := by
+  cases xs <;> cases up <;> simp [Effect.fill, State.refFor, State.spotIds]
+
+/-- **「那个守备力在解放的怪兽的攻击力以下的怪兽全部破坏」不会破坏连接怪兽**（摩门、爆裂龙息，`More.raze`）：
+连接怪兽没有守备力 -/
+theorem State.razeHits_link (s : State) (who side : Side) (f : MonsterFilter) (n : Nat) {m : Monster}
+    (h : m.spec.isLink = true) : s.razeHits who f n true side m = false := by
+  simp [State.razeHits, h]
+
+/-- 要破坏的是现在的守备力在 `n` 以下的表侧表示怪兽，两边的都算 -/
+theorem State.razeHits_dfn {s : State} {who side : Side} {n : Nat} {m : Monster}
+    (h : s.razeHits who {} n true side m = true) : m.faceUp = true ∧ s.defOf side m ≤ n := by
+  simp only [State.razeHits, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨by have := h.1; simp only [MonsterFilter.matches, Bool.and_eq_true] at this; simp_all, h.2.2⟩
+
+/-- **没有可以破坏的怪兽的话不能发动** -/
+theorem State.moreAim_raze {s : State} {who : Side} {f : MonsterFilter} {n : Nat} {d : Bool} {t : Option Target}
+    (h : ∀ w, ∀ m ∈ (s.player w).monsters, s.razeHits who f n d w m = false) :
+    s.moreAim who (.raze f n d) t = none := by
+  have h1 : ([Side.mine, .opp].any fun w => (s.player w).monsters.any (s.razeHits who f n d w)) = false := by
+    simp only [List.any_eq_false]
+    intro w _
+    simpa using h w
+  simp [State.moreAim, h1]
+
+/-- **结算时对象变成里侧表示、等级变高了的话不破坏**（碎纸机器人，`MonsterFilter.held`） -/
+theorem MonsterFilter.stillOk_held {f : MonsterFilter} {m : Monster} (hf : f.held = true)
+    (h : f.stillOk m = true) : m.faceUp = true ∧ f.minLevel ≤ m.level ∧ levelMax f.maxLevel m.level = true := by
+  simp only [MonsterFilter.stillOk, hf, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.2.2.1.1, h.2.2.1.2, h.2.2.2⟩
+
+/-- **结算时对象的攻击力变高了的话不破坏**（武装龙 LV5，`Send.kill`、`Send.maxAtk`）：留在场上 -/
+theorem State.sendOff_outgrown {s : State} {who side : Side} {h : Send} {id n : Nat} {m : Monster}
+    (hk : h.kill = true) (hn : h.maxAtk = some n) (hm : m ∈ (s.player side).monsters) (ha : n < s.atkOf side m) :
+    m ∈ ((s.sendOff who h id).player side).monsters := by
+  rw [State.sendOff_monsters, List.mem_filter]
+  refine ⟨hm, ?_⟩
+  have h1 : ¬ s.atkOf side m ≤ n := by omega
+  simp [hk, hn, h1]
+
+/-- **从墓地选的代价**（食魂者 巴祖、龙咬虫，`PickCost.grave`）：墓地的那张卡要满足条件 -/
+theorem PickCost.okAt_grave (k : PickCost) (p : Player) (i : Nat) (hg : k.grave = true) :
+    k.okAt p (pickDeck i) = true ↔ ∃ c, p.grave[i]? = some c ∧ k.f.matches c.lying = true := by
+  have h1 : pickDeck i % 4 = 3 := by unfold pickDeck; omega
+  have h2 : pickDeck i / 4 = i := by unfold pickDeck; omega
+  unfold PickCost.okAt
+  rw [h1, h2]
+  simp [Option.any_eq_true, hg]
+
+/-- **从墓地除外**：选的墓地的卡除外，卡组不变 -/
+theorem Cost.pay_pick_grave (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .banish) (hg : k.grave = true) :
+    let q := (Cost.pick k).pay d p
+    q.grave = dropIdxs (picksIn 3 d) p.grave ∧ q.deck = p.deck ∧
+      q.banished = p.banished ++ (pickIdxs (picksIn 2 d) p.hand ++ pickIdxs (picksIn 3 d) p.grave) := by
+  simp [Cost.pay, PickCost.payRest, h, hg]
+
+/-- **「最多 2 张」**（`PickCost.most`）：选得比那个多的话不能支付 -/
+theorem PickCost.lenOk_most {k : PickCost} {p : Player} {d : List Nat} {n : Nat} (hm : k.more = true)
+    (hn : k.most = some n) (h : k.lenOk p d = true) : k.n ≤ d.length ∧ d.length ≤ n := by
+  simp only [PickCost.lenOk, hm, hn, ↓reduceIte, Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.1
+
+/-- **「丢弃任意数量的手卡」是丢弃**（冰结界之龙 光枪龙）：「被丢弃去墓地时」的效果会诱发 -/
+theorem Cost.discarded_pick_discard (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .discard) :
+    (Cost.pick k).discarded d p = pickIdxs (picksIn 2 d) p.hand := by
+  simp [Cost.discarded, h]
+
+/-- **「和那只怪兽相同种族的怪兽全部破坏」**（同族感电病毒）：条件里的种族是付出的怪兽的种族 -/
+theorem Meter.trig_race (x : Paid) (cs : List Paid) {spec : MonsterSpec} (h : x.card.kind = .monster spec)
+    (mine opp : Bool) :
+    ({ tie := some { race := some true } } : Meter).trig (x :: cs) (.destroyMonsters mine opp {}) =
+      .destroyMonsters mine opp { races := [spec.race] } := by
+  simp [Meter.trig, Tie.over, TrigEffect.fit, Tie.fit, h]
+
+/-- **「攻击力·守备力的合计相同」**（魂之造型家，`Tie.total`）：检索的怪兽不是连接怪兽，两个数值的和和解放的怪兽一样 -/
+theorem Tie.fit_total {k : Tie} {b c : Card} {spec spec' : MonsterSpec} {atk : Nat} {f : CardFilter}
+    (hk : k.total = true) (hb : b.kind = .monster spec) (hl : spec.isLink = false) (hc : c.kind = .monster spec')
+    (h : (k.fit b atk f).matches c = true) : spec'.isLink = false ∧ spec'.atk + spec'.dfn = spec.atk + spec.dfn := by
+  have h1 : (k.fit b atk f).only = some (.total (spec.atk + spec.dfn)) := by simp [Tie.fit, hb, hk, hl]
+  simpa [SpecCond.ok] using CardFilter.matches_only h1 h _ hc
+
+/-- **「只能在主要阶段 1 发动」**（暗黑俯冲轰炸机，`IgnAbility.main1`） -/
+theorem State.ignIf_main1 {s : State} {m : Monster} {g : IgnAbility} (hg : g.main1 = true)
+    (h : s.ignIf m g = true) : s.phase = .main1 := by
+  simp only [State.ignIf, hg, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+  simpa using h.1.2.2.1
+
+/-- **「这张卡攻击表示存在的场合」**（城堡之门，`IgnAbility.stand`） -/
+theorem State.ignIf_stand {s : State} {m : Monster} {g : IgnAbility} (hg : g.stand = true)
+    (h : s.ignIf m g = true) : m.pos = .attack := by
+  simp only [State.ignIf, hg, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+  simpa using h.1.2.2.2
 
 end YuGiOh

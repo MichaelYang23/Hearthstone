@@ -228,8 +228,9 @@ def fieldCostKind (s : State) (i k : Nat) : String :=
   | _ => "none"
 
 /-- 从手卡、场上、卡组里选的代价（`Cost.pick`）选的是哪几张卡：`p` 是发动的卡离开之后的玩家，`d` 是动作里的编号
-（`pickMonster` 这些）。每一张给出在哪里 `"zone"`、是那里的第几张 `"idx"`、卡名 `"name"`，场上的卡再加上编号 `"id"`；没有那张卡的话卡名是 `null` -/
-def pickedCards (p : Player) (d : List Nat) : Json :=
+（`pickMonster` 这些；`grave` 的话最后一种是墓地的卡，`PickCost.grave`）。每一张给出在哪里 `"zone"`、
+是那里的第几张 `"idx"`、卡名 `"name"`，场上的卡再加上编号 `"id"`；没有那张卡的话卡名是 `null` -/
+def pickedCards (p : Player) (d : List Nat) (grave := false) : Json :=
   Json.arr (d.map fun j =>
     let at' := fun (zone : String) (x : Option (Option Nat × String)) =>
       Json.mkObj [("zone", js zone), ("idx", js (j / 4)), ("id", js (x.bind (·.1))), ("name", js (x.map (·.2)))]
@@ -237,10 +238,11 @@ def pickedCards (p : Player) (d : List Nat) : Json :=
     | 0 => at' "monster" ((p.monsters[j / 4]?).map fun m => (some m.id, m.name))
     | 1 => at' "spellTrap" ((p.spellTraps[j / 4]?).map fun c => (some c.id, c.card.name))
     | 2 => at' "hand" ((p.hand[j / 4]?).map fun c => (Option.none, c.name))
-    | _ => at' "deck" ((p.deck[j / 4]?).map fun c => (Option.none, c.name))).toArray
+    | _ => if grave then at' "grave" ((p.grave[j / 4]?).map fun c => (Option.none, c.name))
+      else at' "deck" ((p.deck[j / 4]?).map fun c => (Option.none, c.name))).toArray
 
 /-- 动作 `a` 的代价是从手卡、场上、卡组里选的（`Cost.pick`）的话，选的卡（`pickedCards`）和怎么支付：
-`"send"`、`"tribute"`、`"banish"`、`"reveal"`、`"hand"`（`PickHow`） -/
+`"send"`、`"tribute"`、`"banish"`、`"reveal"`、`"hand"`、`"discard"`（`PickHow`） -/
 def pickOf (s : State) (a : Action) : Option (Json × String) :=
   let pick := fun (c : Card) => match c.kind with
     | .monster spec => (spec.proc.map Proc.cost).bind fun
@@ -253,9 +255,10 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
     | .banish => "banish"
     | .reveal => "reveal"
     | .hand => "hand"
+    | .discard => "discard"
   let played := fun (fromHand : Bool) (i : Nat) (d : List Nat) =>
     (s.source fromHand i).bind fun (c, _) => match c.kind.cost with
-      | .pick k => some (pickedCards ((s.player s.priority).leave fromHand i c) d, how k)
+      | .pick k => some (pickedCards ((s.player s.priority).leave fromHand i c) d k.grave, how k)
       | _ => none
   match a with
   | .activate i _ d => played true i d
@@ -263,28 +266,28 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
   | .rise g i _ d =>
     match (s.me.riserCard g i).map Card.kind with
     | some (.monster spec) => spec.rise.bind fun r => match r.cost with
-      | .pick k => some (pickedCards (s.me.without g i) d, how k)
+      | .pick k => some (pickedCards (s.me.without g i) d k.grave, how k)
       | _ => none
     | _ => none
-  | .proc i _ d => (s.me.hand[i]?.bind pick).map fun k => (pickedCards (s.me.without false i) d, how k)
+  | .proc i _ d => (s.me.hand[i]?.bind pick).map fun k => (pickedCards (s.me.without false i) d k.grave, how k)
   | .activateField i k _ d => (fieldFxOf s i k).bind fun f => match f.cost with
-    | .pick c => some (pickedCards (s.player s.priority) d, how c)
+    | .pick c => some (pickedCards (s.player s.priority) d c.grave, how c)
     | _ => none
   | .activateGrave i _ d =>
     let p := s.player s.priority
     (p.grave[i]?).bind fun c => c.graveAbility.bind fun g => match g.cost with
-      | .pick k => some (pickedCards (p.fromGrave i c g) d, how k)
+      | .pick k => some (pickedCards (p.fromGrave i c g) d k.grave, how k)
       | _ => none
   | .ignite i ts _ => (s.me.monsters[i]?.bind (·.spec.ignition)).bind fun g => match g.cost with
-    | .pick k => some (pickedCards s.me ts, how k)
+    | .pick k => some (pickedCards s.me ts k.grave, how k)
     | _ => none
   | .quick i _ ds =>
     let p := s.player s.priority
     (p.monsters[i]?.bind (·.spec.quick)).bind fun q => match q.cost with
-    | .pick k => some (pickedCards p ds, how k)
+    | .pick k => some (pickedCards p ds k.grave, how k)
     | _ => none
   | .trigger k _ cs => s.pending[k]?.bind fun q => match q.cost with
-    | .pick c => some (pickedCards (s.player q.who) cs, how c)
+    | .pick c => some (pickedCards (s.player q.who) cs c.grave, how c)
     | _ => none
   | _ => none
 

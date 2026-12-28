@@ -2806,6 +2806,8 @@ PICK_FROM = {
     "your hand or field": "hand := true, field := true, down := true",
     "your hand or Deck": "hand := true, deck := true",
     "your Deck": "deck := true",
+    # Dragonbite (`PickCost.grave`)
+    "your hand, GY, or face-up field": "hand := true, field := true, grave := true",
 }
 PICK_COST = (r"(?P<pv>[Ss]end|[Bb]anish) (?:a total of )?(?P<pn>\d+) (?P<pw>[^;:]+?) from "
              rf"(?P<ps>{'|'.join(sorted(PICK_FROM, key=len, reverse=True))})(?: to the (?:GY|Graveyard))?"
@@ -2884,6 +2886,9 @@ def tie_cost(x: str) -> str:
     """The `Cost` of `x` ("Tribute 1 face-up monster", matched by TIE_COST)."""
     if x == "Discard 1 monster":
         return ".discard 1 {}"
+    # Swallow's Cowrie: `GetReleaseGroup(tp,true)`, `IsFaceupEx`
+    if m := re.fullmatch(r"Tribute 1 (.+? monster) in your hand or face-up field", x):
+        return f".pick {{ f := {cost_filter(m[1])}, hand := true, field := true, how := .tribute }}"
     if m := re.fullmatch(r"Send 1 (face-up )?monster you control to the (?:GY|Graveyard)"
                          rf"(?:, whose original Type is ({RACE_RE}(?:, {RACE_RE})*,? or {RACE_RE}))?", x):
         races = "[" + ", ".join("." + RACE_LEAN[r] for r in re.findall(RACE_RE, m[2])) + "]" if m[2] else ""
@@ -2916,6 +2921,7 @@ def tie_lean(**fields: str) -> str:
 
 
 ORIG = {"orig": "true"}
+SAME_LV = {"lv": "some (.up 0)"}
 KIND_SAME = {"race": "some true", "attr": "some true"}
 TIE_THEN = [
     # Hatching
@@ -2934,6 +2940,13 @@ TIE_THEN = [
      r"effects\.",
      lambda m: (f".summonCard {{ fromDeck := true, fromGrave := true, negate := true }} {tie_filter(m['w'])} none",
                 {"lv": "some (.up 0)", "name": "some false"})),
+    # Swallow's Cowrie (`Effect.search`)
+    (r"add 1 (?P<w>[^,;.]+?) from your Deck to your hand with the same Level that the Tributed monster had\.",
+     lambda m: (f".search {tie_filter(m['w'])} false false", SAME_LV)),
+    # Painful Escape
+    (r"add 1 monster with the same original Type, Attribute, and Level, but with a different original name, from your "
+     r"Deck or Graveyard to your hand\.",
+     lambda m: (".search {} false true", SAME_LV | ORIG | KIND_SAME | {"name": "some false"})),
     # Transmodify, Downbeat, Tuner's High (a discard)
     (r"Special Summon from your Deck, 1 (?P<w>[^,;.]+?) with the same (?:original )?Type and Attribute(?: as that "
      r"monster "
@@ -3323,7 +3336,8 @@ TOKENS: dict[str, dict] = {}  # English Token name -> its entry in the snapshot'
 TOKEN_ZH: dict[str, str] = {}  # English Token name -> its Chinese name, filled in by `generate`
 # The archetypes of a Token (the ones in its name; the card data has none for Tokens, ygopro's card database agrees). A
 # Token with the name of an archetype that is not here raises `Unsupported`.
-TOKEN_SERIES = {"Sky Striker Ace Token": ["Sky Striker", "Sky Striker Ace"], "Shiranui Token": ["Shiranui"]}
+TOKEN_SERIES = {"Sky Striker Ace Token": ["Sky Striker", "Sky Striker Ace"], "Shiranui Token": ["Shiranui"],
+                "Laval Token": ["Laval"]}
 TOKEN_SPELL = (rf'Special Summon ([1-5]) "([^"]+? Token)s?" \(({RACE_RE})(?:-Type)?/({ATTR_RE})/Level (\d+)/ATK (\d+)/'
                r"DEF (\d+)\)( to your opponent's (?:side of the )?field)? in Defense Position\."
                r"( (?:They|These Tokens|This Token) cannot be Tributed for a Tribute Summon\.)?")
@@ -6351,7 +6365,13 @@ def ign_head(text: str) -> tuple[str, dict] | None:
     out: dict = {}
     if m := re.match(r"Once per turn(?:: |, )", text):
         out["once"], text = True, text[m.end():]
-    if m := re.match(r"[Dd]uring your Main Phase(?:: |, )", text):
+    if m := re.match(r"[Dd]uring your Main Phase(?P<one> 1)?(?:: |, )", text):
+        text = text[m.end():]
+        if m["one"]:        # `Duel.GetCurrentPhase()==PHASE_MAIN1`
+            out |= {"main1": True, "ifZh": "主要阶段 1"}
+    # Castle Gate: `IsAttackPos()`, on activation only
+    if m := re.match(r"[Ii]f this card is in face-up Attack Position, (?=you can )", text):
+        out |= {"stand": True, "ifZh": "这张卡攻击表示"}
         text = text[m.end():]
     # Raidraptor - Vanishing Lanius: a flag set by EVENT_SUMMON_SUCCESS and EVENT_SPSUMMON_SUCCESS
     if m := re.match(r"[Ii]f this card was Normal or Special Summoned this turn: ", text):
@@ -6517,6 +6537,238 @@ IGN_DOES = [
 ]
 
 
+# **Effects whose size is that of the cost** (`Meter`): "this card gains ATK equal to the ATK that Tributed monster had
+# on the field", "inflict damage to your opponent equal to its Level x 200", "discard up to 2 cards, then target the
+# same number of cards your opponent controls". The cost and the effect are read apart: what follows the cost
+# (PAID_DOES) gives the effect as it is written with the number still to be filled in (`Effect.fill`) or the relation
+# (`Effect.fit`), the `Meter`, and what the script asks of the card that is paid: `least` ("atk": more than 0 ATK,
+# "level": a Level), `me`: not the monster itself (`e:GetHandler()` as the excluded card). Which ATK the scripts take,
+# whatever the text says: `GetAttack` (`.atk`; of a card in the hand or the GY the printed one), `GetBaseAttack`
+# (`.base`), `GetTextAttack` (`.text`).
+PAID_END = r"(?:,? until the (?:end of (?:this|the) turn|End Phase|end of your opponent's turn))?"
+PAID_ANY = 12
+
+
+def paid_max(cost: str) -> int:
+    """How many cards the cost `cost` can be at most, as far as the effect needs to know."""
+    m = re.search(r" up to (\d+) ", cost)
+    return int(m[1]) if m else PAID_ANY
+
+
+def paid_targets(kind: str, field: str, n: int, up: bool = False) -> str:
+    """`Effect.destroyCards` or `Effect.bounceCards` with `n` targets `field` at most: all of them, or (`up`) up to that
+    many."""
+    fs = f"(List.replicate {n} {field})" if n > 4 else "[" + ", ".join([field] * n) + "]"
+    return f".{kind} {fs} {str(up).lower()}"
+
+
+def paid_level(lv: str, who: str = ".me", **extra: str) -> str:
+    """`SetStat` of a Level: "to" or "up" by the number that is filled in."""
+    fields = {"who": who, "val": ".same", "atk": "false", "lv": f"some (.op (.{lv} 0))"} | extra
+    return ".setStat { " + ", ".join(f"{k} := {v}" for k, v in fields.items()) + " }"
+
+
+def paid_tokens(m: re.Match) -> str:
+    """`Effect.tokens` of "an equal number of" Tokens."""
+    return f".tokens {token_spec_of(m['tn'], m['tr'], m['ta'], m['tl'], m['tk'], m['td'], False)} 0"
+
+
+def paid(effect: str, of: str = "count", **more: object) -> dict:
+    """The effect with its `Meter`: `of` and the other fields (`times`, `per`, `plus`), or a `tie`."""
+    meter = {k: more.pop(k) for k in ("times", "per", "plus") if k in more}
+    if tie := more.pop("tie", None):
+        return {"effect": effect, "meter": f"{{ tie := some {tie_lean(**tie)} }}"} | more
+    fields = ([f"of := .{of}"] if of != "count" else []) + [f"{k} := {v}" for k, v in meter.items()]
+    return {"effect": effect, "meter": "{ " + ", ".join(fields) + " }" if fields else "{}"} | more
+
+
+# (the rest after the cost, a function of the match and of the text of the cost)
+PAID_DOES = [
+    # This card: Gaia Soul the Combustible Collective, Bazoo the Soul-Eater; Star Seraph Sword; Gem-Knight Ruby,
+    # Elemental HERO Terra Firma
+    (rf"this card gains (\d+) ATK for each{PAID_END}\.",
+     lambda m, c: paid(".grow { n := 0 }", times=m[1], me=True)),
+    (rf"this card gains ATK equal to the original ATK of the (?:sent|Tributed) monster{PAID_END}\.",
+     lambda m, c: paid(".grow { n := 0 }", "base", me=True, least="atk")),
+    (rf"this card gains ATK equal to (?:the ATK that Tributed monster had on the field|the Tributed monster's ATK)"
+     rf"{PAID_END}\.", lambda m, c: paid(".grow { n := 0 }", "atk", me=True)),
+    # Gouki Twistcobra (a quick effect; the target is chosen after the Tribute)
+    (rf'target 1 "(?P<w>[^"]+)" monster you control; it gains ATK equal to the original ATK of the Tributed monster'
+     rf"{PAID_END}\.", lambda m, c: paid(f".pump {{ f := {series_mine(m['w'])}, n := 0 }}", "base")),
+    # Junk Berserker, Masked HERO Koga; Nitwit Outwit (a discarded monster with more than 0 ATK)
+    (rf"target 1 face-up monster (?P<o>your opponent controls|on the field); (?:it|that target) loses ATK equal to "
+     rf"(?:the (?P<k>banished|discarded) monster's (?:original )?ATK|the ATK of the monster banished to activate this "
+     rf"effect){PAID_END}\.",
+     lambda m, c: paid(".pump { " + "f := { side := some .opp }, " * m["o"].startswith("your")
+                       + "up := false, n := 0 }", "atk", **({"least": "atk"} if m["k"] == "discarded" else {}))),
+    # Urubonus, the Avatar of Malice
+    (rf"all monsters your opponent currently controls lose ATK/DEF equal to the original ATK of the Tributed monster"
+     rf"{PAID_END}\.",
+     lambda m, c: paid(".raise { mine := false, opp := true, up := false, n := 0, dfn := true, need := true }", "base",
+                       least="atk")),
+    # Kozmo Delta Shuttle
+    (rf"target 1 face-up monster on the field; it loses ATK and DEF equal to the sent monster's Level x (\d+)"
+     rf"{PAID_END}\.", lambda m, c: paid(".pump { up := false, n := 0, dfn := true }", "level", times=m[1])),
+    # Damage: the ATK on the card. Castle Gate ("that monster's original ATK"): more than 0; Catapult Warrior: any
+    (r"inflict damage to your opponent equal to (?P<k>that monster's original ATK|the original ATK of the Tributed "
+     r"monster)\.",
+     lambda m, c: paid(".damage 0 0", "text", **({"least": "atk"} if m["k"].startswith("that") else {}))),
+    # Dark Strike Fighter
+    (r"inflict damage to your opponent equal to the Tributed monster's Level on the field x (\d+)\.",
+     lambda m, c: paid(".damage 0 0", "level", times=m[1], least="level")),
+    # A target with at most that ATK, looked at again on resolution (`Send.kill`, `Send.maxAtk`): Armed Dragon LV5. With
+    # at most that Level (`MonsterFilter.held`: still face-up on resolution): Shreddder
+    (r"target 1 monster your opponent controls with ATK less than or equal to the sent monster's ATK; destroy that "
+     r"target\.", lambda m, c: paid(".sendMonster { f := { side := some .opp }, kill := true }", "atk")),
+    (r"target 1 monster your opponent controls with a Level less than or equal to the sent monster's; destroy that "
+     r"target\.",
+     lambda m, c: paid(".destroyMonster { side := some .opp, minLevel := 1, maxLevel := 0, held := true }", "level")),
+    # `More.raze`: all face-up monsters of both players. Mormolith, Burst Breath; Tribe-Shocking Virus (a tie)
+    (r"destroy all face-up monsters (?:with DEF equal to or less than the ATK of the Tributed card|on the field whose "
+     r"DEF is less than or equal to the ATK the Tributed monster had on the field)\.",
+     lambda m, c: paid(".more (.raze {} 0 true)", "atk")),
+    (r"destroy all face-up monsters on the field with the same Type as that monster\.",
+     lambda m, c: paid(".destroyMonsters true true {}", tie={"race": "some true"})),
+    # As many targets as cards were paid, exactly: Gungnir and Brionac, Dragons of the Ice Barrier, Linkslayer, Shock
+    # Surprise; Adamancipator Relief (one more); Zero-Day Blaster (the Link Rating)
+    (r"target (?:the same number of|that many) (?P<n>card|Spells/Trap)s (?P<o>your opponent controls|on the field); "
+     r"(?P<v>destroy them|return those cards to the hand)\.",
+     lambda m, c: paid(paid_targets("destroyCards" if m["v"].startswith("destroy") else "bounceCards",
+                                    field_filter(None, "Spell/Trap" if m["n"] != "card" else "card", m["o"]),
+                                    paid_max(c)))),
+    (r"target cards on the field equal to that number \+(\d+); destroy them\.",
+     lambda m, c: paid(paid_targets("destroyCards", "{}", PAID_ANY), plus=m[1])),
+    (r"target cards on the field equal to its Link Rating; destroy them\.",
+     lambda m, c: paid(paid_targets("destroyCards", "{}", 6), "link")),
+    # E.M.R.: `SelectTarget(tp,aux.TRUE,...,1,ct,exc)`, up to that many
+    (r"target 1 card on the field for every (\d+) original ATK of the Tributed monster; destroy those cards\.",
+     lambda m, c: paid(paid_targets("destroyCards", "{}", 5, True), "text", per=m[1])),
+    # Levels (`SetStat.lvMoves`: only if it changes): Flelf; Denglong, First of the Yang Zing; Dragonbite; Hi-Speed
+    # Re-Level
+    (rf"increase the Level of this card by the Level of that monster{PAID_END}\.",
+     lambda m, c: paid(paid_level("up", own="true"), "level", least="level")),
+    (r"this card's Level becomes the sent monster's\.",
+     lambda m, c: paid(paid_level("to", own="true", lvMoves="true"), "level", least="level")),
+    (rf"target 1 face-up monster you control; increase its Level by the Level of the banished monster{PAID_END}\.",
+     lambda m, c: paid(paid_level("up", ".one { side := some .mine, minLevel := 1 }"), "level", least="level")),
+    (r"target 1 Synchro Monster you control; until the end of this turn, change its Level to the banished monster's "
+     r"Level, and it gains ATK equal to that monster's Level x (\d+)\.",
+     lambda m, c: paid(paid_level("to", ".one { side := some .mine, type := some .synchro }", plus=m[1],
+                                  lvMoves="true"), "level", least="level")),
+    # A monster that has to do with the one that is paid (`Meter.tie`): Worm Queen, Cyborg Doctor, Dinowrestler
+    # Iguanodraka, Spirit Sculptor, Doki Doki
+    (r"Special Summon 1 (?P<w>[^,;.]+? monster) from your Deck with a Level less than or equal to the Tributed "
+     r"monster\.",
+     lambda m, c: paid(f".summonCard .deck {cost_filter(m['w'].replace('-Type', ''))} none",
+                       tie={"lv": "some (.most 0)"})),
+    (r"Special Summon a monster from your Graveyard with the same Attribute and Level as the Tributed monster\.",
+     lambda m, c: paid(".reborn {} false", tie=SAME_LV | {"attr": "some true"})),
+    (r'target 1 (?P<w>"[^"]+" monster) in your GY with a different original name from the Tributed monster; Special '
+     r"Summon it in Defense Position\.",
+     lambda m, c: paid(f".reborn {cost_filter(m['w'])} true", tie=ORIG | {"name": "some false"})),
+    (r"add 1 monster from your Deck to your hand, whose combined original ATK/DEF equals the combined original ATK/DEF "
+     r"of the Tributed monster\.", lambda m, c: paid(".search {} false", tie=ORIG | {"total": "true"})),
+    (r"Special Summon from your Deck, 1 (?P<w>[^,;.]+? monster) that has the same original Attribute and Level as that "
+     r"monster, in face-up Attack Position or face-down Defense Position\.",
+     lambda m, c: paid(f".summonCard {{ fromDeck := true, down := true }} {cost_filter(m['w'])} none",
+                       tie=SAME_LV | ORIG | {"attr": "some true"})),
+    # Searing Fire Wall (Vertical Landing is left out: its Tokens can be in either position, see TOKEN_SPELL)
+    (rf'Special Summon an equal number of "(?P<tn>[^"]+? Token)s" \((?P<tr>{RACE_RE})(?:-Type)?/(?P<ta>{ATTR_RE})/'
+     r"Level (?P<tl>\d+)/ATK (?P<tk>\d+)/DEF (?P<td>\d+)\) in Defense Position\.", lambda m, c: paid(paid_tokens(m))),
+    (r"gain (\d+) LP for each .+? banished to activate this card\.", lambda m, c: paid(".gainLP 0", times=m[1])),
+]
+
+
+def paid_many(q: str) -> str:
+    """The `PickCost` fields of "up to 2" and "any number of"."""
+    return "more := true" + (f", most := some {q.split()[2]}" if q.startswith("up to") else "")
+
+
+def paid_filter(what: str, least: str | None) -> str:
+    """The `CardFilter` of a card that is paid, with more than 0 ATK or with a Level."""
+    f = cost_filter(what)
+    if least == "level" and "minLevel" in f:
+        least = None
+    if "maxLevel" in f and "minLevel" not in f:
+        f = f[:-2] + ", minLevel := 1 }"
+        least = None if least == "level" else least
+    return f if least is None else \
+        f"{{ {f[2:-2]}{', ' if f != '{}' else ''}{'minAtk := some 1' if least == 'atk' else 'minLevel := 1'} }}"
+
+
+# Costs that only the effects of PAID_DOES have: any number of cards (`PickCost.more`, `PickCost.most`), a card banished
+# from the hand, a monster Tributed from the hand or the field. The group `q`: how many, `w`: what.
+PAID_COSTS = [
+    # `Duel.SelectReleaseGroup(tp,f,1,2,c)`: face-down ones too
+    (r"Tribute (?P<q>up to \d+|any number of) (?P<w>[^,;]+?s)", "field := true, down := true", ", how := .tribute"),
+    (r"banish (?P<q>up to \d+|any number of) (?P<w>.+?) from your (?:GY|Graveyard)", "grave := true",
+     ", how := .banish"),
+    (r"discard (?P<q>up to \d+|any number of) (?P<w>cards)(?: to the GY)?", "hand := true", ", how := .discard"),
+    (r"banish 1 (?P<w>[^,;]+?) from your hand", "hand := true", ", how := .banish"),
+    (r"Tribute 1 (?P<w>.+?) in your hand or face-up field", "hand := true, field := true", ", how := .tribute"),
+]
+
+
+def paid_cost(x: str, card: bool, me: bool, least: str | None) -> str | None:
+    """The `Cost` (`card`) or the `IgnCost` of `x` ("discard 1 monster", "Tribute up to 2 Pyro-Type monsters") in front
+    of an effect of PAID_DOES, or None."""
+    for pat, src, how in PAID_COSTS:
+        if m := template_re(pat).fullmatch(x):
+            q = f", {paid_many(m['q'])}" if "q" in m.groupdict() else ""
+            f = paid_filter(re.sub(r"s$", "", m["w"].replace("-Type", "")), least)
+            return f".pick {{ f := {f}, {src}{q}{how}{', others := true' * (me and 'field' in src)} }}"
+    if m := re.fullmatch(r"Tribute 1 (.+)", x):
+        if least:
+            # `GetTextAttack()>0`, `IsLevelAbove(1)`: a condition on the card (`Cost.pick`), a face-down one too
+            return f".pick {{ f := {paid_filter(m[1], least)}, field := true, down := true, how := .tribute" \
+                   f"{', others := true' * me} }}"
+        what = m[1].removesuffix(" you control")
+        if link := re.fullmatch(rf"({ATTR_RE}) Link Monster", what):
+            return f".tribute 1 {lean_filter(link[1], type='some .link')}"
+        if what == "Tuner monster":
+            return ".tribute 1 " + lean_filter(type="some .tuner", faceDown="true")
+        c = spell_tribute("1", what) if card else tribute_x(what)
+        return c if not me or "others := true" in c else f"{c.removesuffix(' }')}, others := true }}"
+    if m := re.fullmatch(r"(?:discard|send) 1 (.+?)(?: from your hand to the (?:GY|Graveyard))?", x):
+        if x.startswith("send") == ("from your hand to the" in x):
+            return f".discard 1 {paid_filter(m[1], least)}"
+    if m := re.fullmatch(r"banish 1 (.+?) from your (?:GY|Graveyard)", x):
+        return f".{'banishGY' if card else 'banish'} 1 {paid_filter(m[1], least)}"
+    if m := re.fullmatch(r"reveal 1 (.+?) in your hand", x):
+        return f".pick {{ f := {paid_filter(m[1], least)}, hand := true, how := .reveal }}"
+    if m := template_re(PICK_COST).fullmatch(x):
+        c = pick_cost(m)
+        return c.replace(f"f := {cost_filter(m['pw'])}", f"f := {paid_filter(m['pw'], least)}", 1)
+    return None
+
+
+def paid_of(body: str, card: bool = False) -> dict | None:
+    """The `effect`, the `cost` and the `meter` of `body`, a cost and an effect whose size is that of the cost: the text
+    after "You can" of a monster, or the whole text of a Spell or Trap (`card`)."""
+    if card and not body.startswith("Tribute"):
+        body = body[:1].lower() + body[1:]
+    for sep in re.finditer(IGN_THEN, body):
+        rest = body[sep.end():]
+        if sep[0] == ", then " and not rest.startswith("target "):
+            continue
+        rest = rest if rest.startswith("Special Summon") else rest[:1].lower() + rest[1:]
+        for does, f in PAID_DOES:
+            if m := template_re(does).fullmatch(rest):
+                try:
+                    r = f(m, body[:sep.start()])
+                    cost = paid_cost(body[:sep.start()], card, r.pop("me", False), r.pop("least", None))
+                except Unsupported:
+                    return None
+                return r | {"cost": cost} if cost else None
+    return None
+
+
+def paid_card(text: str) -> dict | None:
+    """`paid_of` for the text of a Spell or Trap: the fields of `classify_spell`."""
+    r = paid_of(text, card=True)
+    return r and r | {"send": send_cost(text, r["cost"])}
+
+
 def ign_rest(rest: str) -> str | None:
     """The `IgnEffect` of the text `rest` after "You can" and the cost, or None."""
     for text in ("You can " + rest, "Once per turn: You can " + rest):
@@ -6549,6 +6801,8 @@ def ign_parts(text: str) -> dict | None:
             continue
         if (cost := match_template(IGN_PAYS, body[:sep.start()])) and (e := ign_rest(body[sep.end():])):
             return ign(e, cost) | more
+    if p := paid_of(body):
+        return ign(f".trig {paren(p['effect'])}", p["cost"]) | {"meter": p["meter"]} | more
     return None
 
 
@@ -6849,6 +7103,9 @@ def quick_any(x: str) -> dict | None:
                                      **({"send": True} if "from your hand to the" in k[0] else {}))
                     except Unsupported:
                         return None
+        if (y := re.match(r"[Yy]ou can ", x[m.end():])) and (p := paid_of(x[m.end() + y.end():])):
+            return quick(trigger(m) if callable(trigger) else trigger, p["effect"], cost=p["cost"], **flags) | \
+                {"meter": p["meter"]}
     return None
 
 
@@ -12363,14 +12620,17 @@ def pick_zh(cost: str) -> str:
     """A `Cost.pick` for COVERAGE.md."""
     m = re.fullmatch(r"\.pick \{ (?:n := (\d+), )?f := (\{.*?\}), ([^{}]*?)(?:, how := \.(\w+))?"
                      r"(?:, others := true)? \}", cost)
-    src = "、".join(zh for k, zh in (("hand", "手卡"), ("field", "场上"), ("deck", "卡组")) if f"{k} := true" in m[3])
+    src = "、".join(zh for k, zh in (("hand", "手卡"), ("field", "场上"), ("deck", "卡组"), ("grave", "墓地"))
+                   if f"{k} := true" in m[3])
     if "all := true" in m[3]:       # only the player's monsters (Legendary Maju Garzett)
         return "解放自己场上的全部怪兽（1 只以上）"
-    what = f"{src}的 {m[1] or 1} 张{'以上的' if 'more := true' in m[3] else ''}卡 `{m[2]}`"
+    most = re.search(r"most := some (\d+)", m[3])
+    much = f"～{most[1]} 张" if most else " 张以上的" if "more := true" in m[3] else " 张"
+    what = f"{src}的 {m[1] or 1}{much}卡 `{m[2]}`"
     if ", others := true" in cost:
         what = what.replace("的 ", "别的 ", 1)
     return {None: f"把{what} 送去墓地", "banish": f"除外{what}", "reveal": f"给对方看{what}",
-            "tribute": f"解放{what}", "hand": f"{what} 回到手卡"}[m[4]] + \
+            "tribute": f"解放{what}", "hand": f"{what} 回到手卡", "discard": f"丢弃{what}"}[m[4]] + \
         ("（里侧表示的也可以）" if "down := true" in m[3] else "")
 
 
@@ -15092,6 +15352,8 @@ def classify_spell(c: dict) -> dict | None:
     r = match_template(templates[c["property"]], text)
     if r is None and c["property"] in ("Continuous", "Field", "Equip"):
         r = flux_auras(text, c["property"])
+    if r is None and c["property"] in ("Normal", "Quick-Play"):
+        r = paid_card(text)
     if r is None:
         if c["property"] == "Quick-Play" and not cond and (x := chain_card(text, False, once, oath)):
             # My Body as a Shield, ... (`Card.timing`)
@@ -15186,6 +15448,8 @@ def classify_trap(c: dict) -> dict | None:
                     "oath": oath, "cond": cond, "send": False}
         s = match_template(SPELL_TEMPLATES, rest)
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
+        if isinstance(s, dict) and s.get("tie") or r is None and (s := paid_card(rest)):
+            r = {"trigger": ".free"} | s
     if r is None and c["property"] == "Normal":
         for x, f, g in ATTACK_CONDS:
             if m := re.fullmatch(x, text):
@@ -15335,6 +15599,28 @@ def mat_zh(x: dict) -> str:
     return f"有{f'「{name[1]}」' if name else f' `{x["mat"]}` '}在作为超量素材的场合"
 
 
+def meter_field(x: dict) -> str:
+    """The `meter` of an ability or a card (`paid_of`)."""
+    return f', meter := some {x["meter"]}' if x.get("meter") else ""
+
+
+GAUGE_ZH = {"count": "张数", "atk": "攻击力", "base": "原本攻击力", "text": "卡上写的攻击力", "level": "等级",
+            "link": "连接标记的数量"}
+
+
+def meter_zh(x: dict) -> str:
+    """What the number of an effect is (`Meter`), for COVERAGE.md."""
+    if not x.get("meter"):
+        return ""
+    z = x["meter"]
+    if tie := re.fullmatch(r"\{ tie := some (\{.*\}) \}", z):
+        return f"（以作为代价付出的卡为基准 `{tie[1]}`）"
+    f = dict(re.findall(r"(\w+) := \.?(\w+)", z))
+    return "（数值按作为代价付出的卡的" + GAUGE_ZH[f.get("of", "count")] + \
+        (f"，每 {f['per']} 算 1" if "per" in f else "") + (f"，乘 {f['times']}" if "times" in f else "") + \
+        (f"，加 {f['plus']}" if "plus" in f else "") + "）"
+
+
 def lean_ign(g: dict) -> str:
     """The `IgnAbility` as a Lean structure instance."""
     return (f'{{ effect := {g["effect"]}' + (f', cost := {g["cost"]}' if g["cost"] != ".none" else "")
@@ -15342,7 +15628,8 @@ def lean_ign(g: dict) -> str:
             + oath_lean(g["oath"])
             + (f', limit := {g["limit"]}' if g.get("limit") else "") + follow_field(g)
             + "".join(f", {k} := {g[k]}" for k in ("ifs", "piles") if g.get(k))
-            + "".join(f", {k} := true" for k in ("noHand", "risen") if g.get(k)) + mat_field(g) + " }")
+            + "".join(f", {k} := true" for k in ("noHand", "risen") if g.get(k)) + mat_field(g) + meter_field(g)
+            + "".join(f", {k} := true" for k in ("main1", "stand") if g.get(k)) + " }")
 
 
 def lean_quick(q: dict) -> str:
@@ -15351,7 +15638,8 @@ def lean_quick(q: dict) -> str:
             + (f', cost := {q["cost"]}' if q["cost"] != ".none" else "")
             + "".join(f", {k} := true" for k in QUICK_FLAGS if q.get(k))
             + (f', fight := some {q["fight"]}' if q.get("fight") else "") + follow_field(q)
-            + (q["ifs"][1].replace(", ifControl", ", ifs", 1) if q.get("ifs") else "") + mat_field(q) + " }")
+            + (q["ifs"][1].replace(", ifControl", ", ifs", 1) if q.get("ifs") else "") + mat_field(q)
+            + meter_field(q) + " }")
 
 
 def once_zh(x: dict) -> str:
@@ -15640,7 +15928,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (", keepsTarget := true" if r.get("keepsTarget") else "")
                 + (", hangs := true" if r.get("hangs") else "")
                 + (f', need := {r["need"]}' if r.get("need") else "")
-                + (f', tie := some {r["tie"]}' if r.get("tie") else "")
+                + (f', tie := some {r["tie"]}' if r.get("tie") else "") + meter_field(r)
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "")
                 + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
@@ -15675,7 +15963,8 @@ def effects_zh(r: dict) -> str:
         ("（处理完之后，对方这回合不受伤害）" if r.get("mercy") else "") + \
         ("（攻击对象转移为那只怪兽，马上进行伤害计算）" if r.get("lure") else "") + \
         ("（处理完之后，这张卡自己成为那只怪兽的超量素材）" if r.get("hangs") else "") + \
-        (f"（以作为代价离场的那只怪兽为基准 `{r['tie']}`）" if r.get("tie") else "") + follow_zh(r.get("follow"))
+        (f"（以作为代价离场的那只怪兽为基准 `{r['tie']}`）" if r.get("tie") else "") + meter_zh(r) + \
+        follow_zh(r.get("follow"))
 
 
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
@@ -15778,14 +16067,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 起动效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "条件、发动的回合"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"], g.get("send")),
-         f'`{g["effect"]}`' + follow_zh(g.get("follow")),
+         f'`{g["effect"]}`' + meter_zh(g) + follow_zh(g.get("follow")),
          once_zh(g), "、".join(x for x in (mat_zh(g), g.get("ifZh", ""), "这张卡不能攻击" if g["noAttack"] else "",
                                                                oath_zh(g["oath"]), limit_zh(g.get("limit", ""))) if x))
         for c, g in igns + extra_igns])
     out += ["", "### 诱发即时效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), trigger_zh(q["trigger"]),
-         f'`{q["effect"]}`' + follow_zh(q.get("follow")),
+         f'`{q["effect"]}`' + meter_zh(q) + follow_zh(q.get("follow")),
          "解放这张卡" if q["cost"] == ".self" else ign_cost_zh(q["cost"], q.get("send")),
          once_zh(q), "、".join([x for x in [mat_zh(q)] if x]
                              + [x for k, x in QUICK_FLAGS.items() if x and q.get(k)]
