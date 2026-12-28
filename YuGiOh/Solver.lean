@@ -133,7 +133,7 @@ def State.pendulums (s : State) : List Action :=
 def Cost.ways (c : Cost) (p : Player) : List (List Nat) :=
   match c with
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range p.hand.length)
-  | .banishGY k _ _ => combos k (List.range p.grave.length)
+  | .banishGY k .. => combos k (List.range p.grave.length)
   | .tribute k .. => combos k (List.range p.monsters.length)
   | .sendST .. => subsets p.spellTraps.length
   | .pick k => k.choices p
@@ -226,7 +226,7 @@ def Card.discards (c : Card) (n m g t : Nat) : List (List Nat) :=
   | .tribute k .. => combos k (List.range m)
   | .sendST k _ _ more =>
     if more then (List.range (t + 1)).flatMap fun j => combos j (List.range t) else combos k (List.range t)
-  | .banishGY k _ _ => combos k (List.range g)
+  | .banishGY k .. => combos k (List.range g)
   | .pick _ | .detach _ => []
   | _ => [[]]
 
@@ -265,7 +265,7 @@ def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : Lis
 def Cost.graveChoices (c : Cost) (n g : Nat) : List (List Nat) :=
   match c with
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
-  | .banishGY k _ _ => combos k (List.range g)
+  | .banishGY k .. => combos k (List.range g)
   | _ => [[]]
 
 /-- 有优先权的一方所有「形式良好」的墓地的效果的发动：墓地里有墓地的效果的每一张卡，代价的每一种选法，
@@ -288,7 +288,7 @@ def Cost.fieldChoices (c : Cost) (n m g : Nat) : List (List Nat) :=
   match c with
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
   | .tribute k .. => combos k (List.range m)
-  | .banishGY k _ _ => combos k (List.range g)
+  | .banishGY k .. => combos k (List.range g)
   | .pick _ => []
   | _ => [[]]
 
@@ -1954,7 +1954,9 @@ theorem State.mem_ignWays {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {w
   | payLP k =>
     simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
     simp [IgnCost.choices, h.1]
-  | pick k => exact PickCost.mem_choices h
+  | pick k =>
+    simp only [State.ignTributesOk, Bool.and_eq_true] at h
+    exact PickCost.mem_choices h.1
 
 /-- 怪兽的效果的代价合法的选法都在 `Player.payWays` 里（`State.mem_ignWays`） -/
 theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster} {who : Side}

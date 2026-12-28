@@ -122,7 +122,8 @@ def standIns : List Card :=
    Puzzles.feastOfTheWildLV5, Puzzles.obsidimTheAshenedCity, Puzzles.evilEyeDefeat, Puzzles.ogdoadicCalling,
    Puzzles.ghotiChain, Puzzles.gagakuPUNKWaGon, Puzzles.bianEarthOfTheYangZing, Puzzles.suanniFireOfTheYangZing,
    Puzzles.earthboundImmortalCcapacApu, Puzzles.prankKidsLampsies, Puzzles.prankKidsDropsies,
-   Puzzles.prankKidsPranks, Puzzles.zombieWorld, Puzzles.neoSpace, Puzzles.outriggerExtension, Puzzles.spinTurn,
+   Puzzles.prankKidsPranks, Puzzles.zombieWorld, Puzzles.neoSpace,
+   Puzzles.outriggerExtension, Puzzles.spinTurn,
    Puzzles.superQuantalAlphanSpike, Puzzles.decodeTalker, Puzzles.eldlichTheGoldenLord, Puzzles.madolchePuddingcess,
    Puzzles.lunalightPantherDancer, Puzzles.scrapBeast, Puzzles.evolsaurTerias, Puzzles.kozmoDOGFighter,
    Puzzles.zoodiacBunnyblast, Puzzles.raidraptorBlazeFalcon, Puzzles.inzektorExaStag,
@@ -137,7 +138,9 @@ def standIns : List Card :=
    Puzzles.evilTwinsKiSikilLilLa, Puzzles.evilTwinPresent, Puzzles.supremeKingGateZero, Puzzles.supremeKingZARC,
    Puzzles.theSanctuaryInTheSky, Puzzles.masterHyperion, Puzzles.fossilFusion, Puzzles.gGolemRockHammer,
    Puzzles.sinfulSpoilsOfSubversion, Puzzles.sinfulSpoilsSubdual, Puzzles.diabellzeTheWhiteWitch,
-   Puzzles.nekrozOfUnicore, Puzzles.timeThiefBezelShip]
+   Puzzles.nekrozOfUnicore, Puzzles.crystronThystvern, Puzzles.houndOfTheTistina, Puzzles.tindangleHound,
+   Puzzles.tearlamentsHavnis, Puzzles.mediusThePure, Puzzles.pinecono, Puzzles.dragonRavine, Puzzles.redEyesFusion,
+   Puzzles.fAAutoNavigator]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

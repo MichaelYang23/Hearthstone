@@ -1008,12 +1008,14 @@ class Run:
         link without asking anything: the script added the first card that qualifies to the hand
         (`Duel.GetFirstMatchingCard`: Gravekeeper's Commandant, Destroyersaurus and the other searches for one card
         name, whose cards to choose from all have that name), or summoned it in the one position the effect allows
-        (Bubonic Vermin: face-down). The Lean choice must be a card of the name ygopro took."""
-        intent = next((i for i in self.plan if i["what"] == "choice"), None)
+        (Bubonic Vermin: face-down). The same for the card discarded in the resolution when only one card in the hand
+        qualifies (The Fabled Abanc). The Lean choice must be a card of the name ygopro took."""
+        intent = next((i for i in self.plan if i["what"] in ("choice", "discard")), None)
         chain = s["chain"]
         if intent is None or not chain or not chain[0]["chooses"] or len(intent["refs"]) != 1 or \
-                intent["refs"][0][3] != DECK:
+                intent["refs"][0][3] != (HAND if intent["what"] == "discard" else DECK):
             return False
+        at, to = intent["refs"][0][3], (GRAVE,) if intent["what"] == "discard" else (HAND, MZONE)
         n, log = len(chain), self.duel.log          # the top link is ygopro's n-th (counted from 1)
         starts = [j for j in range(self.taken_mark, len(log))
                   if log[j]["name"] == "CHAIN_SOLVING" and log[j]["player"] == n]
@@ -1027,8 +1029,8 @@ class Run:
         end = next((j for j in range(start + 1, len(log)) if log[j]["name"] == "CHAIN_SOLVED"), None)
         if end is None or log[end]["player"] != n:
             return False
-        taken = [m["code"] for m in log[start:end] if m["name"] == "MOVE" and m["frm"]["loc"] == DECK and
-                 m["to"]["loc"] in (HAND, MZONE) and m["to"]["con"] == intent["refs"][0][2]]
+        taken = [m["code"] for m in log[start:end] if m["name"] == "MOVE" and m["frm"]["loc"] == at and
+                 m["to"]["loc"] in to and m["to"]["con"] == intent["refs"][0][2]]
         if not taken:
             return False
         if taken != [intent["refs"][0][1]]:
@@ -1394,7 +1396,9 @@ class Run:
         for x in a["pick"]:
             if x["zone"] == "hand":
                 hand_after.remove(x["name"])
-        if a["pickHow"] != "banish":
+            elif a["pickHow"] == "hand":        # returned to the hand (Swordsman from the Mist Valley)
+                hand_after.append(x["name"])
+        if a["pickHow"] not in ("banish", "hand"):
             # the Lean side puts the cards from the hand and the Deck into the GY before those from the field
             order = {"hand": 0, "deck": 1, "monster": 2, "spellTrap": 3}
             grave_after[side] += [x["name"] for x in sorted(a["pick"], key=lambda x: order[x["zone"]])]

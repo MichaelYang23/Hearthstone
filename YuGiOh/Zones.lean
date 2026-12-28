@@ -2223,7 +2223,9 @@ theorem State.ZonesOk.riseBody {s : State} (neg : List Nat) (pos : Nat) (l : Lin
         split
         · split
           · exact h
-          · exact State.ZonesOk.riseUp (State.ZonesOk.resolveBody neg pos l h)
+          · split
+            · exact State.ZonesOk.riseUp (State.ZonesOk.resolveBody neg pos l h)
+            · exact State.ZonesOk.resolveBody neg pos l h
         · split
           · exact State.ZonesOk.resolveBody neg pos l (State.ZonesOk.riseUp h)
           · exact h
@@ -2665,6 +2667,20 @@ theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster 
     (f := fun p => { p with monsters := dropIdxs ts p.monsters }) (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h1
   cases who <;> exact this
 
+/-- 作为代价的卡回到手卡（`State.payBack`）之后格子还是合法的 -/
+theorem State.ZonesOk.payBack {s : State} {who : Side} {ids : List Nat} (h : s.ZonesOk) :
+    (s.payBack who ids).ZonesOk := by
+  refine State.payBack_ind (P := State.ZonesOk) s who ids h (fun t id h => ?_) (fun _ h => State.ZonesOk.mourn h)
+  have h1 : (t.modifyPlayer who (·.spend 1)).ZonesOk := State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  unfold State.payBackOne
+  split
+  · exact h
+  · dsimp only
+    split
+    · exact h1.bounceSpellTrap
+    · exact h1.bounceMonster
+    · exact h1
+
 /-- 从手卡、场上、卡组里选的代价（`State.payPick`）之后格子还是合法的 -/
 theorem State.ZonesOk.payPick {s : State} {who : Side} {k : PickCost} {d : List Nat} (h : s.ZonesOk) :
     (s.payPick who k d).ZonesOk := by
@@ -2673,10 +2689,12 @@ theorem State.ZonesOk.payPick {s : State} {who : Side} {k : PickCost} {d : List 
     · exact h
     · exact State.ZonesOk.payCost (fun _ => rfl) h
   unfold State.payPick
-  dsimp only
   split
-  · exact h1
-  · exact State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h1)
+  · exact h.payBack
+  · dsimp only
+    split
+    · exact h1
+    · exact State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h1)
 
 /-- 作为代价解放怪兽、把场上的卡送去墓地（`State.payTributes`）之后格子还是合法的 -/
 theorem State.ZonesOk.payTributes {s : State} {who : Side} {c : Cost} {d : List Nat} (h : s.ZonesOk) :
@@ -2725,8 +2743,10 @@ theorem State.ZonesOk.dropSets {s : State} {who : Side} {ids : List Nat} {ban : 
 /-- 支付怪兽的效果的代价（`State.payAct`）之后格子还是合法的 -/
 theorem State.ZonesOk.payAct {s : State} {who : Side} {i n : Nat} {use : Monster → Monster} {c : IgnCost}
     {ts : List Nat} (hu : ∀ m, (use m).id = m.id) (h : s.ZonesOk) : (s.payAct who i n use c ts).ZonesOk :=
-  (State.ZonesOk.payCost hu (State.ZonesOk.modifyPlayer (Cost.pay_monsters c.handCost ts)
-    (Cost.pay_spellTraps c.handCost ts) h.spend).detachMats).dropSets
+  have h1 : (s.payOut who i n use c ts).ZonesOk :=
+    (State.ZonesOk.payCost hu (State.ZonesOk.modifyPlayer (Cost.pay_monsters c.handCost ts)
+      (Cost.pay_spellTraps c.handCost ts) h.spend).detachMats).dropSets
+  h1.payBack
 
 theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
     (s.payIgn i g ts).ZonesOk :=

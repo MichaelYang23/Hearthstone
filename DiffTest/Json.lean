@@ -240,7 +240,7 @@ def pickedCards (p : Player) (d : List Nat) : Json :=
     | _ => at' "deck" ((p.deck[j / 4]?).map fun c => (Option.none, c.name))).toArray
 
 /-- 动作 `a` 的代价是从手卡、场上、卡组里选的（`Cost.pick`）的话，选的卡（`pickedCards`）和怎么支付：
-`"send"`、`"tribute"`、`"banish"`、`"reveal"`（`PickHow`） -/
+`"send"`、`"tribute"`、`"banish"`、`"reveal"`、`"hand"`（`PickHow`） -/
 def pickOf (s : State) (a : Action) : Option (Json × String) :=
   let pick := fun (c : Card) => match c.kind with
     | .monster spec => (spec.proc.map Proc.cost).bind fun
@@ -252,6 +252,7 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
     | .tribute => "tribute"
     | .banish => "banish"
     | .reveal => "reveal"
+    | .hand => "hand"
   let played := fun (fromHand : Bool) (i : Nat) (d : List Nat) =>
     (s.source fromHand i).bind fun (c, _) => match c.kind.cost with
       | .pick k => some (pickedCards ((s.player s.priority).leave fromHand i c) d, how k)

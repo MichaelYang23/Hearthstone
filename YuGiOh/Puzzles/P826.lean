@@ -1942,14 +1942,6 @@ theorem puzzle848_wins : (puzzle848 2100).Wins := by win_search
 
 theorem puzzle848_lp2101 : ¬ (puzzle848 2101).Wins := by no_win_search
 
-/-- 时间潜行者表圈潜艇（密码 82496097）的替身：时间潜行者规范针表犬从卡组把它特殊召唤。
-
-导入不了（解放自己把对方墓地的卡变成超量素材、取除超量素材从墓地特殊召唤），这里只写卡名和数值。 -/
-def timeThiefBezelShip : Card :=
-  { name := "时间潜行者表圈潜艇",
-    kind := .monster { level := 4, atk := 1000, dfn := 2000, race := .machine, attr := .dark },
-    series := ["Time Thief"] }
-
 /-! ## 残局 849：点阵图跳离士、引导交错鹿
 
 自己手卡有点阵图跳离士（攻 0，电子界族；被送去墓地或者被除外的场合特殊召唤，这个回合只能有 1 次）和引导交错鹿（攻 2300；自己场上有电子界族怪兽召唤时可以从手卡特殊召唤，给与对方战斗伤害时特殊召唤 1 只衍生物），

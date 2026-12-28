@@ -487,6 +487,16 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 脚本用 `EVENT_REMOVE`、`EVENT_LEAVE_FIELD`；文字没有写「face-up」、脚本却检查 `IsPreviousPosition(POS_FACEUP)` 的卡（元素英雄 绝对零度侠）列在 `EXILE_UP` 里。
 同一只怪兽有两个「从场上离开」「被除外」的效果、离场的怪兽要是「特殊召唤的」、代价从手卡或者墓地里选的（四征龙）还不导入。魔法陷阱卡的写在 `exileFx`（迪亚贝尔的友爱）。
 「Special Summon 2 … monsters with different names from your Deck」是 `.swarm { most := 2, least := 2, apart := true, … }`；「banish it when it leaves the field」是 `SummonFrom.out`。
+
+`rise` 的更多条件和代价：「banish 1 LIGHT and 1 DARK monster from your GY」是 `cost := .banishGY 2 条件 2 (.each [光, 暗])`，「banish 3 monsters with the same name from your GY」是 `.banishGY 3 条件 3 .same`；
+「return 1 face-up card you control to the hand」是 `.pick { how := .hand, … }`，起动效果的「return 1 other monster you control to the hand」另外写 `others := true`；
+「(except during the turn it was sent there)」是 `old := true`；「If you control 2 or more … monsters with different names」是 `cond := .names 条件 2`，「If you have at least 5 fewer cards in your Extra Deck than your opponent」是 `.extraLess 5`。
+「return 1 … you control to the hand, and if you do, Special Summon this card」先处理的效果写在 `effect`（`first := true`），回到额外卡组的不算（`did := .handed`）；
+特殊召唤以后的「then destroy 1 card you control」「and if you do, increase its Level by 1」「but banish it when it leaves the field」写在 `follow`、`ban`；
+「increase its Level by the Level of the banished monster」是 `fee := .level`，「if you returned a WIND monster」是 `fee := .only 条件`。
+「treat it as a Tuner this turn」是 `.setStat { tune := true, … }`：脚本里不能选已经是调整的怪兽（`notType := some .tuner`）。
+「while this card is face-up on the field, … cannot Special Summon monsters, except Zombie monsters」（疯狂杀人小丑、溟界之滓-努尔）是 `.setStat { bar := some …, … }`。
+「You can only use this effect of "…" once per Duel」（孢子、黑羽-精锐之泽费洛斯）记为 `once := true`：模型只有一个回合。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，

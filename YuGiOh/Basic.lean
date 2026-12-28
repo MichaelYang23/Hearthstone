@@ -1761,6 +1761,10 @@ structure SetStat where
   /-- 只能以等级会变的怪兽为对象（「变成 `n` 星」的话现在不是 `n` 星，自己变成对象的等级的话两只现在的等级不一样；
   只在发动时看：`LvVal.moves`、`State.selfAim`）。波动共鸣、幻木龙 -/
   lvMoves : Bool := false
+  /-- 那只怪兽当作调整使用（`Monster.tune`）。电光调整、双头共鸣者 -/
+  tune : Bool := false
+  /-- 只要那只怪兽在场上表侧表示存在，发动的一方不能做这些（`Monster.bar`）。疯狂杀人小丑、溟界之滓-努尔 -/
+  bar : Option Oath := none
   deriving Repr, DecidableEq
 
 /-- 攻击力和守备力都要看的：没有守备力的连接怪兽不受影响，也不能作为对象（ygopro：`IsDefenseAbove(0)`） -/
@@ -2670,6 +2674,8 @@ inductive FollowOn where
   | prior
   /-- 攻击的怪兽（「把卡组最上面 1 张送去墓地，那次攻击无效」）。自然蝴蝶 -/
   | attacker
+  /-- 前半句的对象和特殊召唤的那只怪兽：后面那只按对象变（`SetStat.copy`）。提斯蒂娜之还仔 -/
+  | pair
   deriving Repr, DecidableEq
 
 /-- 特殊召唤的怪兽的等级和基准的怪兽的等级（`n`）的关系（`Tie.lv`） -/
@@ -3083,6 +3089,15 @@ inductive TrigCond where
   | hunted
   deriving Repr, DecidableEq
 
+/-- 作为代价一起选的几张卡之间的条件（`Cost.banishGY`、`Among.ok`） -/
+inductive Among where
+  | any
+  /-- 每个条件各 1 张（张数和条件一样多，`CardFilter.cover`）。混沌叛徒（光属性怪兽和暗属性怪兽各 1 只） -/
+  | each (fs : List CardFilter)
+  /-- 都是同名卡（墓地里的卡名，`Card.lying`）。重整龙 -/
+  | same
+  deriving Repr, DecidableEq
+
 /-- 作为代价选的卡怎么处理（`PickCost.how`） -/
 inductive PickHow where
   /-- 送去墓地（不算丢弃）：去不了墓地的怪兽不可以（`Monster.payable`） -/
@@ -3093,6 +3108,9 @@ inductive PickHow where
   | banish
   /-- 给对方观看（只用于手卡），卡留在原来的地方 -/
   | reveal
+  /-- 回到手卡（只用于场上）：衍生物、额外卡组的怪兽、「从场上离开的场合除外」的怪兽不可以（`Monster.homely`）。不是送去
+  墓地，「从场上离开的场合」的效果诱发（`State.payBack`）。盟军·次世代鸟人兵、霞之谷的祈祷师 -/
+  | hand
   deriving Repr, DecidableEq
 
 /-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`；`more` 为真时 `n` 张以上都可以）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
@@ -3113,6 +3131,8 @@ structure PickCost where
   more : Bool := false
   /-- 自己场上的怪兽要全部选上。真魔兽 加泽特（自己场上的怪兽全部解放） -/
   all : Bool := false
+  /-- 起动效果的代价（`IgnCost.pick`）：不能选发动的怪兽自己（「这张卡以外的」）。霞之谷的祈祷师 -/
+  others : Bool := false
   deriving Repr, DecidableEq
 
 /-- 起动效果的代价 -/
@@ -3380,8 +3400,9 @@ inductive Cost where
   7 只以上的场合」，除外 5 只）。我我我抽卡（3 只「我我我」怪兽）、偷偷靠近的黑暗（2 只暗属性怪兽）、
   深海咏叹调（1 只水属性怪兽）。
   这些都是咒文速度 1 的卡（只能作为连锁 1 发动），所以发动时连锁上没有以墓地的卡为对象的环，
-  墓地的卡离开不用换算对象的位置（`State.graveOut` 只记结算中离开墓地的卡） -/
-  | banishGY (n : Nat) (f : CardFilter) (need : Nat := n)
+  墓地的卡离开不用换算对象的位置（`State.graveOut` 只记结算中离开墓地的卡）。`w` 是选的几张卡之间的条件（`Among`）：
+  混沌叛徒（光属性、暗属性各 1 只）、重整龙（3 只同名怪兽） -/
+  | banishGY (n : Nat) (f : CardFilter) (need : Nat := n) (w : Among := .any)
   /-- 把自己卡组最上面的 `n` 张卡送去墓地（不用选）；自己卡组至少有 `n` 张卡才能支付
   （ygopro 的 `IsPlayerCanDiscardDeckAsCost`）。光之援军（3 张）。和 `banishTop` 一样，代价之前就要满足效果的发动条件
   （检索的卡在支付代价之前就要在卡组里：ygopro 先检查 `chk==0`，再支付代价） -/
@@ -3561,6 +3582,10 @@ inductive ProcCond where
   | both (a b : ProcCond)
   /-- 至少有一个条件成立。日珥手（三个卡名的任意一个） -/
   | either (a b : ProcCond)
+  /-- 自己场上满足 `f` 的表侧表示怪兽有至少 `n` 种卡名。不知火的师范（2 只以上卡名不同的「不知火」怪兽） -/
+  | names (f : CardFilter) (n : Nat)
+  /-- 自己的额外卡组（连同表侧表示的）比对方的少 `n` 张以上。再生圣经（5 张） -/
+  | extraLess (n : Nat)
   /-- 场上的这些条件（`Control.holds`，自己看来）都成立。光波双颚机（对方场上有从额外卡组特殊召唤的怪兽，自己场上没有
   怪兽）、绚岚之达维（对方场上没有魔法·陷阱卡） -/
   | fields (ks : List Control)
@@ -4096,6 +4121,15 @@ structure Watch where
 后半句要再选一次卡的、有代价的各再加 1 次 -/
 def Watch.units (w : Watch) : Nat := 1 + (w.effect.units + (w.follow.any Follow.picks).toNat + (!w.cost.free).toNat)
 
+/-- 把自己特殊召唤之后接着处理的效果怎么看作为代价的卡（`Rise.fee`，`Rise.after`） -/
+inductive RiseFee where
+  | none
+  /-- 等级上升作为代价的怪兽的等级。孢子 -/
+  | level
+  /-- 作为代价的卡满足 `f` 的话才处理。盟军·次世代鸟人兵（风属性怪兽回到手卡的话攻击力上升 500） -/
+  | only (f : CardFilter)
+  deriving Repr, DecidableEq
+
 /-- **把自己特殊召唤的效果**：回合玩家在自己的主要阶段、开放状态下发动手卡（`hand`）或者墓地（`grave`）的这张卡，
 速度 1（`Action.rise`、`State.rise`）。是怪兽的效果的发动，不是召唤规则的特殊召唤（`Proc`）：组成连锁，可以被响应、
 被无效。发动之后这张卡留在原来的地方，结算时还在那里的话才特殊召唤（`Riser`、`State.riseBody`）。
@@ -4111,6 +4145,9 @@ def Watch.units (w : Watch) : Nat := 1 + (w.effect.units + (w.follow.any Follow.
 银河战士（手卡，1 只光属性怪兽送去墓地）、科技属 齿轮僵尸（手卡，对象的攻击力下降 1000）、
 缓存猫娃L2（手卡，先把对象的等级下降 2 星）、魔力猎犬（手卡、墓地，先把对方的 1 张表侧表示的魔法·陷阱卡弹回手卡）、
 僵尸带菌者（墓地，1 张手卡放回卡组最上面，离场的场合除外）。
+`old`：「这张卡送去墓地的回合不能发动」（`Card.old`）；
+`did`：`first` 的「那样做的话」是什么（`Did.ok`：弹回手卡的卡真的回到了手卡）；`follow`：特殊召唤（和 `effect`）之后接着处理的
+（`Follow`：等级、攻击力上升，当作调整使用，再选 1 张卡……），`fee` 是它怎么看作为代价的卡（`RiseFee`、`Rise.after`）。
 `on` 不是 `none` 的是诱发效果：场上发生了 `on.when` 的事时，手卡（`hand`）、墓地（`grave`）的这张卡诱发（`State.riseNotices`），
 可以发动（`Action.trigger`），不能在主要阶段自己发动。另外的效果是 `on.effect`（特殊召唤之后处理；没有的话是 `.gainLP 0`），
 `on.canMiss`、`on.damage` 和 `Watch` 的一样（别的几栏不用，都是选发效果）；代价只能是没有选择的（支付基本分）；
@@ -4133,11 +4170,25 @@ structure Rise where
   once : Bool := false
   /-- 诱发效果的时点和另外的效果 -/
   on : Option Watch := none
+  /-- 只有这回合开始时就在墓地里的这张卡能发动（`Card.old`）。冰结界的随身 -/
+  old : Bool := false
+  /-- `first` 的效果做到了什么才特殊召唤（什么都没有做的话总是不特殊召唤）。时间潜行者摆轮救生艇、月光黄鼬 -/
+  did : Did := .always
+  /-- 接着处理的效果。真红眼黑星龙（等级上升 1 星）、水晶机巧-柠晶龙（那之后，自己场上 1 张卡破坏） -/
+  follow : Option Follow := none
+  fee : RiseFee := .none
   deriving Repr, DecidableEq
 
 /-- 发动一次用掉多少 `Player.effectsLeft`：特殊召唤 1 次，另外的效果让局面变大的话再加上它的（`Effect.units`）；
-诱发效果（`Rise.on`）的话诱发也算 1 次（`Watch.units`） -/
-def Rise.units (r : Rise) : Nat := 1 + r.effect.units + ((r.on.map Watch.units).getD 0)
+诱发效果（`Rise.on`）的话诱发也算 1 次（`Watch.units`）；接着处理的效果要再选卡的话也算 1 次 -/
+def Rise.units (r : Rise) : Nat :=
+  1 + r.effect.units + ((r.on.map Watch.units).getD 0) + (r.follow.any Follow.picks).toNat
+
+/-- 后半句是改变数值的效果的话，等级上升 `n` 星（`RiseFee.level`） -/
+def Follow.raise (f : Follow) (n : Nat) : Follow :=
+  match f.next with
+  | .fx (.setStat z) on foe => { f with next := .fx (.setStat { z with lv := some (.op (.up n)) }) on foe }
+  | _ => f
 
 /-- 送去墓地（离场、除外）的卡原来在哪里（`Fell`、`Burial`；ygopro 的 `IsPreviousLocation`） -/
 inductive Origin where
@@ -5050,6 +5101,11 @@ structure Monster where
   /-- 「从场上离开的场合除外」：把它特殊召唤的效果给的（`Rise.ban`；ygopro 的 `EFFECT_LEAVE_FIELD_REDIRECT`）。
   离场、变成里侧表示、作为超量素材时消失；效果被无效也不消失。僵尸带菌者 -/
   outcast : Bool := false
+  /-- 当作调整使用：效果给的（`SetStat.tune`；ygopro 的 `EFFECT_ADD_TYPE`）。离场、变成里侧表示时消失；效果被无效也不消失 -/
+  tune : Bool := false
+  /-- 只要这张卡在场上表侧表示存在，这一方不能做这些（`SetStat.bar`；ygopro 的 `SetAbsoluteRange`：控制权换了还是原来的那一方）。
+  离场、变成里侧表示时消失；效果被无效也不消失 -/
+  bar : Option (Side × Oath) := none
   /-- 这回合必须向对方怪兽全部各作 1 次攻击，战斗破坏的怪兽的效果不能发动、无效（扩散的波动，`Pump.wave`）。
   离场、变成里侧表示时消失；这只怪兽的效果被无效也不消失 -/
   wave : Bool := false
@@ -6134,12 +6190,20 @@ def Card.atLevel (c : Card) (n : Nat) : Card :=
   | .monster spec => { c with kind := .monster { spec with level := n } }
   | _ => c
 
+/-- 当作调整使用的样子（`Monster.tune`） -/
+def Card.asTuner (c : Card) : Card :=
+  match c.kind with
+  | .monster spec => { c with kind := .monster { spec with tuner := true } }
+  | _ => c
+
 /-- 按条件选卡（`CardFilter`）时场上的怪兽的样子：卡上写的样子（`Monster.toCard`），没有再度召唤的二重怪兽表侧表示的话
-当作通常怪兽，卡名当作别的名字的表侧表示怪兽是那个名字（`MonsterSpec.fieldName`），等级变过的话是现在的等级（`Monster.level`） -/
+当作通常怪兽，卡名当作别的名字的表侧表示怪兽是那个名字（`MonsterSpec.fieldName`），等级变过的话是现在的等级（`Monster.level`），
+当作调整使用的话是调整（`Monster.tune`） -/
 def Monster.seen (m : Monster) : Card :=
   let c := (if m.asleep && m.faceUp then m.toCard.asNormal else m.toCard).called
     (if m.faceUp then m.spec.fieldName else none)
-  if m.lvs.isEmpty then c else c.atLevel m.level
+  let c := if m.lvs.isEmpty then c else c.atLevel m.level
+  if m.tune then c.asTuner else c
 
 /-- 看卡名的条件（`MonsterFilter.names`）里场上的怪兽的卡名：表侧表示、「只要在场上表侧表示存在当作『……』使用」
 （`MonsterSpec.fieldName`）的话是那个，不然和 `Card.call` 一样 -/
