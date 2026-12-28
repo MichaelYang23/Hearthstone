@@ -72,6 +72,7 @@ def TrigEffect.targeted : TrigEffect → Bool
   | .setStat z => z.targeted
   | .bounce f => !f.me
   | .toFaceDown h => h.who == .one
+  | .fromExtra _ m => m.aimed
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -87,6 +88,7 @@ def Effect.targeted : Effect → Bool
   | .setStat z => z.targeted
   | .bounce f => !f.me
   | .toFaceDown h => h.who == .one
+  | .fromExtra _ m => m.aimed
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -987,16 +989,24 @@ theorem State.mem_meltTargets {s : State} {who : Side} {f : CardFilter} {m : Mel
   · simp only [hfuse, ↓reduceIte, List.mem_flatMap]
     exact ⟨z, placeOk_mem_allZones hz, by cases d <;> simp⟩
 
-/-- 不用素材从额外卡组特殊召唤的合法选法都列出来了 -/
-theorem State.mem_callTargets {s : State} {who : Side} {f : CardFilter} {fus : Bool} {i : Nat} {z : Zone} (d : Bool)
-    (hok : s.callOk who f fus i z = true) : Target.fusion i [] [] d z ∈ s.callTargets who := by
+/-- 从额外卡组特殊召唤的合法选法都列出来了 -/
+theorem State.mem_callTargets {s : State} {who : Side} {f : CardFilter} {m : Call} {i : Nat} {z : Zone} (d : Bool)
+    (hok : s.callOk who f m i z = true) : Target.fusion i [] [] d z ∈ s.callTargets who := by
   unfold State.callOk at hok
   split at hok
   · rename_i c hc
     split at hok
-    · simp only [Bool.and_eq_true] at hok
+    · rw [Bool.and_eq_true] at hok
+      have hz : z ∈ allZones := by
+        have h2 := hok.2
+        split at h2
+        · simp only [Bool.and_eq_true] at h2
+          exact placeOk_mem_allZones h2.2
+        · obtain ⟨x, -, hx⟩ := (Option.any_eq_true _ _).1 h2
+          simp only [Bool.and_eq_true] at hx
+          exact placeOk_mem_allZones hx.2
       simp only [State.callTargets, List.mem_flatMap, List.mem_range]
-      exact ⟨i, lt_length_of_getElem? hc, z, placeOk_mem_allZones hok.1.2, by cases d <;> simp⟩
+      exact ⟨i, lt_length_of_getElem? hc, z, hz, by cases d <;> simp⟩
     · contradiction
   · contradiction
 
@@ -1274,11 +1284,26 @@ theorem State.hideRef_target {s : State} {who : Side} {h : Hide} {t : Target} {r
   dsimp only at hr
   split at hr <;> first | contradiction | (rename_i heq; cases heq; exact ⟨‹_›, _, _, rfl⟩)
 
+/-- 从额外卡组特殊召唤的效果以怪兽为对象的话，是有对象的升阶（`Call.aimed`）；以别的为对象不合法 -/
+theorem State.callRef_target {s : State} {who : Side} {f : CardFilter} {k : Call} {t : Target} {r : Option Ref}
+    (hr : s.callRef who f k (some t) = some r) : k.aimed = true ∧ ∃ side i, t = .monster side i := by
+  unfold State.callRef at hr
+  split at hr <;> first | contradiction | skip
+  rename_i g side i hg heq
+  cases heq
+  refine ⟨?_, _, _, rfl⟩
+  cases hk : k.rank with
+  | none => simp [hk] at hg
+  | some x =>
+    simp only [hk, Option.map_some, Option.some.injEq] at hg
+    simp [Call.aimed, hk, hg]
+
 /-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
 theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List Spot} {r : Option Ref}
     (h : s.refFor who e (some (.cards xs)) = some r) : some (Target.cards xs) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
+  case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   case destroyCards fs up =>
     split at h
     · rename_i ids hids
@@ -1368,6 +1393,7 @@ theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : L
     (h : s.refFor who e (some (.graves is js)) = some r) : some (Target.graves is js) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
+  case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   rename_i g
   split at h
   · rename_i hc
@@ -1405,6 +1431,7 @@ theorem State.refFor_swap_mem {s : State} {who : Side} {e : Effect} {i j : Nat} 
     (h : s.refFor who e (some (.swap i z j w)) = some r) : some (Target.swap i z j w) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
+  case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   rename_i f g up stuck
   obtain ⟨x, h, -⟩ := Option.map_eq_some_iff.1 h
   unfold State.swapRef at h
@@ -1659,6 +1686,9 @@ theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {
     | toFaceDown g =>
       have hw := (State.hideRef_target (by simpa only [TrigEffect.toEffect, State.refFor] using h)).1
       simp [TrigEffect.targeted, hw] at he
+    | fromExtra f k =>
+      have hw := (State.callRef_target (by simpa only [TrigEffect.toEffect, State.refFor] using h)).1
+      simp [TrigEffect.targeted, hw] at he
     | _ => simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
 
 theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a o : Nat) :
@@ -1830,6 +1860,9 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
     | bounce f => cases x <;> simp_all [Effect.targeted, State.refFor, FieldFilter.ok] <;> split at h <;> contradiction
     | toFaceDown g =>
       have hw := (State.hideRef_target (by simpa only [State.refFor] using h)).1
+      simp [Effect.targeted, hw] at he
+    | fromExtra f k =>
+      have hw := (State.callRef_target (by simpa only [State.refFor] using h)).1
       simp [Effect.targeted, hw] at he
     | _ => simp_all [Effect.targeted, State.refFor]
 

@@ -1069,6 +1069,10 @@ class Run:
                     self.note("direct attack", "ygopro lets this monster attack directly, the model does not")
                 self.direct_choice = None
                 self.respond(0)     # no: it attacks the monster the Lean action names
+            elif n == "SELECT_YESNO" and any(i.get("extra") == q["desc"] >> 4 for i in self.plan):
+                # "use the overlay summon?" (`alterdesc` of `aux.AddXyzProcedure`, asked when the ordinary Xyz Summon
+                # is possible too, `MonsterSpec.over`): yes if the Lean action takes a single material
+                self.respond(int(any(i.get("extra") and len(i["refs"]) == 1 for i in self.plan)))
             elif n == "SELECT_EFFECTYN" and q["desc"] == 94:
                 # "use its effect now?": a Set Continuous Trap was activated and one of its own quick effects can be
                 # used in the same Chain Link (`field::get_cteffect`; `State.setWith`)
@@ -1555,7 +1559,8 @@ class Run:
             self.direct_choice = any(b["kind"] == "attack" and b["idx"] == a["idx"] and b["target"] is None
                                      for b in s["legal"])
         if k == "extraSummon":
-            self.plan.append({"what": "materials", "refs": [self.monster_ref(side, i, s) for i in a["mats"]]})
+            self.plan.append({"what": "materials", "refs": [self.monster_ref(side, i, s) for i in a["mats"]],
+                              "extra": self.ctx.code(me["extra"][a["idx"]])})
             self.want_def = a["defense"]
             self.want_zone = a["zone"]
         if k in ("summon", "set"):

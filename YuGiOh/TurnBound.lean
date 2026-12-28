@@ -2765,6 +2765,11 @@ theorem Effect.named_growth (e : Effect) (mon : Option Nat) : (e.named mon).grow
   | fusion f m => cases h : m.me <;> simp [Effect.named, h, Effect.growth, Melt.sinks]
   | _ => rfl
 
+/-- 写上对象（`Effect.bound`）不改变预算 -/
+theorem Effect.bound_growth (e : Effect) (r : Option Ref) : (e.bound r).growth = e.growth := by
+  unfold Effect.bound
+  split <;> rfl
+
 /-- 融合召唤不在场上的素材送去墓地、除外不改变预算，回到卡组每张最多增加 86 -/
 theorem Player.deliver_weight (p : Player) (to : MatTo) (cs : List Card) :
     (p.deliver to cs).weight ≤ p.weight + 86 * cs.length * (to == .deck).toNat := by
@@ -2960,28 +2965,6 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (m : Melt) (
     · exact Nat.le_add_right _ _
   · exact Nat.le_add_right _ _
 
-/-- 不用素材从额外卡组特殊召唤：融合怪兽离开额外卡组（-82），特殊召唤的怪兽最多 +78 -/
-theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit)
-    (r : Option Ref) (src : Option Source) : (s.resolve who (.fromExtra f fus lim) r src).core ≤ s.core := by
-  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d, z⟩ <;>
-    simp only [State.resolve] <;> try exact Nat.le_refl _
-  split
-  · split
-    · rename_i c hc
-      split
-      · rename_i spec hk
-        have hi := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
-        have hi' := lt_length_of_getElem? hc
-        let s1 := s.modifyPlayer who fun p => { p with extra := p.extra.eraseIdx i }
-        have h1 : s1.core + 82 + 4 * 0 ≤ s.core := by
-          cases who <;>
-            simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
-              at hi hi' ⊢ <;> omega
-        exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 (Nat.le_refl _)
-      · exact Nat.le_refl _
-    · exact Nat.le_refl _
-  · exact Nat.le_refl _
-
 /-- 仪式召唤：仪式怪兽离开手卡（-82），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
 仪式召唤的怪兽最多 +78 -/
 theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (r : Option Ref) (src : Option Source) :
@@ -3134,6 +3117,80 @@ theorem potential_filter_id {m : Monster} {l : List Monster} (hm : m ∈ l) :
       rcases List.mem_cons.1 hm with h | h
       · subst h; exact absurd rfl hx
       · have := ih h; omega
+
+/-- 怪兽的潜力：它自己 4，每个超量素材 4 -/
+theorem Monster.layers_pot (m : Monster) : 4 * m.layers.length ≤ m.pot := by
+  simp only [Monster.layers, List.length_append, List.length_singleton, Monster.pot]
+  omega
+
+/-- 升阶（`State.riseOver`）：超量怪兽离开额外卡组（-82），作为素材的怪兽的潜力至少是它和它的超量素材每个 4，
+特殊召唤的怪兽最多 +78，再加上超量素材每个 4 -/
+theorem State.riseOver_core (s : State) (who : Side) {x : Monster} {i : Nat} {c : Card} (spec : MonsterSpec) (d : Bool)
+    (z : Zone) (hx : x ∈ (s.player who).monsters) (hc : (s.player who).extra[i]? = some c) :
+    (s.riseOver who x i c spec d z).core ≤ s.core := by
+  let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true, zone := z,
+                       pos := if d then .defense else .attack, sp := some .extra, xyzMats := x.layers }
+  let s1 := s.modifyPlayer who fun p =>
+    { p with extra := p.extra.eraseIdx i, monsters := p.monsters.filter (·.id != x.id) }
+  let t := (s1.releaseWith [x.id] true s.auraOff).detach (SetCard.attachedTo [x.id])
+  have h1 : s1.core + 82 + 4 * x.layers.length ≤ s.core := by
+    have hi := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+    have hi' := lt_length_of_getElem? hc
+    have h2 := potential_filter_id hx
+    have h3 := x.layers_pot
+    cases who <;>
+      simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
+        at hi hi' h2 ⊢ <;> omega
+  have h2 : t.core ≤ s1.core := by
+    have := State.detach_core (s1.releaseWith [x.id] true s.auraOff) (SetCard.attachedTo [x.id])
+    rwa [State.releaseWith_core] at this
+  have h3 := m.spSummon_pot (how := .xyz) who rfl (Position.ite_ne_faceDown d)
+  have h4 : ({ t.modifyPlayer who fun p =>
+      { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .xyz⟩] }
+    with nextId := s.nextId + 1 } : State).core = t.core + m.pot := by
+    rw [State.core_nextId_eq]
+    cases who <;>
+      simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, potential_append] <;>
+        simp [potential] <;> omega
+  have h5 : m.xyzMats.length = x.layers.length := rfl
+  show (({ t.modifyPlayer who fun p =>
+      { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .xyz⟩] }
+    with nextId := s.nextId + 1 } : State).addPending (m.fires who (.specialSummon .xyz))).core ≤ s.core
+  rw [State.addPending_core, h4]
+  omega
+
+theorem State.callBase_mem {s : State} {who : Side} {k : Call} {x : Monster} (h : s.callBase who k = some x) :
+    x ∈ (s.player who).monsters := by
+  unfold State.callBase at h
+  split at h
+  · obtain ⟨id, -, h⟩ := Option.bind_eq_some_iff.1 h
+    exact List.mem_of_find?_eq_some h
+  · contradiction
+
+/-- 从额外卡组特殊召唤：怪兽离开额外卡组（-82），特殊召唤的怪兽最多 +78；升阶看 `State.riseOver_core` -/
+theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (k : Call)
+    (r : Option Ref) (src : Option Source) : (s.resolve who (.fromExtra f k) r src).core ≤ s.core := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d, z⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_refl _
+  split
+  · split
+    · rename_i c hc
+      split
+      · rename_i spec hk
+        split
+        · rename_i x hx
+          exact State.riseOver_core s who spec d z (State.callBase_mem hx) hc
+        · have hi := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+          have hi' := lt_length_of_getElem? hc
+          let s1 := s.modifyPlayer who fun p => { p with extra := p.extra.eraseIdx i }
+          have h1 : s1.core + 82 + 4 * 0 ≤ s.core := by
+            cases who <;>
+              simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
+                at hi hi' ⊢ <;> omega
+          exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 (Nat.le_refl _)
+      · exact Nat.le_refl _
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
 
 /-- 控制权转移不改变怪兽的潜力 -/
 theorem Monster.taken_pot (m : Monster) (z : Zone) : (m.taken z).pot = m.pot := by
@@ -3730,7 +3787,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | fusion f m =>
     have := State.fusion_core s who f m r src
     rwa [Effect.growth_of_safe he, Nat.add_zero] at this
-  | fromExtra f how lim => exact State.fromExtra_core _ _ _ _ _ _ _
+  | fromExtra f k => exact State.fromExtra_core _ _ _ _ _ _
   | ritual f e => exact State.ritual_core _ _ _ _ _ _
   | refill =>
     cases r with
@@ -6396,17 +6453,59 @@ theorem potential_mats (side : Side) (how : MatFor) (x : Monster) (why : Gone) (
   unfold matFires
   omega
 
-/-- 同调、超量、连接召唤的素材（`potential_mats`、`ExtraKind.matFires`） -/
+/-- 作为超量素材离场的怪兽：它自己和它的超量素材每个 4，再加上诱发的效果 -/
+theorem potential_layers (ts : List Nat) (l : List Monster) (base : Nat) :
+    potential (dropIdxs ts l base) + 4 * ((pickIdxs ts l base).flatMap Monster.layers).length +
+      4 * ((pickIdxs ts l base).flatMap fun m => m.fires .mine (.toGrave (m.gone false .material))).length ≤
+        potential l := by
+  induction l generalizing base with
+  | nil => simp [dropIdxs, pickIdxs, potential]
+  | cons x xs ih =>
+    have := ih (base + 1)
+    have : 4 * x.layers.length + 4 * (x.fires .mine (.toGrave (x.gone false .material))).length ≤ x.pot := by
+      have := x.fires_toGrave .mine (x.gone false .material)
+      simp only [Monster.layers, List.length_append, List.length_singleton, Monster.pot]
+      omega
+    simp only [dropIdxs, pickIdxs]
+    split <;> simp only [potential_cons, List.flatMap_cons, List.length_append] at this ⊢ <;> omega
+
+/-- 同调、超量、连接召唤的素材（`potential_mats`、`ExtraKind.matFires`）：超量召唤的成为超量素材（`Monster.layers`） -/
 theorem potential_extraMats (k : ExtraKind) (x : Monster) (ts : List Nat) (l : List Monster) :
-    potential (dropIdxs ts l) + 4 * (pickIdxs ts l).length +
+    potential (dropIdxs ts l) +
+      4 * (k.layers (pickIdxs ts l)).length +
       4 * ((pickIdxs ts l).flatMap fun m => m.fires .mine (.toGrave (m.gone false .material))).length +
       pendWeight (k.matFires (pickIdxs ts l) x) ≤ potential l := by
-  have h := potential_dropIdxs_base ts _ (fun m => m.fires_toGrave_base .mine (m.gone false .material)) l 0
-  cases k <;> simp only [ExtraKind.matFires]
-  · exact h
-  · exact potential_mats .mine .synchro x .material ts l
-  · exact h
-  · exact potential_mats .mine .link x .material ts l
+  cases k <;> simp only [ExtraKind.matFires, ExtraKind.layers, List.length_nil]
+  · have h := potential_dropIdxs_base ts _ (fun m => m.fires_toGrave_base .mine (m.gone false .material)) l 0
+    have : pendWeight [] = 0 := rfl
+    omega
+  · have h := potential_mats .mine .synchro x .material ts l
+    omega
+  · have h := potential_layers ts l 0
+    have : pendWeight [] = 0 := rfl
+    omega
+  · have h := potential_mats .mine .link x .material ts l
+    omega
+
+theorem State.markOver_core (s : State) (c : Card) (spec : MonsterSpec) (ms : List Monster) :
+    (s.markOver c spec ms).core = s.core := by
+  unfold State.markOver
+  split <;> rfl
+
+@[simp] theorem State.markOver_player (s : State) (c : Card) (spec : MonsterSpec) (ms : List Monster) (w : Side) :
+    (s.markOver c spec ms).player w = s.player w := by
+  unfold State.markOver
+  split <;> cases w <;> rfl
+
+@[simp] theorem State.markOver_chain (s : State) (c : Card) (spec : MonsterSpec) (ms : List Monster) :
+    (s.markOver c spec ms).chain = s.chain := by
+  unfold State.markOver
+  split <;> rfl
+
+@[simp] theorem State.markOver_window (s : State) (c : Card) (spec : MonsterSpec) (ms : List Monster) :
+    (s.markOver c spec ms).window = s.window := by
+  unfold State.markOver
+  split <;> rfl
 
 theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (hw : s.window = none) (h : s.normalSummon i ts pos = some x) : x.budget < s.budget := by
@@ -6835,6 +6934,7 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
   have h1 := State.payTributes_core (s.modifyPlayer s.priority (·.payFor fromHand i c d)) s.priority c.kind.cost d
   have hgr := Cost.effectOf_growth c.kind.cost d.length (pickIdxs d (s.player s.priority).monsters) e
+  rw [← Effect.bound_growth _ r] at hgr
   have hpaid : s.paid fromHand i c d =
       (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d := rfl
   have hcore : (s.pushLink fromHand i c e r src d).core + pendWeight (s.paid fromHand i c d).pending =
@@ -6850,7 +6950,7 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     (fun p => !p.misses)
   rw [pendWeight_append] at hf
   have hch : chainWeight (s.pushLink fromHand i c e r src d).chain =
-      1 + (c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).growth +
+      1 + ((c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).bound r).growth +
         pendWeight (((s.paid fromHand i c d).pending ++ (if c.sendCost then [] else
           discardFires s.priority false false (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)))).filter
           fun p => !p.misses) + 4 * c.leaveRes + (c.follow.any Follow.picks).toNat + chainWeight s.chain := by
@@ -7458,11 +7558,10 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
             have hi' := lt_length_of_getElem? hc
             let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                  pos := if d then .defense else .attack, summoned := true, zone := z,
-                                 sp := some .extra, xyzMats := match k with
-                                   | .xyz .. => (pickIdxs ts s.me.monsters).map fun m => (m.toCard, m.foreign)
-                                   | _ => [] }
+                                 sp := some .extra, xyzMats := k.layers (pickIdxs ts s.me.monsters) }
             have hp := potential_extraMats k m ts s.me.monsters
-            let s1 := s.modifyPlayer .mine fun p =>
+            have hme : (s.markOver c spec (pickIdxs ts s.me.monsters)).me = s.me := State.markOver_player _ _ _ _ .mine
+            let s1 := (s.markOver c spec (pickIdxs ts s.me.monsters)).modifyPlayer .mine fun p =>
               { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }
             obtain ⟨n, hn⟩ : ∃ n, pendWeight (k.matFires (pickIdxs ts s.me.monsters) m) = 4 * n := by
               cases k with
@@ -7470,10 +7569,12 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
               | link => exact ⟨_, pendWeight_matFires ..⟩
               | fusion => exact ⟨0, rfl⟩
               | xyz => exact ⟨0, rfl⟩
-            have h1 : s1.core + 82 + 4 * ((pickIdxs ts s.me.monsters).length +
+            have h1 : s1.core + 82 + 4 * (m.xyzMats.length +
                 ((pickIdxs ts s.me.monsters).flatMap fun m => m.fires .mine (.toGrave (m.gone false .material))).length
                 + n) ≤ s.core := by
-              simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
+              have h0 := State.markOver_core s c spec (pickIdxs ts s.me.monsters)
+              have hm : m.xyzMats.length = (k.layers (pickIdxs ts s.me.monsters)).length := rfl
+              simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hme] at h0 ⊢
               omega
             refine State.extraTail_budget_add rfl (Position.ite_ne_faceDown d) h1 ?_ ?_ ?_
             · have hD := State.detach_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
@@ -7485,14 +7586,17 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
                 (pred := SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id)) (Nat.le_of_eq hT)))
               change _ + _ + pendWeight (k.matFires (pickIdxs ts s.me.monsters) m) ≤ _
               rw [hn]
-              simp only [s1] at hD hT hT' ⊢
-              cases k <;> simp only [List.length_map, List.length_nil, Nat.mul_zero, Nat.add_zero] <;> omega
-            · split
-              · rfl
-              · exact State.mourn_chain _
-            · split
-              · exact hw
-              · exact (State.wc_mourn (State.SameWC.refl _)).1.trans hw
+              have hm : (k.layers (pickIdxs ts s.me.monsters)).length = m.xyzMats.length := rfl
+              simp only [s1, hm] at hD hT hT' ⊢
+              cases k <;> dsimp only <;> omega
+            · have hc1 : s1.chain = s.chain := State.markOver_chain s c spec _
+              split
+              · exact hc1
+              · exact (State.mourn_chain _).trans hc1
+            · have hw1 : s1.window = none := (State.markOver_window s c spec _).trans hw
+              split
+              · exact hw1
+              · exact (State.wc_mourn (State.SameWC.refl _)).1.trans hw1
           · contradiction
         · contradiction
       · contradiction
@@ -7826,10 +7930,11 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
               rw [State.gravePaid_window]
               exact windowWeight_getD s.window
             have hcl := chainWeight_leaveGrave s.priority i s.chain
+            rw [← Effect.bound_growth _ r] at hg30
             have hw := State.windowBudget_le
               ({ s.gravePaid i c g d with
-                  chain := { who := s.priority, card := none, effect := g.effect, speed := g.speed, isTrap := false,
-                             ref := r, spellFx := !c.isMonster, follow := g.follow,
+                  chain := { who := s.priority, card := none, effect := g.effect.bound r, speed := g.speed,
+                             isTrap := false, ref := r, spellFx := !c.isMonster, follow := g.follow,
                              body := some { card := c, place := .grave, here := g.stay || g.me },
                              after := fires.filter fun p => !p.misses } ::
                     s.chain.map (Link.leaveGrave s.priority i),

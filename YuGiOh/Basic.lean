@@ -479,6 +479,8 @@ structure MonsterFilter where
   noMats : Bool := false
   /-- 阶级最多是多少（和 `type := some .xyz` 一起）。猫鲨（4 阶以下的超量怪兽） -/
   maxRank : Option Nat := none
+  /-- 阶级至少是多少。迅雷之骑士 盖亚龙骑士（5 阶或 6 阶的超量怪兽） -/
+  minRank : Nat := 0
   /-- 只限有超量素材的怪兽。超量遮护罩 -/
   mats : Bool := false
   /-- 「这张卡以外的」：发动效果的怪兽自己不算；只用在怪兽的效果的全部破坏（`TrigEffect.destroyMonsters`、
@@ -1118,6 +1120,44 @@ structure Melt where
   /-- 是哪种卡的效果：不受这种卡的效果影响的场上的怪兽不能作为素材（`State.canMelt`） -/
   kind : FxKind := .spell
   deriving Repr, DecidableEq
+
+/-- **当作超量召唤**，用自己场上的 1 只表侧表示怪兽作为素材，从额外卡组把 1 只超量怪兽重叠在上面特殊召唤
+（`Call.rank`，`State.riseOver`）：素材有超量素材的话也变成新的怪兽的超量素材。「升阶魔法」这些、永远的银河、袭击队骑士。
+结算时素材要还是自己场上的表侧表示怪兽，不受这种卡（`kind`）的效果影响的话不行（`State.canMelt`） -/
+structure RankUp where
+  /-- 以自己场上满足它的 1 只表侧表示怪兽为对象；`none` 的话不取对象，素材是发动效果的这张卡自己（袭击队骑士） -/
+  aim : Option MonsterFilter := none
+  /-- 新的怪兽的阶级比素材的高多少；`none` 是哪种阶级都可以（创造之圣刻印） -/
+  step : Option Nat := some 1
+  /-- 低 `step` 的也可以。光虫信号、袭击队骑士 -/
+  either : Bool := false
+  /-- 和素材种族、属性相同。升阶魔法-星光之力 -/
+  race : Bool := false
+  attr : Bool := false
+  /-- 和素材的卡名不同。创造之圣刻印 -/
+  rename : Bool := false
+  /-- 只能以自己场上的超量怪兽里阶级最高的为对象。升阶魔法-星光之力 -/
+  top : Bool := false
+  /-- 新的怪兽要是这些系列之一的（空的表示不限；最多两个系列的用 `CardFilter.series`、`CardFilter.orSeries`）。
+  袭击队骑士（「幻影骑士团」「急袭猛禽」「超量龙」） -/
+  series : List String := []
+  kind : FxKind := .spell
+  deriving Repr, DecidableEq
+
+/-- 效果怎么从额外卡组特殊召唤（`Effect.fromExtra`） -/
+structure Call where
+  /-- 当作融合召唤，要是融合怪兽（简易融合、简素融合） -/
+  fus : Bool := false
+  /-- 攻击的限制（`Monster.limit`） -/
+  lim : AtkLimit := .free
+  /-- 当作超量召唤，用 1 只怪兽作为素材（`RankUp`） -/
+  rank : Option RankUp := none
+  /-- 作为素材的那只怪兽的编号：发动的时候写上（对象是 `Effect.bound`，这张卡自己是 `Effect.named`） -/
+  self : Option Nat := none
+  deriving Repr, DecidableEq
+
+/-- 以自己场上的怪兽为对象的升阶 -/
+def Call.aimed (m : Call) : Bool := m.rank.any (·.aim.isSome)
 
 /-- `x` 的素材属于哪一批：第一个写着 `x` 的 -/
 def Melt.stock (m : Melt) (x : MatSrc) : Option Stock := m.stocks.find? (·.srcs.contains x)
@@ -2001,11 +2041,11 @@ inductive Effect where
   自己的手卡·场上的怪兽，送去墓地。融合怪兽和素材都在结算时才选。融合、瞬间融合（只有场上的）、奇迹融合（场上·墓地的，除外）、
   超融合（双方场上的） -/
   | fusion (f : CardFilter) (m : Melt := {})
-  /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（表侧攻击表示或表侧守备表示，自己选；
-  结算时才选）。`fus` 为真时当作融合召唤，要是融合怪兽（简易融合、简素融合：「必须融合召唤」的怪兽也可以，算正规召唤过），
-  为假时不当作（电子革命；星光大道的星尘龙：「必须融合（同调……）召唤」的怪兽不行，不算正规召唤过，`Monster.improper`）；
-  召唤方法是 `callHow fus`。`lim` 是攻击限制（`Monster.limit`） -/
-  | fromExtra (f : CardFilter) (fus : Bool) (lim : AtkLimit)
+  /-- 从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（表侧攻击表示或表侧守备表示，自己选；结算时才选），`m` 是怎么召唤：
+  不写的话不用素材（电子革命；星光大道的星尘龙：「必须融合（同调……）召唤」的怪兽不行，不算正规召唤过，
+  `Monster.improper`）；`Call.fus` 当作融合召唤，要是融合怪兽（简易融合、简素融合：「必须融合召唤」的怪兽也可以，算正规召唤过）；
+  `Call.rank` 当作超量召唤，用自己场上的 1 只怪兽作为素材（升阶魔法）。召唤方法是 `Call.how`，`Call.lim` 是攻击限制 -/
+  | fromExtra (f : CardFilter) (m : Call := {})
   /-- 仪式召唤：自己手卡 1 只满足 `f` 的仪式怪兽（`MonsterSpec.ritual`），解放自己的手卡·场上的怪兽，
   等级合计在那只怪兽的等级以上（`exact` 为真时：正好等于），表侧攻击表示或表侧守备表示（自己选）特殊召唤。
   仪式怪兽和解放的怪兽都在结算时才选（`State.ritualOk`）。混沌的仪式（「混沌战士」）、与奈落的契约（暗属性，正好等于） -/
@@ -2212,6 +2252,7 @@ def Effect.aims : Effect → Bool
   | .graves _ | .control ..
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .bounce f => !f.me
+  | .fromExtra _ m => m.aimed
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
 
@@ -2407,6 +2448,17 @@ inductive Kin where
   | otherAttr
   deriving Repr, DecidableEq
 
+/-- 「给与对方那只怪兽的攻击力数值的伤害」（`Next.burnAtk`）看哪个攻击力 -/
+inductive BurnBy where
+  /-- 原本的攻击力（卡上写的） -/
+  | printed
+  /-- 原本攻击力的一半。古代的机械爆弹 -/
+  | half
+  /-- 在场上的攻击力：表侧表示的话是被破坏之前的，里侧表示的话是 0。混沌No.105 燃烧拳击手 彗星之指套拳王、
+  混沌No.39 希望皇 霍普雷V -/
+  | field
+  deriving Repr, DecidableEq
+
 /-- 后面处理什么（`State.goNext`） -/
 inductive Next where
   /-- 效果 `e`（只处理「安全」的效果，`Effect.safe`；不用再选卡）。`foe` 为真时由对方来做：灵魂捕获者（对方回复 1000） -/
@@ -2414,8 +2466,8 @@ inductive Next where
   /-- 给与那张卡（对象）的控制者 `n` 伤害。粉碎践踏（500） -/
   | burn (n : Nat)
   /-- 破坏的是怪兽的话，给与对方那只怪兽的原本攻击力数值的伤害（卡上写的）。混沌No.15 机关傀儡-连环杀手。
-  `both` 为真的话是双方都受到那个数值一半的伤害。炎灵神 派罗雷克斯 -/
-  | burnAtk (both : Bool := false)
+  `both` 为真的话是双方都受到那个数值一半的伤害。炎灵神 派罗雷克斯。`w`：看哪个攻击力（`BurnBy`） -/
+  | burnAtk (both : Bool := false) (w : BurnBy := .printed)
   /-- 发动被无效、破坏的那张卡是怪兽卡的话，自己回复它的原本攻击力数值（卡上写的）。吸血鬼的支配 -/
   | healAtk
   /-- 特殊召唤的那只怪兽的攻击力上升它的原本攻击力数值。力量结合 -/
@@ -2538,8 +2590,8 @@ inductive TrigEffect where
   | toFaceDown (h : Hide := {})
   /-- 特殊召唤 `n` 只衍生物（`Effect.tokens`；`opp` 为真时在对方场上）。极星兽 坦格里斯尼尔 -/
   | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
-  /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（`Effect.fromExtra`） -/
-  | fromExtra (f : CardFilter) (fus : Bool) (lim : AtkLimit)
+  /-- 从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（`Effect.fromExtra`） -/
+  | fromExtra (f : CardFilter) (m : Call)
   /-- 融合召唤（`Effect.fusion`）：素材见 `Melt`。古代的机械猎犬、幻奏的歌姬 索普拉诺 -/
   | fusion (f : CardFilter) (m : Melt)
   /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（`Effect.destroyMonsters`）。
@@ -2646,7 +2698,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .bounceCards fs up => .bounceCards fs up
   | .toFaceDown h => .toFaceDown h
   | .tokens t n o => .tokens t n o
-  | .fromExtra f h l => .fromExtra f h l
+  | .fromExtra f m => .fromExtra f m
   | .fusion f m => .fusion f m
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
@@ -2818,6 +2870,9 @@ structure TrigAbility where
   each : Bool := false
   /-- 发动的代价（`Pend.cost`）。魔轰神兽 寇克特（丢弃 1 张「魔轰神」手卡）、红莲恐龙（取除 1 个超量素材） -/
   cost : IgnCost := .none
+  /-- 「这张卡有……在作为超量素材的场合，得到以下效果」：有满足它的超量素材的时候才诱发（`Monster.hasMat`）。
+  混沌超量 机装魔人 引擎天将（「机装天使 引擎天兵」） -/
+  mat : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 发动一次用掉多少 `Player.effectsLeft`（`Pend.units`） -/
@@ -2878,6 +2933,9 @@ structure IgnAbility where
   noHand : Bool := false
   /-- 「这张卡召唤·特殊召唤的回合」。急袭猛禽-驱逐伯劳 -/
   risen : Bool := false
+  /-- 「这张卡有……在作为超量素材的场合，得到以下效果」（`Monster.hasMat`；发动时看，支付代价之前）。
+  诱发效果的是 `TrigAbility.mat`（混沌超量 机装魔人 引擎天将） -/
+  mat : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 代价里有解放 -/
@@ -2954,6 +3012,8 @@ structure QuickAbility where
   fight : Option Bool := none
   /-- 「1 次战斗只能使用 1 次」：同一条连锁上只能发动一次（伤害步骤里的一个窗口只有一条连锁）。注射天使 莉莉 -/
   perBattle : Bool := false
+  /-- 「这张卡有……在作为超量素材的场合，得到以下效果」（和 `IgnAbility.mat` 一样） -/
+  mat : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
@@ -3081,12 +3141,17 @@ inductive ExtraKind where
   deriving Repr, DecidableEq
 
 /-- 场上的怪兽的哪种数值加起来（`StatPer.sum`）。没有等级的超量怪兽、连接怪兽的等级，超量怪兽以外的阶级，
-连接怪兽以外的连接标记的数量都是 0；`dfn` 是原本的守备力（`Monster.origDfn`；娱乐伙伴 纸牌守卫者） -/
+连接怪兽以外的连接标记的数量都是 0；`dfn` 是原本的守备力（`Monster.origDfn`；娱乐伙伴 纸牌守卫者）。
+`mats f` 是满足 `f` 的超量素材的数量，`matAtk f`、`matDfn f` 是满足 `f` 的超量素材的攻击力、守备力的合计
+（和 `StatPer.me` 一起，看这张卡自己的素材：发条机甲 发条大师；十二兽。守备力看 `StatSum.forDfn`） -/
 inductive StatSum where
   | level
   | rank
   | link
   | dfn
+  | mats (f : CardFilter)
+  | matAtk (f : CardFilter)
+  | matDfn (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 「每有 1 张……，这张卡的攻击力上升 `n`」（`MonsterSpec.atkPer`，`State.atkPerBonus`）：数满足 `f` 的卡，
@@ -3789,6 +3854,9 @@ structure Burial where
   grave : Bool := true
   /-- 之前由持有者自己控制（ygopro 的 `IsPreviousControler(tp)`）。走溜溜天狗 -/
   home : Bool := false
+  /-- 只有这样特殊召唤的这张卡：「同调召唤的这张卡」「超量召唤的这张卡」是 `.extra`（同调、超量怪兽从额外卡组出来都是那样
+  召唤的）。瑚之龙、旋坏之贯破黄蜂巢 -/
+  born : Option Birth := none
   effect : TrigEffect := .gainLP 0
   /-- 「可以」发动（选发效果） -/
   optional : Bool := false
@@ -3852,6 +3920,18 @@ structure MatBan where
   but : Option CardFilter := none
   mates : Option CardFilter := none
   sp : Bool := false
+  /-- 只在这张卡特殊召唤的回合。旋坏之贯破黄蜂巢（超量召唤的回合） -/
+  fresh : Bool := false
+  deriving Repr, DecidableEq
+
+/-- **叠放的超量召唤**（`MonsterSpec.over`，`MonsterSpec.overlays`）：「也可以把自己场上的 1 只……在这张卡下面重叠
+来超量召唤」，1 只满足 `f` 的自己场上的表侧表示怪兽作为素材，它的超量素材也变成这张卡的超量素材。
+`once`：这样的召唤 1 回合只能有 1 次（同名卡也算；和 `Proc.once` 一样记在 `State.used`）；`main2`：只在主要阶段 2。
+迅雷之骑士 盖亚龙骑士（5 阶或 6 阶的超量怪兽）、十二兽 牛犄（卡名不同的「十二兽」怪兽）、扫兴书呆魔术师（3 阶以下的超量怪兽，`main2`） -/
+structure Over where
+  f : MonsterFilter
+  once : Bool := false
+  main2 : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「……的怪兽不能攻击」（`MonsterSpec.lockAttack`，`State.lockHits`）：满足 `f` 的怪兽（`MonsterFilter.side` 从有这个效果的怪兽的
@@ -3980,6 +4060,8 @@ structure MonsterSpec where
   noSynchro : Bool := false
   /-- 「这张卡不能作为……素材」，有例外的、别的召唤方法的（`MatBan`，`Monster.lends`）。救世龙、废铁奇美拉 -/
   matBans : List MatBan := []
+  /-- 也可以叠放在 1 只怪兽上面超量召唤（`Over`）。迅雷之骑士 盖亚龙骑士、十二兽 牛犄 -/
+  over : Option Over := none
   /-- 二重怪兽：「这张卡在场上·墓地存在时当作通常怪兽使用。可以把场上表侧表示的这张卡再 1 次召唤，那个场合这张卡变成
   当作效果怪兽使用并得到以下效果」。卡片数据里写的是得到效果之后的样子；在场上表侧表示、还没有再度召唤的时候是去掉效果的
   样子（`Monster.doze`、`MonsterSpec.dormant`），再度召唤（`Action.again`）之后变成写的样子（`Monster.wake`）。
@@ -4836,7 +4918,8 @@ def Pend.units (p : Pend) : Nat :=
 def Pend.self (p : Pend) : Option Nat := p.sum <|> p.mon
 
 /-- 召唤之际（`Event.summoning`）是哪一种召唤：通常召唤（上级召唤），反转召唤，规则上的特殊召唤
-（同调、超量、连接、灵摆召唤，召唤规则的特殊召唤；`sps` 是各只怪兽召唤成功时要记下的特殊召唤，`Player.specials`）。
+（同调、超量、连接、灵摆召唤，召唤规则的特殊召唤；`sps` 是各只怪兽召唤成功时要记下的特殊召唤，`Player.specials`；
+`over` 是「1 回合只能有 1 次」的叠放的超量召唤（`Over.once`），被无效的话不算用过）。
 效果的特殊召唤（死者苏生、融合、仪式召唤）不能被无效召唤（无效的是效果的发动） -/
 inductive SumKind where
   | normal
@@ -4844,7 +4927,7 @@ inductive SumKind where
   /-- 二重怪兽的再度召唤（`Action.again`）：当作通常召唤，能无效通常召唤的卡可以无效它；怪兽本来就在场上，
   被无效的话和反转召唤一样是从场上离开 -/
   | again
-  | special (sps : List Special)
+  | special (sps : List Special) (over : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 伤害步骤里被战斗破坏的一只怪兽：被破坏时控制它的一方（`side`）、卡上写的样子（`Monster.toCard`）、
@@ -5096,6 +5179,8 @@ structure Fell where
   id : Option Nat := none
   /-- 之后又发生了别的事：「……时，可以……」的效果错过时点 -/
   missed : Bool := false
+  /-- 场上的怪兽：是从哪里特殊召唤的（`Monster.sp`） -/
+  sp : Option Birth := none
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/

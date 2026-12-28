@@ -58,7 +58,7 @@ def Event.toJson : Event → Json
     match kind with
     | .normal | .again => "summoning"
     | .flip => "flipSummoning"
-    | .special _ => "spSummoning"
+    | .special .. => "spSummoning"
 
 def nats (l : List Nat) : Json := js l
 

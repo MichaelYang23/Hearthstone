@@ -732,7 +732,7 @@ import YuGiOh.TurnBound
   变成里侧表示就没有了（`Monster.turnSet_limit`）。不用素材从额外卡组特殊召唤的只能是满足条件的怪兽，当作融合召唤的话只能是融合怪兽
   （`State.callOk_spec`、`State.choiceRef_fromExtra`），没有的话不能发动（`State.refFor_fromExtra`），结算只动额外卡组和
   怪兽区（`State.resolve_fromExtra`）；当作融合召唤的离场之后还能特殊召唤，不当作的不行（`Monster.toCard_improper`），
-  两种都算从额外卡组特殊召唤（`callHow_fromExtra`）。「无视召唤条件」的能选没有正规召唤过的仪式怪兽
+  两种都算从额外卡组特殊召唤（`Call.how_fromExtra`）。「无视召唤条件」的能选没有正规召唤过的仪式怪兽
   （`Card.canCall_ritual`），别的效果不行（`Card.canCall_false`）。
 * **灵魂怪兽和一起收录的效果**（龙宫之姬、沙尘之恶灵、八俣大蛇、不死之炎鸟、雷帝神、因幡之白兔、雷霆终结龙……）：「召唤·反转时」的
   效果在通常召唤、反转召唤成功时和被翻开时诱发，特殊召唤成功时不诱发（`TrigWhen.summonedOrFlip_firesOn`、
@@ -894,6 +894,15 @@ import YuGiOh.TurnBound
   `State.changePosition_summoned`）。没有「鬼计」怪兽的时候鬼计怪兽只能盖放（`State.normalBars_set`）。
   反转效果的对象：2 张都还在场上才处理（食使徒虫、龙卷鸟；`State.pairs_plain`、`State.pairs_whole`），盖放的卡结算时确认
   是不是陷阱卡（陷阱大师；`State.spotId_peek`、`State.spotId_peek_faceUp`），灵摆区的卡是魔法卡（`FieldFilter.fits_scale`）。
+* **超量素材**：叠放的超量召唤（迅雷之骑士 盖亚龙骑士、十二兽……；`MonsterSpec.over`）只用 1 只写着的怪兽，它的超量素材
+  跟着过去（`MonsterSpec.overlays_spec`、`State.xyz_over`）。**升阶**（升阶魔法、永远的银河、袭击队骑士；`Call.rank`）：
+  能选的是阶级、种族、属性、卡名合适的超量怪兽（`State.callOk_rank`、`RankUp.fits_spec`、`State.callRef_rank`），当作超量
+  召唤（`Call.how_fromExtra`），对象和它的素材都变成素材（`State.riseOver_spec`、`State.resolve_rank`），对象不在自己场上、
+  变成了里侧表示的话什么也不做（`State.resolve_rank_lost`）；袭击队骑士的素材是它自己（`Effect.named_rank`）。
+  按素材算的攻击力（`StatSum.mats_any`、`StatSum.mats_nil`）；「有……在作为超量素材的场合」才有的效果
+  （`Monster.hasMat_iff`、`Monster.fires_noMat`、`State.ignIf_noMat`）；「超量召唤的回合不能作为超量素材」
+  （`Monster.lends_fresh`）；「超量召唤的这张卡被破坏时」看它是怎么来的（`State.burialOk_born`）。破坏怪兽以后的伤害
+  写明看哪个攻击力：原本的、原本的一半、在场上的（`BurnBy`、`State.fieldAtk_of`）。
 -/
 
 namespace YuGiOh
@@ -2158,17 +2167,37 @@ theorem length_dropIdxs_of {α : Type} {l : List α} {ts : List Nat} (hinc : str
   have h2 := length_pickIdxs_add_dropIdxs ts l 0
   omega
 
-/-- 不用素材从额外卡组特殊召唤合法的话，放得下 -/
-theorem State.callOk_room {s : State} {who : Side} {f : CardFilter} {fus : Bool} {i : Nat} {z : Zone}
-    (hok : s.callOk who f fus i z = true) :
-    placeOk who (s.player who).monsters (s.player who.other).monsters false true z = true := by
+/-- 从额外卡组特殊召唤合法的话，放得下：升阶的话是作为素材的怪兽离开之后 -/
+theorem State.callOk_room {s : State} {who : Side} {f : CardFilter} {k : Call} {i : Nat} {z : Zone}
+    (hok : s.callOk who f k i z = true) :
+    placeOk who (match s.callBase who k with
+      | some x => (s.player who).monsters.filter (·.id != x.id)
+      | none => (s.player who).monsters) (s.player who.other).monsters false true z = true := by
   unfold State.callOk at hok
   split at hok
   · split at hok
-    · simp only [Bool.and_eq_true] at hok
-      exact hok.1.2
+    · rw [Bool.and_eq_true] at hok
+      have h2 := hok.2
+      split at h2
+      · rename_i hr
+        have hb : s.callBase who k = none := by simp [State.callBase, hr]
+        simp only [Bool.and_eq_true] at h2
+        rw [hb]
+        exact h2.2
+      · obtain ⟨x, hx, h3⟩ := (Option.any_eq_true _ _).1 h2
+        simp only [Bool.and_eq_true] at h3
+        rw [hx]
+        exact h3.2
     · contradiction
   · contradiction
+
+/-- 记下叠放的超量召唤不改变框架 -/
+theorem State.markOver_frame (s : State) (c : Card) (spec : MonsterSpec) (ms : List Monster) :
+    s.Frame (s.markOver c spec ms) := by
+  unfold State.markOver
+  split
+  · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+  · exact State.Frame.refl s
 
 /-- 融合召唤合法的话，双方场上的素材离场之后放得下 -/
 theorem State.fusionOk_room {s : State} {who : Side} {f : CardFilter} {m : Melt} {i : Nat} {hs fs xs : List Nat}
@@ -2558,7 +2587,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
         · frame_tac
       · frame_tac
     · frame_tac
-  | fromExtra f how lim =>
+  | fromExtra f k =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d, z⟩ <;>
       simp only [State.resolve] <;> try frame_tac
     split
@@ -2566,10 +2595,20 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       split
       · split
         · have hr := State.callOk_room hok
-          refine State.Frame.addPending <| State.Frame.addSpecial (os := (s.player who.other).monsters)
-            (link := false) (extra := true)
-            (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)) ?_
-          cases who <;> exact hr
+          split
+          · rename_i x hx
+            rw [hx] at hr
+            refine State.Frame.addPending <| State.Frame.addSpecial (os := (s.player who.other).monsters)
+              (link := false) (extra := true)
+              (State.Frame.detach (State.Frame.releaseWith (State.Frame.modifyPlayer
+                (fun p => ⟨rfl, id, List.Sublist.map _ List.filter_sublist⟩) (State.Frame.refl s)))) ?_
+            cases who <;> exact hr
+          · rename_i hx
+            rw [hx] at hr
+            refine State.Frame.addPending <| State.Frame.addSpecial (os := (s.player who.other).monsters)
+              (link := false) (extra := true)
+              (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)) ?_
+            cases who <;> exact hr
         · frame_tac
       · frame_tac
     · frame_tac
@@ -3959,10 +3998,10 @@ theorem State.rise_spec {s x : State} {g : Bool} {i : Nat} {t : Option Target} {
 把召唤的怪兽放进去，素材诱发的效果（`ps`：`ExtraKind.matFires`）和它自己诱发的效果排进队列，打开响应窗口 -/
 theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) :
-    s.isMain = true ∧ ∃ (t : State) (m : Monster) (how : SpHow) (b : Bool) (ps : List Pend), s.Frame t ∧
+    s.isMain = true ∧ ∃ (t : State) (m : Monster) (how : SpHow) (b : Bool) (ps : List Pend) (ov : Bool), s.Frame t ∧
       (∃ os link, placeOk .mine t.me.monsters os link true m.zone = true) ∧
       x = if b then s.beginSummon ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with
-            nextId := s.nextId + 1 } : State) [s.nextId] (.special [⟨m.toCard, how⟩])
+            nextId := s.nextId + 1 } : State) [s.nextId] (.special [⟨m.toCard, how⟩] ov)
             (ps ++ m.fires .mine (.specialSummon how))
         else (({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with
             nextId := s.nextId + 1 } : State).addPending
@@ -3971,19 +4010,25 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
   split at h
   · rename_i hmain
     split at h
-    · split at h
-      · split at h
+    · rename_i c _
+      split at h
+      · rename_i spec _
+        split at h
         · dsimp only at h
           split at h
           · rename_i hok
             simp only [Bool.and_eq_true] at hok
             obtain ⟨⟨-, hroom⟩, -⟩ := hok
-            have h1 : s.Frame (s.modifyPlayer .mine fun p =>
+            have h1 : s.Frame ((s.markOver c spec (pickIdxs ts s.me.monsters)).modifyPlayer .mine fun p =>
                 { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }) :=
-              State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)
+              State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩)
+                (State.markOver_frame s c spec _)
+            have hme : (s.markOver c spec (pickIdxs ts s.me.monsters)).me = s.me :=
+              State.markOver_player s c spec _ .mine
+            rw [← hme] at hroom
             simp only [Option.some.injEq] at h
             subst h
-            refine ⟨hmain, _, _, _, _, _, ?_, ?_, rfl⟩
+            refine ⟨hmain, _, _, _, _, _, _, ?_, ?_, rfl⟩
             · split
               · exact State.Frame.detach (State.Frame.releaseWith h1)
               · exact State.Frame.missTiming (State.Frame.mourn
@@ -4034,7 +4079,7 @@ theorem State.endSummon_of_not_summoning {b : Bool} {s0 t y : State} {ids : List
 
 theorem State.extraSummon_keeps {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) : s.Keeps x := by
-  obtain ⟨-, t, m, how, b, ps, hf, ⟨os, link, hok⟩, rfl⟩ := State.extraSummon_post h
+  obtain ⟨-, t, m, how, b, ps, ov, hf, ⟨os, link, hok⟩, rfl⟩ := State.extraSummon_post h
   exact State.Keeps.endSummon
     (State.Frame.addSpecial (how := how) (who := .mine) (m := m) (n := s.nextId + 1) hf hok).toKeeps
     (State.Keeps.of_eq rfl rfl rfl rfl)
@@ -5724,7 +5769,7 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
   | scale i => exact absurd rfl (hsc i)
   | rise g i t d => exact absurd rfl (hri g i t d)
   | extraSummon i ts d =>
-    obtain ⟨-, t, m, _, b, ps, hf, -, rfl⟩ := State.extraSummon_post h
+    obtain ⟨-, t, m, _, b, ps, ov, hf, -, rfl⟩ := State.extraSummon_post h
     split
     · exact ⟨hf.chain, fun hw => by simp [State.beginSummon] at hw⟩
     · exact ⟨hf.chain, fun hw => by simp [State.openWindow] at hw⟩
@@ -5822,7 +5867,7 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
   | ignite i ts t => exact (State.ignite_spec h).2.2.2.2.2.2.1
   | rise g i t d => exact (State.rise_spec h).2.2.2.2.2.2.2.1
   | extraSummon i ts d =>
-    obtain ⟨-, t, m, _, b, ps, hf, -, rfl⟩ := State.extraSummon_post h
+    obtain ⟨-, t, m, _, b, ps, ov, hf, -, rfl⟩ := State.extraSummon_post h
     split <;> exact hf.resolving
   | proc i d cs =>
     obtain ⟨-, t, m, _, b, hf, -, rfl⟩ := State.procSummon_post h
@@ -7185,7 +7230,7 @@ theorem State.extraSummon_maySpecial {s : State} {i : Nat} {ts : List Nat} {d : 
     · split
       · rename_i k _
         simp only [State.maySpecial_of_player (who := .mine) (h k.spHow (ExtraKind.spHow_fromExtra k)),
-          Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+          Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       · rfl
     · rfl
   · rfl
@@ -7273,7 +7318,7 @@ theorem State.normalSummon_noNormal {s : State} {i : Nat} {ts : List Nat} {pos :
 对方可以无效这次召唤的话（召唤之际的窗口），召唤成功之后才算 -/
 theorem State.extraSummon_specialSummoned {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) (hs : x.summoning = false) : x.me.specialSummoned = true := by
-  obtain ⟨-, t, m, _, b, ps, -, -, rfl⟩ := State.extraSummon_post h
+  obtain ⟨-, t, m, _, b, ps, ov, -, -, rfl⟩ := State.extraSummon_post h
   rw [State.endSummon_of_not_summoning hs]
   simp [Player.specialSummoned, State.openWindow, State.modifyPlayer, State.addPending]
 
@@ -10452,17 +10497,25 @@ theorem State.perCount_other (s : State) (side : Side) (m m' : Monster) (p : Sta
     s.perCount side m' p = s.perCount side m p := by
   simp [State.perCount, ho, hm, hs, hid]
 
-/-- **深海之怒、机械王-原型**：守备力也按同样的张数上升 -/
+/-- 不是超量素材的攻击力合计的话，守备力数的和攻击力一样 -/
+theorem StatPer.forDfn_eq {p : StatPer} (h : ∀ f, p.sum ≠ some (.matAtk f)) : p.forDfn = p := by
+  unfold StatPer.forDfn
+  cases hs : p.sum with
+  | none => cases p; simp_all
+  | some v => cases v <;> cases p <;> simp_all
+
+/-- **深海之怒、机械王-原型**：守备力也按同样的张数上升（超量素材的攻击力合计除外，`StatPer.forDfn`） -/
 theorem State.defPerBonus_eq (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.dfn = true) (hn : p.noAtk = false)
-    (hb : p.base = false) : s.defPerBonus side m = s.atkPerBonus side m := by
-  simp [State.defPerBonus, State.atkPerBonus, h, hf, hd, hn, hb]
+    (hb : p.base = false) (hs : ∀ f, p.sum ≠ some (.matAtk f)) :
+    s.defPerBonus side m = s.atkPerBonus side m := by
+  simp [State.defPerBonus, State.atkPerBonus, h, hf, hd, hn, hb, StatPer.forDfn_eq hs]
 
 /-- **秒杀之暗杀者**：守备力也按同样的张数下降 -/
 theorem State.defPerLoss_eq (s : State) (side : Side) (m : Monster) {p : StatPer}
-    (h : m.spec.atkPer = some p) (hd : p.dfn = true) :
+    (h : m.spec.atkPer = some p) (hd : p.dfn = true) (hs : ∀ f, p.sum ≠ some (.matAtk f)) :
     s.defPerLoss side m = s.atkPerLoss side m := by
-  simp [State.defPerLoss, State.atkPerLoss, h, hd]
+  simp [State.defPerLoss, State.atkPerLoss, h, hd, StatPer.forDfn_eq hs]
 
 /-- 没有写条件的话等级没有上限（`levelMax`）：等级上升之后超过 12 的怪兽也满足 -/
 @[simp] theorem levelMax_twelve (n : Nat) : levelMax 12 n = true := by simp [levelMax]
@@ -11426,7 +11479,7 @@ theorem State.extraSummon_open {s s' : State} {i : Nat} {ts : List Nat} {d : Boo
       s'.chain = s.chain := by
   obtain ⟨u, hu, rfl⟩ := State.step_core h
   obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn hu rfl
-  obtain ⟨hm, t, m, _, b, ps, hf, -, rfl⟩ := State.extraSummon_post hc
+  obtain ⟨hm, t, m, _, b, ps, ov, hf, -, rfl⟩ := State.extraSummon_post hc
   rw [State.settle_chain]
   split
   · exact ⟨hm, hw, hp, hpr, Or.inr ⟨_, _, _, (State.settle_window rfl _ _).1⟩, hf.chain⟩
@@ -11465,16 +11518,16 @@ theorem State.synchro_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bo
   obtain ⟨hf, ⟨⟨⟨⟨⟨⟨⟨hl, h1⟩, -⟩, -⟩, h2⟩, -⟩, h3⟩, h4⟩⟩ := hok
   exact ⟨fun m hm => ⟨hf m hm, hl m hm, by simpa using h4 m hm⟩, h1, h2, h3⟩
 
-/-- **超量召唤的素材**：都是自己场上表侧表示的怪兽，现在的等级都等于召唤条件上写的等级（没有等级的超量、连接怪兽不行）；
-数量至少是 `n`（「`n` 只」的话正好 `n` 只） -/
+/-- **超量召唤的素材**：不是叠放（`MonsterSpec.overlays`；叠放的看 `State.xyz_over`）的话，都是自己场上表侧表示的怪兽，
+现在的等级都等于召唤条件上写的等级（没有等级的超量、连接怪兽不行）；数量至少是 `n`（「`n` 只」的话正好 `n` 只） -/
 theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {r l n : Nat} {more : Bool} {f : CardFilter}
     (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
-    (hx : spec.extra = some (.xyz r l n more f)) :
+    (hx : spec.extra = some (.xyz r l n more f)) (ho : spec.overlays (pickIdxs ts s.me.monsters) = false) :
     (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ m.spec.hasLevel = true ∧ m.level = l) ∧
       n ≤ (pickIdxs ts s.me.monsters).length ∧ (more = false → (pickIdxs ts s.me.monsters).length = n) := by
   obtain ⟨-, hok, -⟩ := State.extraSummon_kind h hc hk hx
-  simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hok
+  simp only [ExtraKind.matsOk, ho, Bool.or_false, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hok
   obtain ⟨hf, hl, hn⟩ := hok
   refine ⟨fun m hm => ⟨hf m hm, (hl m hm).1.1.2, (hl m hm).1.2⟩, ?_, ?_⟩
   · cases more <;> simp at hn <;> omega
@@ -11482,13 +11535,57 @@ theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} 
     subst hm
     simpa using hn
 
-/-- **超量素材**：超量召唤的素材不送去墓地，放在超量怪兽下面（`Monster.xyzMats`，记着持有者） -/
+/-- 叠放的素材是 1 只表侧表示的、满足条件（`Over.f`）的怪兽，不是衍生物 -/
+theorem MonsterSpec.overlays_spec {spec : MonsterSpec} {ms : List Monster} (h : spec.overlays ms = true) :
+    ∃ o m, spec.over = some o ∧ ms = [m] ∧ m.token = false ∧ o.f.matches .mine .mine m = true := by
+  unfold MonsterSpec.overlays at h
+  split at h
+  · rename_i o m ho
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    exact ⟨o, m, ho, rfl, h.1, h.2⟩
+  · contradiction
+
+/-- **叠放的超量召唤**（`MonsterSpec.over`）：超量召唤的素材不够等级、数量的话，是 1 只满足叠放条件的怪兽；
+「1 回合 1 次」的这回合还没有这样召唤过，「主要阶段 2」的只能在主要阶段 2 -/
+theorem State.xyz_over {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
+    {spec : MonsterSpec} (h : s.extraSummon i ts d z = some x) (hc : s.me.extra[i]? = some c)
+    (hk : c.kind = .monster spec) (ho : spec.overlays (pickIdxs ts s.me.monsters) = true) :
+    ∃ o m, spec.over = some o ∧ pickIdxs ts s.me.monsters = [m] ∧ m.faceUp = true ∧ m.token = false ∧
+      o.f.matches .mine .mine m = true ∧ (o.once = true → (.mine, c.name, .proc) ∉ s.used) ∧
+      (o.main2 = true → s.phase = .main2) := by
+  obtain ⟨o, m, h1, h2, h3, h4⟩ := MonsterSpec.overlays_spec ho
+  unfold State.extraSummon at h
+  simp only [hc, hk] at h
+  split at h
+  · split at h
+    · split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        have ho2 := hok.2.2
+        have hf : m.faceUp = true := by
+          have := hok.1.1.1.2.1
+          unfold ExtraKind.matsOk at this
+          rw [Bool.and_eq_true, List.all_eq_true] at this
+          exact this.1 m (by simp [h2])
+        refine ⟨o, m, h1, h2, hf, h3, h4, fun hon => ?_, fun hm2 => ?_⟩
+        · simp only [State.overOk, MonsterSpec.overOnce, ho, h1, Option.any_some, hon, Bool.and_true, Bool.true_and,
+            Bool.and_eq_true, Bool.not_eq_true'] at ho2
+          simpa using ho2.1
+        · simp only [State.overOk, ho, h1, Option.any_some, hm2, Bool.and_true, Bool.true_and,
+            Bool.and_eq_true, Bool.not_eq_true'] at ho2
+          simpa using ho2.2
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **超量素材**：超量召唤的素材不送去墓地，放在超量怪兽下面（`Monster.xyzMats`，记着持有者）；
+素材的超量素材也变成新的怪兽的，排在它前面（`Monster.layers`） -/
 theorem State.xyz_overlay {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {r l n : Nat} {more : Bool} {f : CardFilter}
     (h : s.stepCore (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some (.xyz r l n more f)) :
     ∃ m, s'.me.monsters.getLast? = some m ∧ m.id = s.nextId ∧ m.spec = spec ∧
-      m.xyzMats = (pickIdxs ts s.me.monsters).map fun m => (m.toCard.settled, m.foreign) := by
+      m.xyzMats = (pickIdxs ts s.me.monsters).flatMap Monster.layers := by
   obtain ⟨-, -, -, hc'⟩ := State.stepCore_turn h rfl
   simp only [State.turnAction, State.extraSummon, hc, hk, hx] at hc'
   split at hc'
@@ -11497,10 +11594,10 @@ theorem State.xyz_overlay {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z
       subst hc'
       refine ⟨{ id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
                 summoned := true, zone := z, sp := some .extra,
-                xyzMats := (pickIdxs ts s.me.monsters).map fun m => (m.toCard.settled, m.foreign) },
+                xyzMats := (pickIdxs ts s.me.monsters).flatMap Monster.layers },
         ?_, rfl, rfl, rfl⟩
       rw [State.endSummon_monsters]
-      simp [State.modifyPlayer]
+      simp [State.modifyPlayer, ExtraKind.layers]
     · contradiction
   · contradiction
 
@@ -12694,8 +12791,12 @@ theorem State.xyz_not_token {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} 
     (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some (.xyz r l n more f)) : ∀ m ∈ pickIdxs ts s.me.monsters, m.token = false := by
   obtain ⟨-, hok, -⟩ := State.extraSummon_kind h hc hk hx
-  simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
-  exact fun m hm => (hok.2.1 m hm).1.1.1
+  simp only [ExtraKind.matsOk, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
+  rcases hok.2 with h1 | h1
+  · exact fun m hm => (h1.1 m hm).1.1.1
+  · obtain ⟨-, x, -, h2, h3, -⟩ := MonsterSpec.overlays_spec h1
+    rw [h2]
+    simpa using h3
 
 /-- 只选一个编号 `b + j`（`l[j]? = some x`）的话选出 `[x]` -/
 theorem pickIdxs_singleton {α : Type} : ∀ (l : List α) (b j : Nat) (x : α), l[j]? = some x →
@@ -13295,12 +13396,12 @@ theorem State.refFor_reborn_mustSummon (s : State) (who : Side) (own : Bool) (f 
     s.refFor who (.reborn own f dfn neg) (some (.grave side i)) = none :=
   State.refFor_reborn_noSpecial s who own f dfn neg side i hc (Card.canSpecial_noSpecial hk hn)
 
-/-- **召唤规则的特殊召唤被无效的话，「1 回合 1 次」不算用过**（ygopro 的 `EFFECT_COUNT_CODE_OATH`）：
+/-- **召唤规则的特殊召唤、叠放的超量召唤（`over`）被无效的话，「1 回合 1 次」不算用过**（ygopro 的 `EFFECT_COUNT_CODE_OATH`）：
 召唤之际被无效、不在场上的怪兽，它的卡名的记录去掉了 -/
 theorem State.finishSummon_refund {s : State} {ids : List Nat} {sps : List Special} {later fires : List Pend}
-    {id : Nat} {sp : Special} (hb : s.battle = none) (hmem : (id, sp) ∈ ids.zip sps) (hproc : sp.how = .proc)
-    (hgone : s.me.monster? id = none) :
-    (Side.mine, sp.card.name, Ability.proc) ∉ (s.finishSummon ids (.special sps) later fires).used := by
+    {id : Nat} {sp : Special} {over : Bool} (hb : s.battle = none) (hmem : (id, sp) ∈ ids.zip sps)
+    (hproc : sp.how = .proc ∨ over = true) (hgone : s.me.monster? id = none) :
+    (Side.mine, sp.card.name, Ability.proc) ∉ (s.finishSummon ids (.special sps over) later fires).used := by
   have hA : ∀ t : State, t.battle = none → (t.addPending later).afterChain.used = t.used := by
     intro t ht
     unfold State.afterChain
@@ -13615,12 +13716,12 @@ theorem Monster.fires_summoned_special (m : Monster) (side : Side) (t : TrigAbil
 由控制者在场上发动（记住这只怪兽：无效的话「那只怪兽破坏」）；
 不算通常召唤成功时诱发的效果（叠返不能无效） -/
 theorem Monster.fires_specialSummon (m : Monster) (side : Side) (t : TrigAbility) (n fl : Bool) (how : SpHow)
-    (ht : m.spec.trigger = some t) (hw : t.when = .spSummoned n fl) :
+    (ht : m.spec.trigger = some t) (hw : t.when = .spSummoned n fl) (hx : m.hasMat t.mat = true) :
     m.fires side (.specialSummon how) =
       [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond,
          follow := t.follow, each := t.each, cost := t.cost }] := by
-  simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
+  simp [Monster.fires, ht, hw, hx, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **效果的特殊召唤**（从卡组、手卡特殊召唤）：表侧表示特殊召唤的怪兽「特殊召唤成功时」的效果诱发（`Monster.spFires`），
 和同时诱发的效果按 SEGOC 的顺序排进待处理的队列（连锁结算完之后发动；后面还有别的环要结算的话，
@@ -13660,10 +13761,11 @@ theorem State.resolve_reborn_pending (s : State) (who side : Side) (own : Bool) 
 /-- **规则上的特殊召唤成功**（同调、超量、连接、灵摆召唤，召唤规则的特殊召唤）：召唤之际的窗口关上、
 召唤的怪兽还在场上的话，召唤成功时诱发的效果（`fires`）和之前诱发的效果（`later`：作为素材离场的怪兽的）
 一起加入待处理的队列，打开召唤成功的响应窗口 -/
-theorem State.finishSummon_special_pending (s : State) (ids : List Nat) (sps : List Special) (later fires : List Pend)
-    (id : Nat) (rest : List Nat) (hup : ids.filter (fun id => (s.me.monster? id).isSome) = id :: rest) :
-    (s.finishSummon ids (.special sps) later fires).pending = segoc (s.pending ++ (later ++ fires)) ∧
-      (s.finishSummon ids (.special sps) later fires).window = some (.special id) := by
+theorem State.finishSummon_special_pending (s : State) (ids : List Nat) (sps : List Special) (over : Bool)
+    (later fires : List Pend) (id : Nat) (rest : List Nat)
+    (hup : ids.filter (fun id => (s.me.monster? id).isSome) = id :: rest) :
+    (s.finishSummon ids (.special sps over) later fires).pending = segoc (s.pending ++ (later ++ fires)) ∧
+      (s.finishSummon ids (.special sps over) later fires).window = some (.special id) := by
   simp only [State.finishSummon, hup]
   exact ⟨rfl, rfl⟩
 
@@ -15644,13 +15746,13 @@ theorem TrigWhen.flipSummoned_firesOn (ev : TrigEvent) :
 /-- 「反转召唤成功时」的效果在反转召唤成功时诱发，由控制者在场上发动（记住这只怪兽）；被翻开、通常召唤、
 特殊召唤的时候不诱发 -/
 theorem Monster.fires_flipSummoned (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
-    (hw : t.when = .flipSummoned) (how : SpHow) (ts : List Card) :
+    (hw : t.when = .flipSummoned) (hx : m.hasMat t.mat = true) (how : SpHow) (ts : List Card) :
     m.fires side .flipSummon =
       [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond,
          follow := t.follow, each := t.each, cost := t.cost }] ∧
       m.fires side .flip = [] ∧ m.fires side (.normalSummon ts) = [] ∧ m.fires side (.specialSummon how) = [] := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, hx, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **反转时会诱发效果的怪兽不能发动没有写 `again` 的「把这张卡变成里侧守备表示」**（`MonsterSpec.canTurnSet`）：
 反转效果、「通常召唤·反转召唤成功时」的效果的怪兽要写 `again`（雀姐妹、齿轮齿轮铠甲人） -/
@@ -16601,12 +16703,13 @@ theorem Monster.gone_byRule (m : Monster) :
 `Monster.dullId`），不算通常召唤成功时诱发的 -/
 theorem Monster.fires_destroyed (m : Monster) (side : Side) (t : TrigAbility) (e f : Bool) (g : Gone)
     (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e f) (hs : m.spec.scale = none)
+    (hx : m.hasMat t.mat = true)
     (hg : (if e then g == .effect else g != .released && g != .material && g != .sent) = true) :
     m.fires side (.toGrave g) =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond,
          follow := t.follow, each := t.each, cost := t.cost }] := by
-  simp [Monster.fires, ht, hw, hs, TrigWhen.firesOn, hg, TrigEvent.isToGrave, TrigWhen.astray]
+  simp [Monster.fires, ht, hw, hs, hx, TrigWhen.firesOn, hg, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **原因对不上的话不诱发**：被解放、作为素材、不破坏地送去墓地（马骨的对价、即神佛）；「被卡的效果破坏」的效果被战斗破坏、被规则破坏 -/
 theorem Monster.fires_destroyed_no (m : Monster) (side : Side) (t : TrigAbility) (e f : Bool) (g : Gone)
@@ -16642,12 +16745,12 @@ theorem TrigWhen.firesOn_negated (w : TrigWhen) : w.firesOn .negated = true ↔ 
 由持有者在墓地里发动（不记着怪兽），不算通常召唤成功时诱发的。和从场上送去墓地时不同，灵摆怪兽也诱发（召唤被无效的
 灵摆怪兽送去墓地，不加入额外卡组） -/
 theorem Monster.fires_negated_eq (m : Monster) (side : Side) (t : TrigAbility) (e : Bool)
-    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e false) :
+    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e false) (hx : m.hasMat t.mat = true) :
     m.fires side .negated =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond,
          follow := t.follow, each := t.each, cost := t.cost }] := by
-  simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
+  simp [Monster.fires, ht, hw, hx, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **别的怪兽召唤被无效时什么都不诱发**：没有诱发效果，或者诱发的时点不是不看位置的「被破坏送去墓地时」 -/
 theorem Monster.fires_negated_nil (m : Monster) (side : Side)
@@ -18102,7 +18205,8 @@ theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.b
 （`GraveFx.apart` 的不看），主要阶段发动的只能在自己的主要阶段、开放状态下发动；用掉还能发动的次数（至少 1 次，把几张卡
 拿回来的多用几次，`GraveFx.units`），`c` 除外了
 （`GraveFx.stay` 的话 `c` 还在墓地，是最后一张）；
-连锁上加了一环：没有发动的卡，是发动的一方的，魔法·陷阱卡的效果记成 `spellFx` -/
+连锁上加了一环：没有发动的卡，是发动的一方的，魔法·陷阱卡的效果记成 `spellFx`，要用到对象的效果写上了对象
+（`Effect.bound`：圣剑 断钢湖中剑的升阶） -/
 theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
     (h : s.activateGrave i t d = some x) :
     ∃ c g, (s.player s.priority).grave[i]? = some c ∧ c.graveAbility = some g ∧
@@ -18114,7 +18218,7 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
       (x.player s.priority).effectsLeft = (s.player s.priority).effectsLeft - g.units ∧
       (if g.stay then (x.player s.priority).grave.getLast? = some c else c ∈ (x.player s.priority).banished) ∧
       ∃ l ls, x.chain = l :: ls ∧ l.card = none ∧ l.who = s.priority ∧ l.spellFx = !c.isMonster ∧
-        l.effect = g.effect := by
+        l.effect = g.effect.bound l.ref := by
   unfold State.activateGrave at h
   dsimp only at h
   split at h
@@ -18427,51 +18531,53 @@ theorem State.resolve_reborn_limit (s : State) (who side : Side) (own : Bool) (f
 
 /-- **选得到的只有满足条件的怪兽**：额外卡组第 `i` 张是满足 `f` 的怪兽，放得下，这回合能这样特殊召唤；
 当作融合召唤的话是融合怪兽，不当作的话不是「必须融合（同调……）召唤」的怪兽 -/
-theorem State.callOk_spec {s : State} {who : Side} {f : CardFilter} {fus : Bool} {i : Nat} {z : Zone}
-    (h : s.callOk who f fus i z = true) :
-    ∃ c spec, (s.player who).extra[i]? = some c ∧ c.kind = .monster spec ∧ (spec.isType .fusion = true ∨ fus = false) ∧
-      f.matches c = true ∧ (fus = true ∨ spec.noSpecial = false) ∧ s.maySpecial who c (callHow fus) = true ∧
+theorem State.callOk_spec {s : State} {who : Side} {f : CardFilter} {k : Call} {i : Nat} {z : Zone}
+    (h : s.callOk who f k i z = true) (hr : k.rank = none) :
+    ∃ c spec, (s.player who).extra[i]? = some c ∧ c.kind = .monster spec ∧
+      (spec.isType .fusion = true ∨ k.fus = false) ∧
+      f.matches c = true ∧ (k.fus = true ∨ spec.noSpecial = false) ∧ s.maySpecial who c k.how = true ∧
       placeOk who (s.player who).monsters (s.player who.other).monsters false true z = true := by
   unfold State.callOk at h
   split at h
   · rename_i c hc
     split at h
     · rename_i spec hk
-      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-      exact ⟨c, spec, hc, hk, h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.2, h.1.2⟩
+      simp only [hr, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+      exact ⟨c, spec, hc, hk, h.2.1.1, h.1.1, h.2.1.2, h.1.2, h.2.2⟩
     · contradiction
   · contradiction
 
 /-- **没有能这样特殊召唤的怪兽的话不能发动**：选得到哪张都不行的话，这张卡不能发动（ygopro 的 `chk==0`） -/
-theorem State.refFor_fromExtra (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit)
-    (h : ∀ i z, s.callOk who f fus i z = false) : s.refFor who (.fromExtra f fus lim) none = none := by
-  have hc : s.canChoose who (.fromExtra f fus lim) = false := by
+theorem State.refFor_fromExtra (s : State) (who : Side) (f : CardFilter) (k : Call) (hr : k.rank = none)
+    (h : ∀ i z, s.callOk who f k i z = false) : s.refFor who (.fromExtra f k) none = none := by
+  have hc : s.canChoose who (.fromExtra f k) = false := by
     unfold State.canChoose
     rw [List.any_eq_false]
     intro t _
     unfold State.choiceRef
     split <;> simp_all
-  simp [State.refFor, hc]
+  simp [State.refFor, State.callRef, hr, hc]
 
-/-- **不用素材**：选了素材的选法不合法 -/
-theorem State.choiceRef_fromExtra (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit) (i : Nat)
+/-- **不用选素材**：选了素材的选法不合法 -/
+theorem State.choiceRef_fromExtra (s : State) (who : Side) (f : CardFilter) (k : Call) (i : Nat)
     (hs fs xs : List Nat) (d : Bool) (z : Zone) (h : hs ≠ [] ∨ fs ≠ [] ∨ xs ≠ []) :
-    s.choiceRef who (.fromExtra f fus lim) (some (.fusion i hs fs d z xs)) = none := by
+    s.choiceRef who (.fromExtra f k) (some (.fusion i hs fs d z xs)) = none := by
   cases hs <;> cases fs <;> cases xs <;> simp_all [State.choiceRef]
 
 /-- **结算**：选的怪兽离开额外卡组，放在自己场上最后，手卡、场上的别的怪兽都不变；攻击限制是效果写的那个，
-召唤方法是融合召唤（`fus`）或者 `SpHow.extra` -/
-theorem State.resolve_fromExtra (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit) (i : Nat)
+召唤方法是融合召唤（`Call.fus`）或者 `SpHow.extra` -/
+theorem State.resolve_fromExtra (s : State) (who : Side) (f : CardFilter) (k : Call) (hr : k.rank = none) (i : Nat)
     (d : Bool) (z : Zone) {c : Card} {spec : MonsterSpec} (hc : (s.player who).extra[i]? = some c)
-    (hk : c.kind = .monster spec) (hok : s.callOk who f fus i z = true) :
+    (hk : c.kind = .monster spec) (hok : s.callOk who f k i z = true) :
     let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true, zone := z,
-                         pos := if d then .defense else .attack, limit := lim, improper := !fus,
+                         pos := if d then .defense else .attack, limit := k.lim, improper := !k.fus,
                          sp := some .extra }
-    let p := (s.resolve who (.fromExtra f fus lim) (some (.fusion i [] [] d z))).player who
+    let p := (s.resolve who (.fromExtra f k) (some (.fusion i [] [] d z))).player who
     p.extra = (s.player who).extra.eraseIdx i ∧ p.hand = (s.player who).hand ∧
       p.monsters = (s.player who).monsters ++ [m] ∧
-      p.specials = (s.player who).specials ++ [⟨m.toCard, callHow fus⟩] := by
-  simp only [State.resolve, hok, hc, hk, ↓reduceIte]
+      p.specials = (s.player who).specials ++ [⟨m.toCard, k.how⟩] := by
+  have hb : s.callBase who k = none := by simp [State.callBase, hr]
+  simp only [State.resolve, hok, hc, hk, hb, ↓reduceIte]
   cases who <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- **正规召唤**：当作融合召唤的（简易融合）离场之后还能用死者苏生特殊召唤，不当作的（电子革命）不行 -/
@@ -18479,8 +18585,158 @@ theorem Monster.toCard_improper (m : Monster) (h : m.improper = true)
     (hx : (m.orig.ritual || m.orig.extra.isSome || m.orig.nomi) = true) : m.toCard.canSpecial = false := by
   simp only [Monster.toCard, Card.canSpecial, h, hx, Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_and]
 
-/-- 不当作融合召唤的也是从额外卡组特殊召唤：「不能从额外卡组特殊召唤」的誓约（`Oath.spExtra`）也管它 -/
-theorem callHow_fromExtra (fus : Bool) : (callHow fus).fromExtra = true := by cases fus <;> rfl
+/-- 不当作融合召唤的、升阶的也是从额外卡组特殊召唤：「不能从额外卡组特殊召唤」的誓约（`Oath.spExtra`）也管它 -/
+theorem Call.how_fromExtra (k : Call) : k.how.fromExtra = true := by
+  unfold Call.how
+  repeat' split
+  all_goals rfl
+
+/-! ## 升阶（`Call.rank`：升阶魔法、永远的银河、袭击队骑士） -/
+
+/-- **升阶能选的怪兽**：额外卡组第 `i` 张是满足 `f` 的超量怪兽，这回合能超量召唤；素材是自己场上的、效果记着的那只怪兽，
+表侧表示，不是衍生物，阶级、种族、属性、卡名合适（`RankUp.fits`），不是不受这种卡的效果影响；它离开之后放得下 -/
+theorem State.callOk_rank {s : State} {who : Side} {f : CardFilter} {k : Call} {r : RankUp} {i : Nat} {z : Zone}
+    (h : s.callOk who f k i z = true) (hr : k.rank = some r) :
+    ∃ c spec x id, (s.player who).extra[i]? = some c ∧ c.kind = .monster spec ∧ f.matches c = true ∧
+      s.maySpecial who c .xyz = true ∧ k.self = some id ∧ (s.player who).monster? id = some x ∧
+      r.fits x c spec = true ∧ s.canMelt who [x] who r.kind = true ∧
+      placeOk who ((s.player who).monsters.filter (·.id != x.id)) (s.player who.other).monsters false true z =
+        true := by
+  unfold State.callOk at h
+  split at h
+  · rename_i c hc
+    split at h
+    · rename_i spec hk
+      simp only [hr, Bool.and_eq_true, Call.how, Option.isSome_some, ↓reduceIte] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      obtain ⟨x, hx, h4⟩ := (Option.any_eq_true _ _).1 h3
+      simp only [State.callBase, hr, Option.isSome_some, ↓reduceIte] at hx
+      obtain ⟨id, hid, hx⟩ := Option.bind_eq_some_iff.1 hx
+      simp only [Bool.and_eq_true] at h4
+      exact ⟨c, spec, x, id, hc, hk, h1, h2, hid, hx, h4.1.1, h4.1.2, h4.2⟩
+    · contradiction
+  · contradiction
+
+/-- `RankUp.fits` 说的是什么：新的怪兽是超量怪兽，素材表侧表示、不是衍生物；阶级正好高 `n`（`either` 的话低 `n` 的也行） -/
+theorem RankUp.fits_spec {r : RankUp} {x : Monster} {c : Card} {spec : MonsterSpec} (h : r.fits x c spec = true) :
+    (∃ a b n more f, spec.extra = some (.xyz a b n more f)) ∧ x.faceUp = true ∧ x.token = false ∧
+      (∀ n, r.step = some n → spec.rank = x.spec.rank + n ∨ (r.either = true ∧ spec.rank + n = x.spec.rank)) ∧
+      (r.race = true → spec.race = x.spec.race) ∧ (r.attr = true → spec.attr = x.spec.attr) ∧
+      (r.rename = true → c.name ≠ x.name) ∧ (r.series ≠ [] → ∃ a ∈ r.series, a ∈ c.series) := by
+  simp only [RankUp.fits, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, bne_iff_ne] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+  refine ⟨?_, h2, h3, fun n hn => ?_, fun hx => ?_, fun hx => ?_, fun hx => ?_, fun hx => ?_⟩
+  · split at h1
+    · rename_i a b n more f he
+      exact ⟨a, b, n, more, f, he⟩
+    · contradiction
+  · rw [hn] at h4
+    simpa using h4
+  · simpa [hx] using h5
+  · simpa [hx] using h6
+  · simpa [hx] using h7
+  · simpa [hx] using h8
+
+/-- **素材不在自己场上了的话什么也不发生**：发动之后那只怪兽离场、被夺走控制权 -/
+theorem State.resolve_rank_lost (s : State) (who : Side) (f : CardFilter) (k : Call) (r : Option Ref)
+    (x : Option Source) (hr : k.rank.isSome = true) (hb : s.callBase who k = none) :
+    s.resolve who (.fromExtra f k) r x = s := by
+  have hok : ∀ i z, s.callOk who f k i z = false := fun i z => by
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hr
+    unfold State.callOk
+    split
+    · split
+      · simp [hu, hb]
+      · rfl
+    · rfl
+  cases r with
+  | none => rfl
+  | some r => cases r <;> simp only [State.resolve, hok, Bool.false_eq_true, ↓reduceIte]
+
+/-- **升阶的结算**：选的怪兽离开额外卡组，重叠在素材上面（`State.riseOver`） -/
+theorem State.resolve_rank (s : State) (who : Side) (f : CardFilter) (k : Call) (i : Nat) (d : Bool) (z : Zone)
+    {x : Monster} {c : Card} {spec : MonsterSpec} (hc : (s.player who).extra[i]? = some c) (hk : c.kind = .monster spec)
+    (hb : s.callBase who k = some x) (hok : s.callOk who f k i z = true) :
+    s.resolve who (.fromExtra f k) (some (.fusion i [] [] d z)) = s.riseOver who x i c spec d z := by
+  simp only [State.resolve, hok, hc, hk, hb, ↓reduceIte]
+
+/-- **重叠之后的局面**：素材离开怪兽区，新的怪兽放在最后，是正规的超量召唤；素材的超量素材和素材自己成为它的超量素材
+（不送去墓地）；手卡、卡组不变 -/
+theorem State.riseOver_spec (s : State) (who : Side) (x : Monster) (i : Nat) (c : Card) (spec : MonsterSpec) (d : Bool)
+    (z : Zone) :
+    let p := (s.riseOver who x i c spec d z).player who
+    p.extra = (s.player who).extra.eraseIdx i ∧ p.hand = (s.player who).hand ∧ p.deck = (s.player who).deck ∧
+      ∃ m, p.monsters = (s.player who).monsters.filter (·.id != x.id) ++ [m] ∧ m.name = c.name ∧ m.spec = spec ∧
+        m.improper = false ∧ m.zone = z ∧ m.xyzMats = x.xyzMats ++ [(x.toCard.settled, x.foreign)] ∧
+        p.specials = (s.player who).specials ++ [⟨m.toCard, .xyz⟩] := by
+  cases who <;> exact ⟨rfl, rfl, rfl, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- **发动时**：以自己场上的怪兽为对象的升阶（`RankUp.aim`），对象是满足条件的自己的怪兽，
+现在就要有能重叠在它上面的怪兽；「阶级最高的」（`RankUp.top`）的话没有阶级更高的 -/
+theorem State.callRef_rank {s : State} {who : Side} {f : CardFilter} {k : Call} {r : RankUp} {g : MonsterFilter}
+    {t : Option Target} {ref : Option Ref} (h : s.callRef who f k t = some ref) (hr : k.rank = some r)
+    (hg : r.aim = some g) :
+    ∃ i m, t = some (.monster who i) ∧ (s.player who).monsters[i]? = some m ∧ ref = some (.monster m.id) ∧
+      g.matches who who m = true ∧ s.canChoose who (.fromExtra f { k with self := some m.id }) = true ∧
+      (r.top = true → ∀ x ∈ (s.player who).monsters, x.faceUp = true → x.spec.rank ≤ m.spec.rank) := by
+  unfold State.callRef at h
+  simp only [hr, hg, Option.map_some] at h
+  split at h
+  · simp_all
+  · simp_all
+  · rename_i g' side i he
+    simp only [Option.some.injEq] at he
+    subst he
+    simp only [Option.map_eq_some_iff, Option.filter_eq_some_iff, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨m, ⟨hm, ⟨⟨⟨hs, h1⟩, h2⟩, h3⟩⟩, rfl⟩ := h
+    subst hs
+    refine ⟨i, m, rfl, hm, rfl, h1, by rw [hr]; exact h3, fun ht x hx hf => ?_⟩
+    simp only [Option.all_some, ht, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.or_eq_true,
+      Bool.not_eq_true', decide_eq_true_eq] at h2
+    rcases h2 x hx with h4 | h4
+    · simp [hf] at h4
+    · exact h4
+  · contradiction
+
+/-- **袭击队骑士**：不取对象，素材是发动效果的这张卡（`Effect.named` 写上编号） -/
+theorem Effect.named_rank (f : CardFilter) (k : Call) (mon : Option Nat) :
+    (Effect.fromExtra f k).named mon = .fromExtra f { k with self := mon } := rfl
+
+/-! ## 按超量素材变化的攻击力·守备力，「有……在作为超量素材的场合」 -/
+
+/-- **「攻击力上升这张卡的超量素材数量×300」**（发条机甲 发条大师）：数的是这只怪兽自己的超量素材 -/
+theorem StatSum.mats_any (m : Monster) (f : CardFilter) (h : ∀ x ∈ m.xyzMats, f.matches x.1 = true) :
+    (StatSum.mats f).of m = m.xyzMats.length := by
+  simp only [StatSum.of]
+  exact List.countP_eq_length.2 h
+
+/-- **「攻击力·守备力上升作为素材的……的数值」**（十二兽）：没有超量素材的话不上升 -/
+theorem StatSum.mats_nil (m : Monster) (f : CardFilter) (h : m.xyzMats = []) :
+    (StatSum.mats f).of m = 0 ∧ (StatSum.matAtk f).of m = 0 ∧ (StatSum.matDfn f).of m = 0 := by
+  simp [StatSum.of, Monster.matSum, h]
+
+/-- **「有……在作为超量素材的场合，得到以下效果」**：没有那样的超量素材的话，不诱发 -/
+theorem Monster.fires_noMat {m : Monster} {t : TrigAbility} (ht : m.spec.trigger = some t) (h : m.hasMat t.mat = false)
+    (side : Side) (ev : TrigEvent) : m.fires side ev = [] := by
+  simp [Monster.fires, ht, h]
+
+/-- 起动效果没有那样的超量素材的话，不能发动 -/
+theorem State.ignIf_noMat {s : State} {m : Monster} {g : IgnAbility} (h : m.hasMat g.mat = false) :
+    s.ignIf m g = false := by
+  simp [State.ignIf, h]
+
+/-- 作为超量素材的卡看卡上写的样子：「有「机装天使 引擎天兵」在作为超量素材」 -/
+theorem Monster.hasMat_iff (m : Monster) (f : CardFilter) :
+    m.hasMat (some f) = true ↔ ∃ x ∈ m.xyzMats, f.matches x.1 = true := by
+  simp [Monster.hasMat]
+
+/-- **「这张卡超量召唤的回合不能作为超量素材」**（旋坏之贯破黄蜂巢，`MatBan.fresh`）：不是这回合特殊召唤的话不管 -/
+theorem Monster.lends_fresh {m : Monster} {k : ExtraKind} {c : Card} {ms : List Monster}
+    (hl : m.limit = .free) (hb : ∀ b ∈ m.spec.matBans, b.fresh = true) (hs : m.summoned = false) :
+    m.lends k c ms = true := by
+  simp only [Monster.lends, hl, hs, Bool.and_eq_true, List.all_eq_true]
+  refine ⟨by simp, fun b hm => ?_⟩
+  simp [hb b hm]
 
 /-! ## 无视召唤条件特殊召唤仪式怪兽（限定解除） -/
 
@@ -18503,11 +18759,11 @@ theorem TrigWhen.summonedOrFlip_firesOn (ev : TrigEvent) :
 
 /-- 「召唤·反转时」的效果每次只诱发一个，效果就是写的那个；特殊召唤成功时不诱发 -/
 theorem Monster.fires_summonedOrFlip (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
-    (hw : t.when = .summonedOrFlip) (how : SpHow) (ts : List Card) :
+    (hw : t.when = .summonedOrFlip) (hx : m.hasMat t.mat = true) (how : SpHow) (ts : List Card) :
     (m.fires side (.normalSummon ts)).map Pend.effect = [t.effect] ∧
       (m.fires side .flipSummon).map Pend.effect = [t.effect] ∧
       (m.fires side .flip).map Pend.effect = [t.effect] ∧ m.fires side (.specialSummon how) = [] := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, hx, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-! ## 破坏这张卡以外的怪兽（沙尘之恶灵、雷霆终结龙） -/
 
@@ -18589,14 +18845,15 @@ theorem TrigEffect.withHurt_other (n : Nat) (e : TrigEffect) (h : e ≠ .hurtGai
 /-- **不死之炎鸟**：给与对方 `n` 点战斗伤害的话，诱发的效果是回复 `n` -/
 theorem State.dealing_hurtGain (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat) (m : Monster) (t : TrigAbility)
     (hm : (s.player side).monster? id = some m) (hp : s.pending = [])
-    (ht : m.spec.trigger = some t) (hw : t.when.firesOn (.battleDamage d) = true) (he : t.effect = .hurtGain) :
+    (ht : m.spec.trigger = some t) (hw : t.when.firesOn (.battleDamage d) = true) (he : t.effect = .hurtGain)
+    (hx : m.hasMat t.mat = true) :
     (s.dealing side id d n).pending.map Pend.effect = [.gainLP n] := by
   have hf : m.fires side (.battleDamage d) =
       [{ who := side, name := m.name, effect := .hurtGain, optional := t.optional, once := t.once,
          canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond,
          follow := t.follow, each := t.each, cost := t.cost }] := by
     have ha : t.when.astray m.sp = false := TrigWhen.astray_of_firesOn hw fun _ => TrigEvent.noConfusion
-    simp [Monster.fires, ht, hw, he, TrigEvent.isToGrave, ha]
+    simp [Monster.fires, ht, hw, he, hx, TrigEvent.isToGrave, ha]
   rw [State.dealing_fires s side id d n m hm (by simp [hf]), hp, hf]
   simp only [List.nil_append, List.map_cons, List.map_nil, Pend.withHurt, TrigEffect.withHurt]
   cases side <;> cases t.optional <;> rfl
@@ -19188,6 +19445,7 @@ theorem Effect.aims_eq (e : Effect) : e.aims = (e.targeted || e.aimsEvent) := by
   | setStat z => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
   | bounce f => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
   | toFaceDown h => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
+  | fromExtra f k => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
   | _ => rfl
 
 /-- **只对对方的效果的保护**（威风妖怪·狸）挡不住自己的效果 -/
@@ -19484,10 +19742,10 @@ theorem State.aimOk_none (s : State) (x : Source) (e : Effect) (h : e.aimsEvent 
   simp [State.aimOk, h, h2]
 
 /-- 不是「攻击力（等级）变成……」、「攻击对象变成这张卡」、「用包括这张卡的怪兽融合召唤」、「把这张卡以外的……变成里侧
-守备表示」的效果没有和发动的怪兽自己有关的条件 -/
+守备表示」、从额外卡组特殊召唤（这张卡作为素材的升阶）的效果没有和发动的怪兽自己有关的条件 -/
 theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Monster) (h : ∀ z, e ≠ .setStat z)
-    (h2 : e ≠ .redirect .me) (h3 : ∀ f z, e ≠ .fusion f z) (h4 : m = none ∨ ∀ z, e ≠ .toFaceDown z) :
-    s.selfAim x e m = true := by
+    (h2 : e ≠ .redirect .me) (h3 : ∀ f z, e ≠ .fusion f z) (h4 : m = none ∨ ∀ z, e ≠ .toFaceDown z)
+    (h5 : ∀ f k, e ≠ .fromExtra f k) : s.selfAim x e m = true := by
   unfold State.selfAim
   split
   · rename_i z
@@ -19497,6 +19755,7 @@ theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Mon
     · exact absurd rfl (h4 _)
   · exact absurd rfl h2
   · exact absurd rfl (h3 _ _)
+  · exact absurd rfl (h5 _ _)
   · rfl
 
 /-- **「以另外 1 只……为对象」不能选自己**（三角蜻蜓龙、星辉龙、复制植物） -/
@@ -19589,6 +19848,7 @@ theorem State.aimOk_attacker (s : State) (x : Source) (e : Effect) (he : e.aimsE
     s.aimOk x e none = !s.unaimable x x.who.other m := by
   have hs := State.selfAim_free s x e none (fun z hz => by simp [hz, Effect.aimsEvent] at he)
     (fun h => by simp [h, Effect.aimsEvent] at he) (fun f z h => by simp [h, Effect.aimsEvent] at he) (.inl rfl)
+    (fun f k h => by simp [h, Effect.aimsEvent] at he)
   cases e with
   | destroySummoned k b a => exact absurd rfl (hd k b a)
   | smite z => simp_all [State.aimOk]
@@ -20193,12 +20453,12 @@ theorem Monster.gone_released (m : Monster) (d : Bool) (why : Gone) :
 不算这张卡通常召唤成功时的效果，记着用它召唤的怪兽（`Pend.sum`） -/
 theorem Monster.matFires_spec (m : Monster) (side : Side) (how : MatFor) (x : Monster) (t : TrigAbility)
     (f : CardFilter) (ht : m.spec.trigger = some t) (hw : t.when = .material how f)
-    (hs : m.spec.scale = none) (hf : f.matches x.toCard = true) :
+    (hs : m.spec.scale = none) (hm : m.hasMat t.mat = true) (hf : f.matches x.toCard = true) :
     m.matFires side how x =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond, sum := some x.id,
          follow := t.follow, each := t.each, cost := t.cost }] := by
-  simp [Monster.matFires, Monster.fires, ht, hw, hs, TrigWhen.firesOn, hf, TrigWhen.astray]
+  simp [Monster.matFires, Monster.fires, ht, hw, hs, hm, TrigWhen.firesOn, hf, TrigWhen.astray]
 
 /-- **对不上的话不诱发**：召唤方法不对（作为同调素材的效果，作为连接素材时不诱发），或者召唤的怪兽不满足条件 -/
 theorem Monster.matFires_other (m : Monster) (side : Side) (how h : MatFor) (x : Monster) (t : TrigAbility)
@@ -20225,12 +20485,12 @@ theorem Monster.fires_material_toGrave (m : Monster) (side : Side) (g : Gone) (t
 
 /-- **「被解放的场合」的效果**：解放时诱发，由持有者在墓地里发动 -/
 theorem Monster.fires_tributed (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
-    (hw : t.when = .tributed) (hs : m.spec.scale = none) :
+    (hw : t.when = .tributed) (hs : m.spec.scale = none) (hx : m.hasMat t.mat = true) :
     m.fires side (.toGrave (m.gone false)) =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond,
          follow := t.follow, each := t.each, cost := t.cost }] := by
-  simp [Monster.fires, ht, hw, hs, TrigWhen.firesOn, Monster.gone, TrigWhen.astray]
+  simp [Monster.fires, ht, hw, hs, hx, TrigWhen.firesOn, Monster.gone, TrigWhen.astray]
 
 /-- **作为素材离场、被送去墓地、被破坏的时候不是「被解放」**：「被解放的场合」的效果不诱发 -/
 theorem Monster.fires_tributed_no (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
@@ -20291,7 +20551,7 @@ theorem State.extraSummon_matFires {s x : State} {i : Nat} {ts : List Nat} {d : 
       s.me.extra[i]? = some c ∧ c.kind = .monster spec ∧ spec.extra = some k ∧ m.id = s.nextId ∧ m.name = c.name ∧
       ((x.window = some (.special s.nextId) ∧
           ∀ p ∈ k.matFires (pickIdxs ts s.me.monsters) m, p ∈ x.pending) ∨
-        ∃ sps later fires, x.window = some (.summoning [s.nextId] (.special sps) later fires) ∧ x.pending = [] ∧
+        ∃ sps ov later fires, x.window = some (.summoning [s.nextId] (.special sps ov) later fires) ∧ x.pending = [] ∧
           ∀ p ∈ k.matFires (pickIdxs ts s.me.monsters) m, p ∈ fires) := by
   unfold State.extraSummon at h
   split at h
@@ -20307,12 +20567,11 @@ theorem State.extraSummon_matFires {s x : State} {i : Nat} {ts : List Nat} {d : 
             subst h
             refine ⟨c, spec, k, { id := s.nextId, name := c.name, spec, series := c.series,
                                   pos := if d then .defense else .attack, summoned := true, zone := z,
-                                  sp := some .extra, xyzMats := match k with
-                                    | .xyz .. => (pickIdxs ts s.me.monsters).map fun m => (m.toCard, m.foreign)
-                                    | _ => [] }, hc, hk, hx, rfl, rfl, ?_⟩
+                                  sp := some .extra, xyzMats := k.layers (pickIdxs ts s.me.monsters) },
+              hc, hk, hx, rfl, rfl, ?_⟩
             rcases State.endSpecial_fires _ s _ [s.nextId] _ _ (.special s.nextId) with ⟨hw, hf⟩ | ⟨later, hw, hp⟩
             · exact .inl ⟨hw, fun p hp => hf p (List.mem_append_left _ hp)⟩
-            · exact .inr ⟨_, later, _, hw, hp, fun p hp => List.mem_append_left _ hp⟩
+            · exact .inr ⟨_, _, later, _, hw, hp, fun p hp => List.mem_append_left _ hp⟩
           · contradiction
         · contradiction
       · contradiction
@@ -24931,6 +25190,12 @@ theorem State.burialOk_home {s : State} {b : Burial} {«by» : Option Side} {x :
     (h : x.side ≠ x.who) : s.burialOk b «by» x = false := by
   simp [State.burialOk, hb, h]
 
+/-- **「同调召唤的这张卡」「超量召唤的这张卡」**（`Burial.born`；瑚之龙、旋坏之贯破黄蜂巢）：从墓地特殊召唤的、从手卡·卡组送去墓地的
+不诱发 -/
+theorem State.burialOk_born {s : State} {b : Burial} {o : Birth} {«by» : Option Side} {x : Fell} (hb : b.born = some o)
+    (h : x.sp ≠ some o) : s.burialOk b «by» x = false := by
+  simp [State.burialOk, hb, h]
+
 /-- **没有送去墓地的话不诱发**（除外了）；「被破坏的场合」（`Burial.grave` 是假的：暖虫、银色零件）不看这个 -/
 theorem State.burialOk_grave {s : State} {b : Burial} {«by» : Option Side} {x : Fell} (hb : b.grave = true)
     (h : x.grave = false) : s.burialOk b «by» x = false := by
@@ -25550,7 +25815,14 @@ theorem State.goNext_burnBoth {t s : State} {l : Link} :
     t.goNext s l (.burnAtk true) =
       let n := (l.aimed.map s.printedAtk).getD 0 / 2
       t.resolveOn l.who (.damage n n) none l.source := by
-  simp [State.goNext]
+  have h : s.burnBase .printed = s.printedAtk := rfl
+  simp [State.goNext, h]
+
+/-- **「给与对方那只怪兽在场上的攻击力数值的伤害」**（混沌No.105 燃烧拳击手 彗星之指套拳王、混沌No.39 希望皇 霍普雷V）：
+看被破坏之前的攻击力（上升、下降都算），破坏的是里侧表示的怪兽的话没有伤害 -/
+theorem State.fieldAtk_of {s : State} {id : Nat} {w : Side} {m : Monster} (hm : s.findMon id = some (w, m)) :
+    s.burnBase .field id = if m.faceUp then s.atkOf w m else 0 := by
+  simp [State.burnBase, State.fieldAtk, hm]
 
 /-- **「特殊召唤的这张卡在场上存在的场合」**（幻奏的音女 阿莉娅，`Shield.special`）：通常召唤的话不给保护 -/
 theorem Shield.on_special (sh : Shield) (s : State) (who : Side) (c : Monster) (h : sh.special = true)
@@ -25656,23 +25928,24 @@ theorem State.extraSummon_lends {s x : State} {i : Nat} {ts : List Nat} {d : Boo
 
 /-- **「这张卡不能作为同调素材」，没有例外**（英豪挑战者 双长枪兵） -/
 theorem Monster.lends_never {m : Monster} {k : ExtraKind} {c : Card} {ms : List Monster} {b : MatBan}
-    (hb : b ∈ m.spec.matBans) (hk : b.on k = true) (h1 : b.but = none) (h2 : b.mates = none) (hs : b.sp = false) :
-    m.lends k c ms = false := by
+    (hb : b ∈ m.spec.matBans) (hk : b.on k = true) (h1 : b.but = none) (h2 : b.mates = none) (hs : b.sp = false)
+    (hf : b.fresh = false) : m.lends k c ms = false := by
   rw [Bool.eq_false_iff]
   intro h
   simp only [Monster.lends, Bool.and_eq_true, List.all_eq_true] at h
   have := h.2 b hb
-  simp [hk, h1, h2, hs] at this
+  simp [hk, h1, h2, hs, hf] at this
 
 /-- **「除了「救世」怪兽的同调召唤以外不能作为同调素材」**（救世龙、XX-剑士 波加特骑士）：能作为素材的话，
 召唤的怪兽满足 `but`，其他的素材满足 `mates`（废铁奇美拉） -/
 theorem Monster.lends_but {m : Monster} {k : ExtraKind} {c : Card} {ms : List Monster} {b : MatBan}
-    (hb : b ∈ m.spec.matBans) (hk : b.on k = true) (hs : b.sp = false) (h : m.lends k c ms = true) :
+    (hb : b ∈ m.spec.matBans) (hk : b.on k = true) (hs : b.sp = false) (hr : b.fresh = false)
+    (h : m.lends k c ms = true) :
     (∀ f, b.but = some f → f.matches c = true) ∧
       ∀ f, b.mates = some f → ∀ x ∈ ms, x.id ≠ m.id → f.matches x.seen = true := by
   simp only [Monster.lends, Bool.and_eq_true, List.all_eq_true] at h
   have h := h.2 b hb
-  simp only [hk, hs, Bool.not_true, Bool.false_and, Bool.or_false, Bool.false_or, Bool.and_eq_true] at h
+  simp only [hk, hs, hr, Bool.not_true, Bool.false_and, Bool.or_false, Bool.false_or, Bool.and_eq_true] at h
   refine ⟨fun f hf => by simpa [hf] using h.1.2, fun f hf x hx hi => ?_⟩
   have h2 := h.2
   simp only [hf, Option.all_some, List.all_eq_true, Bool.or_eq_true, beq_iff_eq] at h2

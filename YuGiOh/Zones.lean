@@ -1074,6 +1074,37 @@ theorem State.ZonesOk.melt {s : State} {who : Side} {m : Melt} {i : Nat} {hs fs 
     (fun p => (Player.melted_eqs p m xs).2.1) (State.ZonesOk.meltField (fun p => (Player.melt_eqs p m i hs fs xs).1)
       (fun p => (Player.melt_eqs p m i hs fs xs).2.1) h))
 
+/-- 编号的列表里都是 `x`、不是空的话，连着它们的卡就是连着 `x` 的卡 -/
+theorem SetCard.attachedTo_same {ids : List Nat} {x : Nat} (hx : x ∈ ids) (h : ∀ y ∈ ids, y = x) :
+    SetCard.attachedTo ids = SetCard.attachedTo [x] := by
+  funext c
+  unfold SetCard.attachedTo
+  split
+  · rename_i id _
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, List.mem_singleton]
+    exact ⟨h id, fun he => he ▸ hx⟩
+  · rfl
+
+/-- 升阶（`State.riseOver`）：作为素材的怪兽离场，连着它的卡送去墓地 -/
+theorem State.ZonesOk.riseOver {s : State} {who : Side} {x : Monster} {i : Nat} {c : Card} {spec : MonsterSpec}
+    {d : Bool} {z : Zone} (hx : x ∈ (s.player who).monsters) (h : s.ZonesOk) :
+    (s.riseOver who x i c spec d z).ZonesOk := by
+  unfold State.riseOver
+  dsimp only
+  refine State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) ?_) rfl rfl
+  have hids : ∀ y ∈ ((s.player who).monsters.filter (·.id == x.id)).map Monster.id, y = x.id := by
+    intro y hy
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hy
+    simpa using (List.mem_filter.1 hm).2
+  have hmem : x.id ∈ ((s.player who).monsters.filter (·.id == x.id)).map Monster.id :=
+    List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, by simp⟩, rfl⟩
+  rw [← SetCard.attachedTo_same hmem hids]
+  refine State.ZonesOk.detachGone (side := who) (pred := (·.id == x.id))
+    (State.ZonesOk.releaseWith (ids := [x.id]) (b := true) (off := s.auraOff) h) (fun side' => ?_) (fun side' => ?_) ?_
+  · cases who <;> cases side' <;> rfl
+  · cases who <;> cases side' <;> rfl
+  · rw [State.releaseWith_monsters]
+
 /-- 特殊召唤衍生物：魔法与陷阱区不变，场上的怪兽只多不少 -/
 theorem State.ZonesOk.addTokens {s : State} {who side : Side} {t : TokenSpec} {n : Nat} (h : s.ZonesOk) :
     (s.addTokens who side t n).ZonesOk :=
@@ -1508,15 +1539,18 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · zones_tac
       · zones_tac
     · zones_tac
-  | fromExtra f fus lim =>
+  | fromExtra f k =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
       simp only [State.resolve] <;> try zones_tac
     split
     · split
       · split
-        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who)
-            (State.ZonesOk.modifyPlayer (f := fun p => { p with extra := p.extra.eraseIdx i })
-              (fun _ => rfl) (fun _ => rfl) h)) rfl rfl
+        · split
+          · rename_i x hx
+            exact State.ZonesOk.riseOver (State.callBase_mem hx) h
+          · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who)
+              (State.ZonesOk.modifyPlayer (f := fun p => { p with extra := p.extra.eraseIdx i })
+                (fun _ => rfl) (fun _ => rfl) h)) rfl rfl
         · zones_tac
       · zones_tac
     · zones_tac
@@ -2455,16 +2489,21 @@ theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : B
   unfold State.extraSummon at hx
   split at hx
   · split at hx
-    · split at hx
-      · split at hx
+    · rename_i c _
+      split at hx
+      · rename_i spec _
+        split at hx
         · dsimp only at hx
           split at hx
           · simp only [Option.some.injEq] at hx
             subst hx
-            have h2 := State.ZonesOk.tributeRelease (s := s) (who := .mine) (ts := ts) (off := s.auraOff)
-              (why := .material) (ban := false)
+            have h1 : (s.markOver c spec (pickIdxs ts s.me.monsters)).ZonesOk :=
+              h.same fun side => by rw [State.markOver_player]; exact ⟨rfl, rfl⟩
+            have h2 := State.ZonesOk.tributeRelease (s := s.markOver c spec (pickIdxs ts s.me.monsters)) (who := .mine)
+              (ts := ts) (off := s.auraOff) (why := .material) (ban := false)
               (f := fun p => { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters })
-              (fun _ => rfl) (fun _ => rfl) rfl h
+              (fun _ => rfl) (fun _ => rfl) rfl h1
+            rw [State.markOver_player] at h2
             refine State.ZonesOk.endSummon' (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl)
             split
             · exact h2.same fun side => by cases side <;> exact ⟨rfl, rfl⟩

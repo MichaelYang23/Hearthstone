@@ -265,7 +265,7 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「Can attack all Special Summoned monsters your opponent controls, once each」是 `attackAll := true, sweeps := .special`。
 「While this Special Summoned card is on the field」「If this card was Special Summoned」是 `Shield` 的 `special := true`、`Flux` 的 `whens := [.special]`。
 「If this card is Special Summoned from the GY」「from the hand」是诱发的时机 `.born .grave`、`.born .hand`；脚本里看的是 `IsSummonLocation`、`IsPreviousLocation`。
-「inflict damage to your opponent equal to its original ATK」（急袭猛禽-恶魔雕）是 `.halfHurt … true`，「both players take damage equal to half the original ATK of the destroyed monster」是 `.burnAtk true`。
+「inflict damage to your opponent equal to its original ATK」（急袭猛禽-恶魔雕）是 `.halfHurt … true`，「both players take damage equal to half the original ATK of the destroyed monster」是 `.burnAtk true`；只给与对方伤害的是 `.burnAtk`（金刃锤击，原本攻击力）、`.burnAtk false .half`（古代的机械爆弹，原本攻击力的一半）、`.burnAtk false .field`（混沌No.39 希望皇 霍普雷V，在场上的攻击力，里侧表示的是 0）。
 「add 1 "Machine Angel" Spell or 1 "Ritual Sanctuary" from your Deck to your hand」（电子化蛋天使）是卡片条件的 `also := some 卡名`：满足前面的条件，或者就是这张卡。
 「send it to the GY, and if you do, Special Summon 1 Level 4 or lower Normal Monster from your hand」（给恶魔的贡物）是 `follow` 的 `did := .buried`；
 脚本里发动时要手卡有这样的怪兽、自己的怪兽区域有空格的是 `hand := some …`、`room := true`。
@@ -433,6 +433,16 @@ add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can onl
 from this card, then target 1 Spell/Trap on the field; destroy it.」）；取除之后的效果还是要符合模板（给与伤害、抽卡、检索、
 从卡组特殊召唤、破坏对象，无效魔法陷阱卡的发动）。统计里这些卡也列在起动效果、诱发即时效果的表里。
 类型里有「Tuner」的怪兽（调整）都标上 `tuner := true`。
+
+素材后面的「You can also Xyz Summon this card by using a Rank 5 or 6 Xyz Monster you control as material. (Transfer its materials to this card.)」（迅雷之骑士 盖亚龙骑士）
+由 `OVER_RE` 读，记为 `over := some { f := … }`（`Over`）；「Once per turn, …」（十二兽 牛犄、十二兽 龙枪、旋坏之贯破黄蜂巢、阿尔戈☆群星-勇骏之阿里翁）是 `once := true`；
+「Cannot be used as material for an Xyz Summon the turn it is Xyz Summoned.」（旋坏之贯破黄蜂巢）是素材的限制 `fresh := true`。
+升阶的效果（`RANK_UP`、`RANK_UP_ME`）记为 `.fromExtra f { rank := some { … } }`：`f` 是额外卡组的怪兽的条件，`RankUp` 里 `aim` 是对象的条件（袭击队骑士没有对象，是它自己），`step` 是高几阶
+（创造之圣刻印不看阶级，是 `none`），`either` 是「higher or lower」（光虫信号），`race`、`attr` 是种族、属性相同，`top` 是「the highest Rank」（升阶魔法-星光之力），`rename` 是「with a different name」（创造之圣刻印、圣剑 断钢湖中剑）。
+按超量素材算的攻击力（`ATK_MATS`）：「gains 300 ATK for each Xyz Material attached to it」（发条机甲 发条大师）是 `.mats`，十二兽是 `.matAtk`、`.matDfn`（攻击力是「?」的素材不算）。
+「If this card has "Number 105: Battlin' Boxer Star Cestus" as Xyz Material, it gains this effect.」（混沌No.105 燃烧拳击手 彗星之指套拳王；混沌No.39 希望皇 霍普雷V、混沌超量 机装魔人 引擎天将也是这一类，`MAT_FX`）
+是那个效果的条件 `mat`，发动的时候才看。
+袭击队骑士在对方的结束阶段破坏特殊召唤的怪兽，这一句没有写进模型（模型只到这个回合结束）。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，
