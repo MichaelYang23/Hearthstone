@@ -321,6 +321,18 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「You can only activate 1 "…" per turn.」限制的只是卡的发动，墓地的效果另外算（`apart := true`：暗黑界的傀儡、永火妄想、恐啡肽狂龙领域）。
 「target 1 "Karakuri" monster you control; change its battle position」（机巧蛤蟆 四六二四）是 `PosMap` 的 `series`。
 
+以墓地几只怪兽为对象、把它们一起特殊召唤的（`graves_effect`、`GRAVES`）是 `.graves { fs := [(条件, 只数)], call := some { … } }`：
+「Special Summon them in Defense Position」是 `dfn := true`，「but their effects are negated」是 `neg := true`，「but they cannot attack this turn」是 `lim := .noAttack`，
+「with different Levels」（刚鬼再战）是 `levels := true`；「target up to 2」（真红莲地毯）是 `up := true`。结算时少了一只怎么办卡文没有写，照 ygopro 的脚本（`SET_SCRIPT`）：
+「2 只都」的（加特姆士的紧急指令）是 `all := true`，放不下剩下的全部就不处理的（永火将军、永火幻象、尖嘴鸟）是 `tight := true`。
+
+诱发效果后面的「You cannot Special Summon monsters, except …, the turn you activate this effect.」（科多莫小龙）写在 `trigger`、`burial` 的 `oath`；
+「also, you cannot Special Summon monsters for the rest of this turn, except …」是 `follow := some { next := .fx (.swear { … }) }`，前面还有「destroy it, and if you do, Special Summon …」这样的后半句的（弹丸曳光龙、「水晶机巧」怪兽）写在 `follow` 的 `vow`。
+「If all monsters in your GY are Reptile」（毒蛇苏生）是 `GraveCond` 的 `only := true`，怪兽的起动效果的写在 `ignition` 的 `piles`。
+「with 2100 ATK or DEF」（电子龙·次代星）是 `only := some (.stat 2100)`，「monsters that cannot be Normal Summoned/Set」（极超之龙辉巧）是 `only := some .special`，
+「with a different name from the cards you control」（命运女郎呼召）是 `SummonFrom.fresh`。
+只能用某个系列的卡的效果特殊召唤的怪兽（「龙辉巧」怪兽）：`MonsterSpec.only` 写系列名，那些卡的效果写 `calls := some "Drytron"`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

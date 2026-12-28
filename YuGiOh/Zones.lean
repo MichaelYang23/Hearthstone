@@ -1171,6 +1171,37 @@ theorem State.ZonesOk.swarmIn {s : State} {who : Side} {w : Swarm} {ps : List (N
     · split <;> exact List.mem_append_left _ hm
     · exact hm
 
+/-- 从一方的墓地一起特殊召唤（`State.recallFrom`）：原来的怪兽都还在，魔法与陷阱区的卡不变 -/
+theorem State.ZonesOk.recallFrom {s : State} {who side : Side} {r : GroupCall} {is : List Nat} (h : s.ZonesOk) :
+    (s.recallFrom who side r is).ZonesOk := by
+  unfold State.recallFrom
+  dsimp only
+  refine State.ZonesOk.addPending (State.ZonesOk.noteGrave ?_)
+  have h1 : (s.modifyPlayer side fun p => { p with grave := dropIdxs is p.grave }).ZonesOk :=
+    State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  generalize s.modifyPlayer side _ = t at h1 ⊢
+  generalize groupMonsters r _ s.nextId _ = ms
+  refine State.ZonesOk.players (s := t.modifyPlayer who _) ?_ rfl rfl
+  refine h1.mono (fun side' => ?_) (fun id ⟨side', m', hm, hid⟩ => ⟨side', m', ?_, hid⟩)
+  · rw [State.player_modifyPlayer]
+    split <;> exact List.Sublist.refl _
+  · rw [State.player_modifyPlayer]
+    split
+    · exact List.mem_append_left _ hm
+    · exact hm
+
+/-- `Effect.graves` 的结算（`State.workGraves`） -/
+theorem State.ZonesOk.workGraves {s : State} {who : Side} {g : Graves} {xs ys : List (Nat × Card)} (h : s.ZonesOk) :
+    (s.workGraves who g xs ys).ZonesOk := by
+  unfold State.workGraves
+  split
+  · unfold State.callGraves
+    dsimp only
+    split
+    · exact h
+    · exact h.recallFrom.recallFrom
+  · exact State.ZonesOk.sendGraves h
+
 /-- 解放、作为素材离场：连着它们的活死人的呼声、六芒星之咒缚先不再连着怪兽（`State.releaseWith`，`off` 是
 解放之前的局面的 `State.auraOff`），然后同 `State.ZonesOk.tribute`。`he`：`f` 不碰魔法与陷阱区，和
 `State.releaseWith` 可以交换（具体的 `f` 用 `rfl` 证明） -/
@@ -1563,7 +1594,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · zones_tac
   | graves g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
-    case some.graves => exact State.ZonesOk.sendGraves h
+    case some.graves => exact State.ZonesOk.workGraves h
     all_goals zones_tac
   | banishGrave f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -2341,11 +2372,22 @@ theorem State.ZonesOk.followed {t : State} (s : State) (neg : List Nat) (pos : N
       · exact State.ZonesOk.mournFrom (State.ZonesOk.goNext s l _ h) _ _
   · exact h
 
+/-- 处理完以后的「这回合自己不能……」（`State.vowed`）：场上的卡不变 -/
+theorem State.ZonesOk.vowed {t : State} (s : State) (neg : List Nat) (pos : Nat) (l : Link) (h : t.ZonesOk) :
+    (t.vowed s neg pos l).ZonesOk := by
+  unfold State.vowed
+  split
+  · split
+    · exact h
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h
+
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=
   State.ZonesOk.silence <| State.ZonesOk.stopAttack <| State.ZonesOk.regrip <| State.ZonesOk.addPending <|
-    State.ZonesOk.followed _ _ _ _ <| State.ZonesOk.forget <| State.ZonesOk.notice <|
-      State.ZonesOk.lured _ _ <| State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)
+    State.ZonesOk.vowed _ _ _ _ <| State.ZonesOk.followed _ _ _ _ <| State.ZonesOk.forget <|
+      State.ZonesOk.notice <| State.ZonesOk.lured _ _ <|
+        State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)
 
 /-- 要被战斗破坏的怪兽开始被战斗破坏（`State.fall`）：场上的卡不变 -/
 theorem State.ZonesOk.fall {s : State} (h : s.ZonesOk) : s.fall.ZonesOk :=
@@ -3084,7 +3126,15 @@ theorem State.ZonesOk.payPend {s : State} (h : s.ZonesOk) (q : Pend) :
     (s.modifyPlayer q.who (·.payPend q)).ZonesOk := by
   have h1 := State.ZonesOk.wear h q.who q.base q.units
   cases hq : q.rise with
-  | none => simpa only [Player.payPend, hq] using h1
+  | none =>
+    have h2 := State.ZonesOk.modifyPlayer (side := q.who) (f := fun p => p.swearOath q.oath) (fun _ => rfl)
+      (fun _ => rfl) h1
+    have e : s.modifyPlayer q.who (·.payPend q) =
+        (s.modifyPlayer q.who fun p => (p.wear q.base).spend q.units).modifyPlayer q.who
+          (fun p => p.swearOath q.oath) := by
+      cases q.who <;> simp only [State.modifyPlayer, Player.payPend, hq]
+    rw [e]
+    exact h2
   | some x =>
     have h2 := State.ZonesOk.modifyPlayer (side := q.who) (Cost.pay_monsters x.rise.cost [])
       (Cost.pay_spellTraps x.rise.cost []) h1

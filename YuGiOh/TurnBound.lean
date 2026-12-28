@@ -2373,8 +2373,8 @@ theorem State.sendGraves_core (s : State) (g : Graves) (xs ys : List (Nat × Car
     simp only [Effect.growth]
     split
     · rename_i hb
-      simp only [beq_iff_eq] at hb
-      exact Nat.le_trans (h4 hb) (h2 hb)
+      simp only [Bool.and_eq_true, beq_iff_eq] at hb
+      exact Nat.le_trans (h4 hb.1) (h2 hb.1)
     · simp only [List.length_take] at h1 h3
       refine Nat.le_trans h3 ?_
       omega
@@ -3471,6 +3471,86 @@ theorem swarmMonsters_weight {how : SpHow} (w : Swarm) (who : Side) (id : Nat) (
       omega
     · exact ih id
 
+theorem groupMonsters_length (r : GroupCall) (b : Bool) (id : Nat) (cs : List Card) :
+    (groupMonsters r b id cs).length ≤ cs.length := by
+  induction cs generalizing id with
+  | nil => simp [groupMonsters]
+  | cons c rest ih =>
+    simp only [groupMonsters]
+    split
+    · have := ih (id + 1)
+      simp only [List.length_cons]
+      omega
+    · have := ih id
+      simp only [List.length_cons]
+      omega
+
+/-- 从墓地一起特殊召唤上场的怪兽：每只最多 78（`Monster.spFires_pot`） -/
+theorem groupMonsters_weight (r : GroupCall) (b : Bool) (who : Side) (id : Nat) (cs : List Card) :
+    potential (groupMonsters r b id cs) + pendWeight ((groupMonsters r b id cs).flatMap (·.spFires who)) ≤
+      78 * (groupMonsters r b id cs).length := by
+  induction cs generalizing id with
+  | nil => simp [groupMonsters, potential]
+  | cons c rest ih =>
+    simp only [groupMonsters]
+    split
+    · rename_i spec _
+      have h := ih (id + 1)
+      have hm := Monster.spFires_pot (Monster.negateIf r.neg (Monster.doze
+        { id, name := c.name, spec, series := c.series, summoned := true, foreign := b, limit := r.lim,
+          pos := if r.dfn then .defense else .attack, sp := some .grave })) who (by cases r.neg <;> rfl)
+        (by cases r.neg <;> rfl)
+      simp only [List.flatMap_cons, pendWeight_append, potential_cons, List.length_cons]
+      omega
+    · exact ih id
+
+/-- 从一方的墓地一起特殊召唤（`State.recallFrom`）：墓地的卡不算预算，上场的怪兽每只最多 +78 -/
+theorem State.recallFrom_core (s : State) (who side : Side) (r : GroupCall) (is : List Nat) :
+    (s.recallFrom who side r is).core ≤ s.core + 78 * is.length := by
+  unfold State.recallFrom
+  simp only
+  rw [State.addPending_core]
+  have hw := groupMonsters_weight r (side != who) who s.nextId (pickIdxs is (s.player side).grave)
+  have hl := groupMonsters_length r (side != who) s.nextId (pickIdxs is (s.player side).grave)
+  have hp := length_pickIdxs_le0 is (s.player side).grave
+  generalize groupMonsters r (side != who) s.nextId _ = ms at hw hl ⊢
+  generalize pendWeight _ = pw at hw ⊢
+  have h1 : (s.modifyPlayer side fun p => { p with grave := dropIdxs is p.grave }).core = s.core :=
+    State.modifyPlayer_core_eq _ _ _ fun _ => rfl
+  have h2 := State.modifyPlayer_core_add (s.modifyPlayer side fun p => { p with grave := dropIdxs is p.grave }) who
+    (fun p => { p with monsters := p.monsters ++ ms, specials := p.specials ++ ms.map fun m => ⟨m.toCard, .effect⟩ })
+    (potential ms) (by simp only [Player.weight, potential_append]; omega)
+  rw [h1] at h2
+  refine Nat.le_trans (Nat.add_le_add_right (State.core_noteGrave (State.core_nextId_eq _ _ ▸ h2)) _) ?_
+  omega
+
+/-- 作为对象的墓地的怪兽一起特殊召唤（`State.callGraves`）：最多 `Graves.most` 只 -/
+theorem State.callGraves_core (s : State) (who : Side) (g : Graves) (r : GroupCall) (xs ys : List (Nat × Card)) :
+    (s.callGraves who g r xs ys).core ≤ s.core + 78 * g.most := by
+  unfold State.callGraves
+  dsimp only
+  split
+  · exact Nat.le_add_right _ _
+  · have hn : s.recallRoom who g ≤ g.most := Nat.min_le_right _ _
+    generalize s.recallRoom who g = n at hn ⊢
+    generalize s.recallable who .mine xs = a
+    generalize s.recallable who .opp ys = b
+    have h1 := s.recallFrom_core who .mine r (a.take n)
+    have h2 := (s.recallFrom who .mine r (a.take n)).recallFrom_core who .opp r (b.take (n - a.length))
+    simp only [List.length_take] at h1 h2
+    omega
+
+/-- 处理 `Effect.graves`（`State.workGraves`） -/
+theorem State.workGraves_core (s : State) (who : Side) (g : Graves) (xs ys : List (Nat × Card)) :
+    (s.workGraves who g xs ys).core ≤ s.core + (Effect.graves g).growth := by
+  unfold State.workGraves
+  split
+  · rename_i r hr
+    refine Nat.le_trans (s.callGraves_core who g r xs ys) ?_
+    simp only [Effect.growth, hr, Option.isNone_some, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    omega
+  · exact s.sendGraves_core g xs ys
+
 /-- 任意数量特殊召唤（`State.swarmIn`）：选的卡离开卡组（手卡），每张 -82，上场的怪兽每只最多 +78
 （`swarmMonsters_weight`），预算不会增加 -/
 theorem State.swarmIn_core (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) :
@@ -4103,7 +4183,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | graves g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.graves xs ys =>
-      have h := s.sendGraves_core g xs ys
+      have h := s.workGraves_core who g xs ys
       rw [Effect.growth_of_safe he] at h
       exact h
     all_goals core_le
@@ -4680,7 +4760,7 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
       cases r with
       | some r =>
         cases r with
-        | graves xs ys => exact s.sendGraves_core g xs ys
+        | graves xs ys => exact s.workGraves_core who g xs ys
         | _ => simp only [State.resolve]; exact Nat.le_add_right _ _
       | none => simp only [State.resolve]; exact Nat.le_add_right _ _
     | negateSummon f fate =>
@@ -5709,6 +5789,16 @@ theorem State.followed_core (t s : State) (neg : List Nat) (pos : Nat) (l : Link
       · exact Nat.le_trans (State.mournFrom_core _ _ _) (State.goNext_core _ _ _ _)
   · exact Nat.le_refl _
 
+/-- 记下后半句里的「这回合自己不能……」（`State.vowed`）：不影响预算 -/
+theorem State.vowed_core (t s : State) (neg : List Nat) (pos : Nat) (l : Link) :
+    (t.vowed s neg pos l).core = t.core := by
+  unfold State.vowed
+  split
+  · split
+    · rfl
+    · exact State.modifyPlayer_core_eq _ _ _ fun _ => rfl
+  · rfl
+
 /-- 记下连锁上效果无效了的怪兽（`State.silence`）：不影响预算 -/
 theorem State.silence_core (s : State) : s.silence.core = s.core := rfl
 
@@ -5719,14 +5809,14 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   have h1 := State.linkBody_core s.missTiming neg pos l
   have h2 := State.missTiming_core s
   generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
-  have h3 := State.regrip_core (State.addPending (State.followed
+  have h3 := State.regrip_core (State.addPending (State.vowed (State.followed
     ((q.1.lured s.nextId l).notice (l.told (s.doerCard l)
       (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))).forget
-      s neg pos l) l.after) false
+      s neg pos l) s neg pos l) l.after) false
   have h6 := State.followed_core
     ((q.1.lured s.nextId l).notice (l.told (s.doerCard l)
       (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))).forget s neg pos l
-  rw [State.addPending_core] at h3
+  rw [State.addPending_core, State.vowed_core] at h3
   rw [State.forget_core] at h6
   have h4 := State.notice_core (q.1.lured s.nextId l) (l.told (s.doerCard l)
     (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))
@@ -6579,14 +6669,15 @@ theorem State.payPend_core (s : State) (q : Pend) (h : q.units ≤ (s.player q.w
   have h1 := Player.spend_weight ((s.player q.who).wear q.base) (n := q.units)
     (by rw [Player.wear_effectsLeft]; exact h)
   rw [Player.wear_weight] at h1
+  have h2 : ∀ (p : Player) (o : Oath), (p.swearOath o).weight = p.weight := fun _ _ => rfl
   unfold Player.payPend
   split
   · rename_i x _
     have := Cost.pay_weight x.rise.cost [] (((s.player q.who).wear q.base).spend q.units)
-    have h2 : ∀ (p : Player) (o : Oath), (p.swearOath o).weight = p.weight := fun _ _ => rfl
     rw [h2]
     omega
-  · omega
+  · rw [h2]
+    omega
 
 /-- `.alt` 不是诱发效果的对象（守备表示特殊召唤自己的 `.alt 0` 在 `Pend.aim` 里去掉了） -/
 theorem State.trigRef_alt (s : State) (p : Pend) (k : Nat) (cs : List Nat) : s.trigRef p (some (.alt k)) cs = none := by

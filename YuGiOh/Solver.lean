@@ -2034,7 +2034,7 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
         simp only [Bool.and_eq_true] at hok
         split at h
         · rename_i hrange
-          replace hrange := (Bool.and_eq_true _ _ ▸ hrange).1
+          replace hrange := ((Bool.and_eq_true _ _ ▸ (Bool.and_eq_true _ _ ▸ hrange).1 : _ ∧ _)).1
           split at h
           · rename_i r hr
             have hi := lt_length_of_getElem? hm
@@ -2099,7 +2099,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
         simp only [Bool.and_eq_true] at hok
         split at h
         · rename_i hrange
-          replace hrange := (Bool.and_eq_true _ _ ▸ hrange).1
+          replace hrange := ((Bool.and_eq_true _ _ ▸ (Bool.and_eq_true _ _ ▸ hrange).1 : _ ∧ _)).1
           split at h
           · rename_i r hr
             unfold State.quicksOf

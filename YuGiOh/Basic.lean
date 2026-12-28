@@ -720,6 +720,10 @@ inductive SpecCond where
   | flip
   /-- 「必须用「……」特殊召唤」的怪兽（`MonsterSpec.only`）。暗黑神召（「暗黑融合」） -/
   | heeds (name : String)
+  /-- 不能通常召唤·盖放的怪兽（`SpecCond.summonable` 以外的）。极超之龙辉巧（誓约的例外） -/
+  | special
+  /-- 攻击力或者守备力是 `n`。电子龙·次代星（2100） -/
+  | stat (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -1088,6 +1092,9 @@ structure GraveCond where
   most : Option Nat := none
   /-- 同名卡只算 1 张（「卡名不同的」）。红莲地带的飞鹰 -/
   names : Bool := false
+  /-- 墓地的怪兽只有满足 `f` 的（「自己墓地的怪兽只有……」）。森之圣兽 绿叶独角兽（兽族，至少 1 只）、毒蛇苏生（爬虫类族，
+  没有怪兽也可以） -/
+  only : Bool := false
   deriving Repr, DecidableEq
 
 /-! ### 融合召唤的素材从哪里来、到哪里去 -/
@@ -1287,8 +1294,10 @@ structure SummonFrom where
   /-- 算是用这个卡名的卡特殊召唤：能特殊召唤「必须用「……」特殊召唤」的怪兽（`MonsterSpec.only`、`Card.heeds`；
   这样特殊召唤的算正规召唤过）。万华镜-华丽的分身-、爆裂模式、骑士的称号 -/
   calls : Option String := none
-  /-- 「从场上离开的场合除外」（`Monster.outcast`）。萨卡班盾鱼群 -/
+  /-- 「从场上离开的场合除外」（`Monster.outcast`）。萨卡班盾鱼群、模仿黏土 -/
   out : Bool := false
+  /-- 从手卡、卡组选的怪兽，卡名要和自己场上表侧表示的卡不同（`State.newName`）。命运女郎呼召 -/
+  fresh : Bool := false
   deriving Repr, DecidableEq
 
 /-- 从手卡、卡组、墓地特殊召唤（`Effect.summonCard`）的怪兽的表示形式：`pos` 是效果写着的，`d` 是选的（守备表示）。
@@ -2075,6 +2084,19 @@ inductive Strikes where
   | encore (foes : Bool := false)
   deriving Repr, DecidableEq
 
+/-- **作为对象的墓地的几只怪兽一起特殊召唤**（`Graves.call`、`State.callGraves`）：和 `Effect.reborn` 一样，`dfn` 为真时
+表侧守备表示（刚鬼再战），`neg` 为真时效果无效（尖嘴鸟、永火将军），`lim` 是攻击限制（星遗物的引导：不能攻击） -/
+structure GroupCall where
+  dfn : Bool := false
+  neg : Bool := false
+  lim : AtkLimit := .free
+  /-- 等级各不相同。刚鬼再战 -/
+  levels : Bool := false
+  /-- 结算时怪兽区的空位不够全部的话，一只也不特殊召唤（没有写的话，放得下几只就特殊召唤几只）。尖嘴鸟、永火将军、
+  加特姆士的紧急指令 -/
+  tight : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 以墓地的复数的卡为对象的效果（`Effect.graves`；对象是 `Target.graves`）。
 `fs` 是要选的卡：每个条件和张数（一张卡只满足一个条件：假面充能的「英雄」怪兽和「变化」速攻魔法）；`up` 为假时每个条件
 正好选那么多，为真时最多那么多，合计至少 1 张。`side` 是谁的墓地：`some .mine` 自己的，`some .opp` 对方的，`none` 双方的 -/
@@ -2088,6 +2110,9 @@ structure Graves where
   all : Bool := false
   /-- 卡名都要不同。石油采掘 -/
   differ : Bool := false
+  /-- 不是送到 `to`，是在发动的一方的场上一起特殊召唤（`to` 是 `.hand`，只用来算 `Effect.growth`）。三白骨区（3 只
+  2 星以下的通常怪兽）、真红莲地毯（最多 2 只「共鸣者」怪兽）、加特姆士的紧急指令（双方墓地的 2 只「X-剑士」怪兽） -/
+  call : Option GroupCall := none
   deriving Repr, DecidableEq
 
 /-- 合计最多选几张 -/
@@ -2155,9 +2180,10 @@ inductive Effect where
   暗次元之解放（暗属性）、异次元复活；墓地或除外状态的紧急物体显形（自己的 5 星以下的念动力族）、
   超越天翔（双方的恐龙族）。`lim` 是特殊召唤的怪兽的攻击限制（`Monster.limit`）：沉默的死者（不能攻击）。
   `wake` 为真时特殊召唤的二重怪兽变成再度召唤的状态（`Monster.wake`）：炎妖蝶 维尔普斯。
-  `down` 为真时是里侧守备表示（`dfn` 也为真）：爆裂埋伏 -/
+  `down` 为真时是里侧守备表示（`dfn` 也为真）：爆裂埋伏。
+  `out` 为真时特殊召唤的怪兽从场上离开的场合除外（`Monster.outcast`）：刚炎之剑士 -/
   | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (pile : Pile := .grave)
-      (lim : AtkLimit := .free) (wake : Bool := false) (down : Bool := false)
+      (lim : AtkLimit := .free) (wake : Bool := false) (down : Bool := false) (out : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -2489,15 +2515,15 @@ def Effect.safe : Effect → Bool
   | .bounce f => !f.monsters && !f.faceUp
   | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
   | .sweep w => w.back.isNone
-  | .graves g => g.to == .banish
+  | .graves g => g.to == .banish && g.call.isNone
   | .fusion _ m => !m.sinks
   | .more m => !m.gains
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
 可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
-能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组
-（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`）、场上的卡全部回到手卡或者卡组（`Sweep.back`，`maxSwept`）也是
+能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组、
+一起特殊召唤（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`）、场上的卡全部回到手卡或者卡组（`Sweep.back`，`maxSwept`）也是
 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
@@ -2505,7 +2531,7 @@ def Effect.growth (e : Effect) : Nat :=
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
   | .bounceCards fs .. => 86 * fs.length
   | .sweep w => if w.back.isSome then 86 * maxSwept else 0
-  | .graves g => if g.to == .banish then 0 else 86 * g.most
+  | .graves g => if g.to == .banish && g.call.isNone then 0 else 86 * g.most
   | .negateSummon _ .deck => 82 * 7
   | .negateActivation z => 86 * z.gives.toNat
   | .fusion _ m => 86 * maxSunk * m.sinks.toNat
@@ -2524,6 +2550,7 @@ def Effect.units (e : Effect) : Nat := (e.growth + 85) / 86
 def Effect.spSummons : Effect → Bool
   | .reborn .. | .summonCard .. | .fusion .. | .fromExtra .. | .ritual .. | .tokens .. | .swarm _ => true
   | .more (.either ws) => ws.any Way.calls
+  | .graves g => g.call.isSome
   | _ => false
 
 /-- 怪兽在场上被用来召唤别的怪兽的方法（`TrigWhen.material`；ygopro 的 `EVENT_BE_MATERIAL` 的 `REASON_*`） -/
@@ -2795,8 +2822,12 @@ structure Follow where
   seek : Option CardFilter := none
   /-- 后半句从手卡、卡组特殊召唤怪兽：发动时自己的主要怪兽区就要有空位。给恶魔的贡物、薰风的旋风 -/
   room : Bool := false
-  /-- 发动时就要有按对象能选的怪兽（`Kin.tie`；`State.mateOk`）：假面变化、机械复制术、新世坏。家畜虐杀、发条回拧不看 -/
+  /-- 发动时就要有按对象能选的怪兽（`Kin.tie`；`State.mateOk`）：假面变化、机械复制术、新世坏。家畜虐杀、发条回拧不看。
+  和对象没有关系的话（`Kin.free`）：对象离开场上之后要有空位、要有能选的卡。弹丸曳光龙、水晶机巧-绿晶龟 -/
   mate : Bool := false
+  /-- 「这个效果的发动后，直到回合结束时自己不能……」和另外的后半句写在一起：效果处理的时候记下来，不管前半句、后半句做到了
+  没有（`State.vowed`；没有别的后半句的话写成 `Effect.swear`）。水晶机巧-绿晶龟、捕食活动、弹丸曳光龙 -/
+  vow : Oath := {}
   deriving Repr, DecidableEq
 
 /-- 后半句是不是要再选一次卡（`Next.pick`） -/
@@ -2874,9 +2905,9 @@ inductive TrigEffect where
   | recover (f : CardFilter) (pile : Pile := .grave)
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示，
   `neg` 为真时效果无效；`own` 为假时双方的墓地都可以，`pile` 是对象在哪里）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效）。
-  `wake` 为真时二重怪兽变成再度召唤的状态：炎妖蝶 维尔普斯、黑兽龙 -/
+  `wake` 为真时二重怪兽变成再度召唤的状态：炎妖蝶 维尔普斯、黑兽龙；`out` 为真时从场上离开的场合除外：刚炎之剑士 -/
   | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false) (lim : AtkLimit := .free) (own : Bool := true)
-      (pile : Pile := .grave) (wake : Bool := false) (down : Bool := false)
+      (pile : Pile := .grave) (wake : Bool := false) (down : Bool := false) (out : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（`Effect.bounce`）。守墓的番兵、爆风蜥蜴、哈尼哈尼 -/
   | bounce (f : FieldFilter)
   /-- 以场上最多 `fs.length` 张卡为对象，回到持有者的手卡（`up` 为假时正好这么多张；`Effect.bounceCards`），`deck` 为真时
@@ -3002,7 +3033,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .draws a b => .draws a b 0
   | .drawTo n b => .drawTo n b
   | .recover f p => .recover f p
-  | .reborn f d n l o p w x => .reborn o f d n p l w x
+  | .reborn f d n l o p w x b => .reborn o f d n p l w x b
   | .bounce f => .bounce f
   | .bounceCards fs up deck => .bounceCards fs up deck
   | .toFaceDown h => .toFaceDown h
@@ -3198,6 +3229,9 @@ structure TrigAbility where
   each : Bool := false
   /-- 发动的代价（`Pend.cost`）。魔轰神兽 寇克特（丢弃 1 张「魔轰神」手卡）、红莲恐龙（取除 1 个超量素材） -/
   cost : IgnCost := .none
+  /-- 「这个效果发动的回合，自己不能……」：和 `IgnAbility.oath` 一样，这回合已经做过那件事的话不能发动，发动的时候
+  记下来（`Pend.oath`）。燃烧拳击手 左右开弓拳手（「燃烧拳击手」以外不能特殊召唤） -/
+  oath : Oath := {}
   /-- 「这张卡有……在作为超量素材的场合，得到以下效果」：有满足它的超量素材的时候才诱发（`Monster.hasMat`）。
   混沌超量 机装魔人 引擎天将（「机装天使 引擎天兵」） -/
   mat : Option CardFilter := none
@@ -3257,6 +3291,9 @@ structure IgnAbility where
   /-- 「自己场上有……的场合」才能发动（`Control`，都要满足；只在发动时看）：六武众的先导（这张卡以外的「六武众」怪兽，
   这张卡也算进去，所以是 2 只）、女武神五女、灰灭都的先驱（对方场上有攻击力 2800 以上的怪兽）、落单佣兵部队（没有别的怪兽） -/
   ifs : List Control := []
+  /-- 「自己墓地的怪兽只有……的场合」才能发动（`GraveCond`，都要满足；只在发动时、支付代价之前看）。
+  森之圣兽 绿叶独角兽（兽族） -/
+  piles : List GraveCond := []
   /-- 「自己手卡是 0 张的场合」。滑动触控王冠人 -/
   noHand : Bool := false
   /-- 「这张卡召唤·特殊召唤的回合」。急袭猛禽-驱逐伯劳 -/
@@ -4339,6 +4376,9 @@ structure Burial where
   follow : Option Follow := none
   /-- 发动的代价（`Pend.cost`）。永火骑士（丢弃 2 张手卡） -/
   cost : IgnCost := .none
+  /-- 「这个效果发动的回合，自己不能……」（`Pend.oath`；把自己特殊召唤的写在 `Rise.vow`）。科多莫小龙（龙族以外不能特殊
+  召唤，不能进行战斗阶段） -/
+  oath : Oath := {}
   deriving Repr, DecidableEq
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动看 `Pend.units` -/
@@ -4537,6 +4577,7 @@ structure MonsterSpec where
   （ygopro 的 `EnableReviveLimit`）。因菲尔诺、混沌巫师、灵魂护送船 -/
   nomi : Bool := false
   /-- 「必须用「……」特殊召唤」：只有用这个卡名的卡的效果（`SummonFrom.calls`、`Call.calls`、`Melt.calls`）才能特殊召唤。
+  「必须用「龙辉巧」卡的效果特殊召唤」写系列的名字，那个系列的卡的 `calls` 也写它（极超之龙辉巧）。
   「不能用别的方法特殊召唤」的还有 `noSpecial`（假面英雄、邪心英雄、狂暴死龙）；「首先必须用……特殊召唤」的没有：
   那样特殊召唤过一次之后，可以用别的效果特殊召唤（鹰身女郎三姐妹、墙壁之影，`nomi`、`Card.proper`） -/
   only : Option String := none
@@ -5476,6 +5517,9 @@ structure Pend where
   each : Bool := false
   /-- 发动的代价（`TrigAbility.cost`、`Burial.cost`；`State.payFee`） -/
   cost : IgnCost := .none
+  /-- 「发动的回合，自己不能……」（`TrigAbility.oath`、`Burial.oath`）：发动的时候看（`State.oathOk`），支付代价的时候
+  记下来（`Player.payPend`）。把自己特殊召唤的效果的是 `Rise.vow` -/
+  oath : Oath := {}
   deriving Repr, DecidableEq
 
 /-- 手卡里诱发的效果：排在别的诱发效果后面（`segoc`） -/
