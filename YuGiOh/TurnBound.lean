@@ -2394,6 +2394,10 @@ theorem State.noteGrave_core (s : State) (side : Side) (gs : List Nat) : (s.note
 
 theorem State.noteBan_core (s : State) (side : Side) (gs : List Nat) : (s.noteBan side gs).core = s.core := rfl
 
+theorem State.noteOut_core (s : State) (who : Side) (x : Riser) (j : Nat) : (s.noteOut who x j).core = s.core := by
+  unfold State.noteOut
+  split <;> rfl
+
 /-- 特殊召唤一只这回合上场的表侧表示的怪兽（记下这回合特殊召唤过），它「特殊召唤成功时」的效果诱发：
 预算最多增加 78 -/
 theorem State.spSummon_core {how : SpHow} (s : State) (side : Side) (m : Monster) (h : m.summoned = true)
@@ -2468,7 +2472,7 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
   · rename_i spec hk
     have hm := Monster.spFires_pot (Monster.negateIf fd.negate <| Monster.doze
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
-         pos := fd.posOf pos d, summoned := true, limit := fd.limit,
+         pos := fd.posOf pos d, summoned := true, limit := fd.limit, outcast := fd.out,
          improper := fd.ritual && !c.proper, immunes := (fd.immune.map (who, ·)).toList,
          sp := some (if fromDeck then .deck else .hand) } : Monster)) who (by simp) (by simp)
     have hs1 := stCount_erase_le (s.player who).deck c
@@ -3764,13 +3768,15 @@ theorem State.resolve_redirect_core (s : State) (who : Side) (z : Redirect) (r :
     · rfl
     · cases r <;> first | rfl | exact State.redirect_core _ _ _
 
-/-- 手卡的卡丢弃、送去墓地（`More.toss`）：每张 -82；放回卡组最下面：预算不变 -/
+/-- 手卡的卡丢弃、送去墓地（`More.toss`）：每张 -82；放回卡组最下面、最上面：预算不变 -/
 theorem Player.toss_weight (p : Player) (to : Toss) (hs : List Nat) :
-    (p.toss to hs).weight + (if to = .bottom then 0 else 82 * (pickIdxs hs p.hand).length) ≤ p.weight := by
+    (p.toss to hs).weight + (if to = .bottom ∨ to = .top then 0 else 82 * (pickIdxs hs p.hand).length) ≤ p.weight := by
   have h1 := length_pickIdxs_add_dropIdxs hs p.hand 0
   have h2 := stCount_pickIdxs_add_dropIdxs hs p.hand 0
   have h3 := stCount_append p.deck (pickIdxs hs p.hand)
-  cases to <;> simp only [Player.toss, Player.weight, List.length_append, reduceCtorEq, ↓reduceIte, h3] <;> omega
+  have h4 := stCount_append (pickIdxs hs p.hand) p.deck
+  cases to <;> simp only [Player.toss, Player.weight, List.length_append, reduceCtorEq, or_false, or_true, or_self,
+    ↓reduceIte, h3, h4] <;> omega
 
 theorem getElem?_updateAt_self {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat), (updateAt f l i)[i]? = l[i]?.map f
   | [], _ => rfl
@@ -4005,11 +4011,11 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
       cases to with
       | discard =>
         have h2 := discardFires_weight who true false (pickIdxs hs (s.player who).hand)
-        simp only [reduceCtorEq, ↓reduceIte, beq_self_eq_true] at h1 ⊢
+        simp only [reduceCtorEq, or_self, ↓reduceIte, beq_self_eq_true] at h1 ⊢
         omega
-      | send | bottom =>
+      | send | bottom | top =>
         have h2 : pendWeight [] = 0 := rfl
-        simp only [reduceCtorEq, ↓reduceIte, beq_iff_eq, h2] at h1 ⊢
+        simp only [reduceCtorEq, or_false, or_true, or_self, ↓reduceIte, beq_iff_eq, h2] at h1 ⊢
         omega
     · exact Nat.le_refl _
   · exact State.core_modifyPlayer (fun p => Player.draw_weight p _) (Nat.le_refl _)
@@ -4882,7 +4888,7 @@ theorem State.whiskMon_core (s : State) (to : GraveTo) (side : Side) (m : Monste
       rw [h1]
       exact Nat.le_trans (State.bounceMonster_core _ _ _ _) (by omega)
 
-/-- 卡离开手卡或者墓地：预算不增加 -/
+/-- 卡离开手卡、墓地或者除外状态：预算不增加 -/
 theorem Player.release_weight (p : Player) (x : Riser) (j : Nat) : (p.release x j).weight ≤ p.weight := by
   unfold Player.release
   split
@@ -4890,6 +4896,7 @@ theorem Player.release_weight (p : Player) (x : Riser) (j : Nat) : (p.release x 
     have := stCount_erase_le p.hand x.card
     simp only [Player.weight]
     omega
+  · exact Nat.le_refl _
   · exact Nat.le_refl _
 
 /-- **发动无效的那张卡离开**：破坏、除外的话预算不增加，回到手卡或者卡组最多 86 -/
@@ -4903,7 +4910,7 @@ theorem State.whisk_core (s : State) (to : Option GraveTo) (v : Link) (x : Optio
   · exact Nat.le_add_right _ _
   · split
     · split
-      · rw [State.noteGrave_core]
+      · rw [State.noteOut_core]
         exact State.modifyPlayer_core_add _ _ _ _
           (Nat.le_trans (Player.give_weight _ _ _) (Nat.add_le_add_right (Player.release_weight _ _ _) _))
       · exact Nat.le_add_right _ _
@@ -5043,15 +5050,8 @@ theorem State.riseUp_core (s : State) (who : Side) (x : Riser) : (s.riseUp who x
   · split
     · dsimp only
       refine State.core_spCall (k := s.core) (s := s.modifyPlayer who (·.release x _)) (by rfl) (by rfl)
-        (by rw [State.noteGrave_core, State.core_nextId_eq]) ?_
-      refine State.modifyPlayer_core_le _ _ _ fun p => ?_
-      unfold Player.release
-      split
-      · have := List.length_erase_le (a := x.card) (l := p.hand)
-        have := stCount_erase_le p.hand x.card
-        simp only [Player.weight]
-        omega
-      · exact Nat.le_refl _
+        (by rw [State.noteOut_core, State.core_nextId_eq]) ?_
+      exact State.modifyPlayer_core_le _ _ _ fun p => Player.release_weight p x _
     · omega
   · omega
 
@@ -8149,7 +8149,8 @@ theorem State.payProc_core (s : State) (c : ProcCost) (cs : List Nat) : (s.payPr
     exact State.core_missTiming (s := s.payCost .mine 0 id cs) (k := s.core) (by omega)
   | send f => exact State.core_missTiming (Nat.le_trans (State.mourn_core _) (State.removeSpellTraps_core _ _ _ _ _))
   | banish fs =>
-    simp only [State.payProc, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
+    refine Nat.le_trans (State.notice_core _ _) ?_
+    simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget]
     omega
   | pay c fs =>
     have h1 := State.payTributes_core (s.modifyPlayer .mine (c.pay cs)) .mine c cs
@@ -8162,8 +8163,8 @@ theorem State.payProc_core (s : State) (c : ProcCost) (cs : List Nat) : (s.payPr
 
 theorem State.payProc_wc (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc c cs).SameWC s := by
   cases c with
-  | none | banish _ => exact ⟨rfl, rfl, rfl⟩
-  | discard => exact State.wc_notice ⟨rfl, rfl, rfl⟩
+  | none => exact ⟨rfl, rfl, rfl⟩
+  | discard | banish _ => exact State.wc_notice ⟨rfl, rfl, rfl⟩
   | tribute _ => exact State.wc_missTiming (s.payCost_wc .mine 0 id cs _)
   | send f => exact State.wc_missTiming (State.wc_mourn (State.wc_removeSpellTraps (State.SameWC.refl s)))
   | pay c _ =>
@@ -8736,6 +8737,8 @@ theorem Player.outcast_weight (p : Player) : p.outcast.weight ≤ p.weight := by
   · exact Nat.le_refl _
   · have := List.length_filter_le (fun c : Card => !c.outcast) p.hand
     have := List.length_filter_le (fun c : Card => !c.outcast) p.deck
+    have := List.length_filter_le (fun c : Card => !c.outcast) p.extra
+    have := List.length_filter_le (fun c : Card => !c.outcast) p.extraUp
     have := stCount_filter_le p.hand (fun c => !c.outcast)
     have := stCount_filter_le p.deck (fun c => !c.outcast)
     simp only [Player.weight]

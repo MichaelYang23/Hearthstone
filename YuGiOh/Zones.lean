@@ -850,6 +850,14 @@ theorem State.ZonesOk.noteBan {s : State} {side : Side} {gs : List Nat} (h : s.Z
     (s.noteBan side gs).ZonesOk :=
   State.ZonesOk.players h rfl rfl
 
+theorem State.ZonesOk.noteOut {s : State} {who : Side} {x : Riser} {j : Nat} (h : s.ZonesOk) :
+    (s.noteOut who x j).ZonesOk := by
+  unfold State.noteOut
+  split
+  · exact h.noteGrave
+  · exact h.noteBan
+  · exact h.noteGrave
+
 theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} {src : Option Source} (h : s.ZonesOk) :
     (s.destroyFaceUp id src).ZonesOk :=
   State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
@@ -2097,7 +2105,7 @@ theorem State.ZonesOk.whisk {s : State} {to : Option GraveTo} {v : Link} {x : Op
   · split
     · split
       · rename_i y _ _ j _
-        exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer
+        exact State.ZonesOk.noteOut (State.ZonesOk.modifyPlayer
           (fun p => ((p.release y j).give_field _ _).1.trans (p.release_field y j).1)
           (fun p => ((p.release y j).give_field _ _).2.trans (p.release_field y j).2) h)
       · exact h
@@ -2180,7 +2188,7 @@ theorem State.ZonesOk.riseUp {s : State} {who : Side} {x : Riser} (h : s.ZonesOk
   unfold State.riseUp
   split
   · split
-    · exact State.ZonesOk.addPending (State.ZonesOk.noteGrave (State.ZonesOk.players (State.ZonesOk.addSpecial
+    · exact State.ZonesOk.addPending (State.ZonesOk.noteOut (State.ZonesOk.players (State.ZonesOk.addSpecial
         (State.ZonesOk.modifyPlayer (fun p => by unfold Player.release; split <;> rfl)
           (fun p => by unfold Player.release; split <;> rfl) h)) rfl rfl))
     · exact h
@@ -2909,7 +2917,7 @@ theorem State.ZonesOk.payProc {s : State} {c : ProcCost} {cs : List Nat} (h : s.
   · exact State.ZonesOk.notice (State.ZonesOk.missTiming (State.ZonesOk.addPending
       (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)))
   · exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h)
-  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact State.ZonesOk.notice (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
   · exact State.ZonesOk.missTiming (State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h))
   · rename_i c _
     exact State.ZonesOk.notice (State.ZonesOk.missTiming (State.ZonesOk.addPending (State.ZonesOk.payTributes

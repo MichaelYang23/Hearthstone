@@ -1307,4 +1307,831 @@ theorem puzzle840_last_rules :
       [1200]]), none, some ([[], ["巨斧袭击者"], ["昼夜的大火灾", "告死圣徒 濡血蝠鬼", "雷破"], [], ["叛逆之罪宝-蛇眼"], []], [[8000, 8000],
       [], [1700]])] := by decide +kernel
 
+/-! ## 残局 841：元素英雄 绝对零度侠
+
+自己场上有融合召唤的元素英雄 绝对零度侠（攻 2500，场上每有 1 只其他水属性怪兽上升 500；从场上离开时，对方场上的怪兽全部破坏）、双生精灵（攻 1900）和冰（攻 800，水属性），盖放着给死者的供物
+（破坏场上 1 只表侧表示的怪兽）。对方场上有恶魔召唤（攻 2500）和霜冻恐龙（攻 2600，水属性），盖放着炸裂装甲。
+
+绝对零度侠先攻击恶魔召唤，再用给死者的供物破坏它自己，对方的怪兽全部破坏。剩下的两只直接攻击，双生精灵被炸裂装甲破坏的话还有冰：1000 + 800。 -/
+
+def puzzle841 (lp : Nat) : State :=
+  State.setup
+    { monsters := [special (elementalHEROAbsoluteZero.toMonster) .extra, geminiElf.toMonster, hyo.toMonster],
+      spellTraps := [offeringsToTheDoomed.toSet] }
+    { lp, monsters := [summonedSkull.toMonster, frostosaurus.toMonster], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle841_line :
+    (puzzle841 1800).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .activateSet 0 (some (.monster .mine 0)) [], .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle841_wins : (puzzle841 1800).Wins := by win_search
+
+theorem puzzle841_lp1801 : ¬ (puzzle841 1801).Wins := by no_win_search
+
+/-- 元素英雄 绝对零度侠：从场上离开时，对方场上的怪兽全部破坏。被破坏、被除外、被解放都算；回到额外卡组的话不诱发（自己的诱发效果要能在卡现在的地方发动，额外卡组里侧表示的卡不行）；里侧表示的时候离开的不算。
+攻击力上升场上表侧表示的其他水属性怪兽的数量×500，「元素英雄 绝对零度侠」不算 -/
+theorem puzzle841_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.extra,
+          t.opp.extra].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp,
+          t.me.monsters.map fun m => if m.pos == .attack then 1 else 0]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let m := fun (i : Nat) => some (Target.monster .mine i); let r := [Action.trigger 0 none] ++ p;
+    let x := opticlops.toMonster; let y := axeRaider.toMonster;
+    let o := b ++ [.attack 0 (some 0), .pass, .activateSet 0 none] ++ p;
+    let z := { elementalHEROAbsoluteZero.toMonster with sp := some .extra };
+    let s := fun (h : List Card) (a : List Monster) (t u : List SetCard) => State.setup
+      { hand := h, monsters := a, spellTraps := t } { monsters := [x, y], spellTraps := u };
+    let k := raigekiBreak.toSet; let a := [Action.activate 0 (m 0)] ++ p ++ [.activateSet 0 (m 0) [0]] ++ p;
+    [see (s [] [z] [v] []) ([.activateSet 0 (m 0)] ++ p),
+      see (s [] [z] [v] []) ([.activateSet 0 (m 0)] ++ p ++ [.trigger 0 none]),
+      see (s [] [z] [] [sakuretsuArmor.toSet]) (o ++ r),
+      see (s [] [z] [] [dimensionalPrison.toSet]) (o ++ r), see (s [summonedSkull] [z] [] [v]) ([.summon 0 [0]] ++ r),
+      see (s [hyo] [z] [k] []) ([.activateSet 0 (m 0) [0]] ++ p ++ r), see (s [bookOfMoon, hyo] [z] [k] []) a,
+      see (s [bookOfMoon, hyo] [z] [k] []) (a ++ [.trigger 0 none]),
+      see (s [hyo] [z, z] [] []) ([.summon 0 []] ++ p)] =
+    [some ([[], ["红色独眼巨人", "巨斧袭击者"], ["强制脱出装置"], [], ["元素英雄 绝对零度侠"], []], [[8000, 8000], [], [1800, 1700], []]),
+      none, some ([[], [], ["元素英雄 绝对零度侠"], ["炸裂装甲", "红色独眼巨人", "巨斧袭击者"], [], []], [[8000, 8000], [], [], []]),
+      some ([[], [], [], ["次元幽闭", "红色独眼巨人", "巨斧袭击者"], [], []], [[8000, 8000], [], [], []]), some ([["恶魔召唤"], [],
+      ["元素英雄 绝对零度侠"], ["红色独眼巨人", "巨斧袭击者"], [], []], [[8000, 8000], [2500], [], [1]]), some ([[], [], ["冰",
+      "元素英雄 绝对零度侠", "雷破"], ["红色独眼巨人", "巨斧袭击者"], [], []], [[8000, 8000], [], [], []]), some ([[], ["红色独眼巨人",
+      "巨斧袭击者"], ["月之书", "冰", "元素英雄 绝对零度侠", "雷破"], [], [], []], [[8000, 8000], [], [1800, 1700], []]), none,
+      some ([["元素英雄 绝对零度侠", "元素英雄 绝对零度侠", "冰"], ["红色独眼巨人", "巨斧袭击者"], [], [], [], []], [[8000, 8000], [3000,
+      3000, 800], [1800, 1700], [1, 1, 1]])] := by decide +kernel
+
+/-! ## 残局 842：轮回天狗
+
+自己手卡有雷帝 扎博尔格（攻 2400，上级召唤成功时破坏场上 1 只怪兽），场上有轮回天狗（攻 1700；表侧表示从场上离开的场合，从卡组特殊召唤 1 只轮回天狗），卡组还有两只轮回天狗。对方场上有钻石龙（攻 2100），
+盖放着神圣防护罩 -反射镜力-。
+
+解放轮回天狗召唤扎博尔格，破坏钻石龙，第二只轮回天狗从卡组出场。攻击的时候两只都被神圣防护罩破坏，第三只轮回天狗还能攻击：1700。 -/
+
+def puzzle842 (lp : Nat) : State :=
+  State.setup
+    { hand := [zaborgTheThunderMonarch], monsters := [rebornTengu.toMonster], deck := [rebornTengu, rebornTengu] }
+    { lp, monsters := [hyozanryu.toMonster], spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle842_line :
+    (puzzle842 1700).isLethal [.summon 0 [0], .trigger 0 none, .trigger 0 (some (.monster .opp 0)), .pass,
+      .pass, .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle842_wins : (puzzle842 1700).Wins := by win_search
+
+theorem puzzle842_lp1701 : ¬ (puzzle842 1701).Wins := by no_win_search
+
+/-- 轮回天狗：表侧表示从场上离开的场合，从卡组特殊召唤 1 只同名怪兽，其他怪兽不行。回到手卡、被战斗破坏、被解放、作为连接素材都算；回到卡组、变成超量素材的不算。控制权被对方得到的话，从得到控制权的那一方的卡组特殊召唤，
+离开的那只回到持有者的墓地 -/
+theorem puzzle842_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.deck,
+          t.opp.deck, t.me.hand, t.opp.hand].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let m := fun (i : Nat) => some (Target.monster .mine i); let r := [Action.trigger 0 none] ++ p;
+    let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := rebornTengu; let x := axeRaider.toMonster; let y := hyozanryu.toMonster; let z := Zone.emz false;
+    let s := fun (h : List Card) (a : List Monster) (e : List Monster) => State.setup
+      { hand := h, monsters := a, deck := [k, hyo, k], extra := [gemKnightPearl, trafficGhost], spellTraps := [v] }
+      { monsters := e, deck := [k, hyo], spellTraps := [v] };
+    let w := k.toMonster; let o := [Action.changePosition 0, .trigger 0 (some (.cards [⟨.mine, true, 1⟩]))] ++ p;
+    [see (s [] [w] [y]) ([.activateSet 0 (m 0)] ++ p ++ r ++ c 0),
+      see (s [] [w] [y]) (b ++ [.attack 0 (some 0)] ++ p ++ p ++ r ++ c 2),
+      see (s [summonedSkull] [w] []) ([.summon 0 [0]] ++ r ++ c 0),
+      see (s [] [w, w] []) ([.extraSummon 0 [0, 1] false .main] ++ p),
+      see (s [] [w, w] []) ([.extraSummon 0 [0, 1] false .main] ++ p ++ r),
+      see (s [] [w, x, x] []) ([.extraSummon 1 [0, 1, 2] false z] ++ r ++ c 0),
+      see (s [] [w] [y]) ([.activateSet 0 (m 0)] ++ p ++ r ++ c 1),
+      see (s [changeOfHeart, summonedSkull] [] [w])
+        ([.activate 0 (some (.take .opp 0 .main))] ++ p ++ [.summon 0 [0]] ++ r ++ c 0),
+      see (s [] [evilswarmAzzathoth.toMonster .faceDown, special w .deck] []) o,
+      see (s [] [evilswarmAzzathoth.toMonster .faceDown, special w .deck] []) (o ++ [.trigger 0 none])] =
+    [some ([["轮回天狗"], ["钻石龙"], ["强制脱出装置"], [], ["冰", "轮回天狗"], ["轮回天狗", "冰"], ["轮回天狗"], []], [[8000, 8000],
+      [1700], [2100]]), some ([["轮回天狗"], ["钻石龙"], ["轮回天狗"], [], ["冰", "轮回天狗"], ["轮回天狗", "冰"], [], []], [[7600,
+      8000], [1700], [2100]]), some ([["恶魔召唤", "轮回天狗"], [], ["轮回天狗"], [], ["冰", "轮回天狗"], ["轮回天狗", "冰"], [], []],
+      [[8000, 8000], [2500, 1700], []]), some ([["宝石骑士·珍珠"], [], [], [], ["轮回天狗", "冰", "轮回天狗"], ["轮回天狗", "冰"],
+      [], []], [[8000, 8000], [2600], []]), none, some ([["流量幽灵", "轮回天狗"], [], ["轮回天狗", "巨斧袭击者", "巨斧袭击者"], [],
+      ["冰", "轮回天狗"], ["轮回天狗", "冰"], [], []], [[8000, 8000], [1800, 1700], []]), none, some ([["恶魔召唤"], ["轮回天狗"],
+      ["心变"], ["轮回天狗"], ["轮回天狗", "冰", "轮回天狗"], ["冰"], [], []], [[8000, 8000], [2500], [1700]]),
+      some ([["入魔浑沌 阿撒托斯"], [], [], [], ["轮回天狗", "冰", "轮回天狗", "轮回天狗"], ["轮回天狗", "冰"], [], []], [[8000, 8000],
+      [750], []]), none] := by decide +kernel
+
+/-- 齿轮齿巨人 X：取除 1 个超量素材，从卡组或墓地把 1 只 4 星以下的机械族怪兽加入手卡，1 回合 1 次；表侧表示从场上离开时，特殊召唤自己墓地 1 只 3 星以下的「齿轮齿轮」怪兽，4 星的不行；
+回到额外卡组的话不诱发。矿场钻机：表侧表示从自己场上离开时，把自己墓地 1 张场地魔法卡加入手卡，其他魔法卡不行；被对方得到控制权以后解放的话不能发动。两张都是「时」，解放了上级召唤怪兽的话会错过时点 -/
+theorem puzzle842_gear_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let m := fun (i : Nat) => some (Target.monster .mine i);
+    let g := fun (i : Nat) => some (Target.grave .mine i);
+    let k :=
+      { gearGigantX.toMonster with sp := some .extra, xyzMats := [(geargiano, false), (geargianoMkII, false)] };
+      let d := minefieldriller.toMonster;
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, deck := [hyo, geargiaccelerator, inpachi], spellTraps := [v] }
+      { monsters := [d], grave := [umi], spellTraps := [v] };
+    let i := [Action.ignite 0 [0] none] ++ p;
+    let o := fun i => [Action.activateSet 0 (m 0)] ++ p ++ [.trigger 0 (g i)] ++ p;
+    let e := fun i => [Action.activateSet 1 (m 0) [0]] ++ p ++ [.trigger 0 (g i)] ++ p;
+    let u := fun (a : State) => { a with me :=
+      { a.me with spellTraps := a.me.spellTraps ++ [{ raigekiBreak.toSet with id := 99 }] } };
+    [see (s [] [] [k]) (i ++ [.choose (some (.deck 1 false))]),
+      see (s [] [] [k]) (i ++ [.choose (some (.gy 0 false))]),
+      see (s [] [] [k]) (i ++ [.choose (some (.deck 0 false))]),
+      see (s [] [] [k]) (i ++ [.choose (some (.deck 2 false))] ++ i),
+      see (u (s [hyo] [geargiarmor] [k])) (e 3), see (u (s [hyo] [geargiarmor] [k])) (e 0),
+      see (s [] [geargiarmor] [k]) (o 1), see (s [] [umi, potOfGreed] [d]) (o 0),
+      see (s [] [umi, potOfGreed] [d]) (o 1),
+      see (s [summonedSkull] [umi] [d]) [.summon 0 [0], .trigger 0 (g 0)],
+      see (s [changeOfHeart, summonedSkull] [umi] [])
+        ([.activate 0 (some (.take .opp 0 .main))] ++ p ++ [.summon 0 [0]] ++ p)] =
+    [some ([["齿轮齿巨人 X"], ["矿场钻机"], ["齿轮齿轮人"], ["海"], ["齿轮齿轮加速人"], []], [[8000, 8000], [2300], [1500]]),
+      some ([["齿轮齿巨人 X"], ["矿场钻机"], [], ["海"], ["齿轮齿轮人"], []], [[8000, 8000], [2300], [1500]]), none, none,
+      some ([["齿轮齿轮人"], ["矿场钻机"], ["齿轮齿轮铠甲人", "冰", "齿轮齿巨人 X", "齿轮齿轮人 Mk-2", "雷破"], ["海"], [], []], [[8000,
+      8000], [500], [1500]]), none, none, some ([[], ["矿场钻机"], ["强欲之壶", "强制脱出装置"], ["海"], ["矿场钻机", "海"], []],
+      [[8000, 8000], [], [1500]]), none, none, some ([["恶魔召唤"], [], ["海", "心变"], ["海", "矿场钻机"], [], []], [[8000,
+      8000], [2500], []])] := by decide +kernel
+
+/-! ## 残局 843：命运女郎·莱蒂
+
+自己手卡和场上各有 1 只命运女郎·莱蒂（攻击力是等级×200，1 星；表侧表示因效果从场上离开时，从卡组特殊召唤 1 只「命运女郎」怪兽），盖放着强制脱出装置，卡组从上面数起是火球、昼夜的大火灾、命运女郎·厄希（攻击力是等级×400，
+6 星）和命运女郎·沃特莉（自己场上有其他「命运女郎」怪兽的时候特殊召唤成功的话，抽 2 张）。对方场上有双生精灵（攻 1900）。
+
+厄希攻击只有 500 点伤害。先召唤手卡的莱蒂，再让其中 1 只回到手卡，特殊召唤的沃特莉抽到两张伤害魔法：500 + 800。 -/
+
+def puzzle843 (lp : Nat) : State :=
+  State.setup
+    { hand := [fortuneLadyLight], monsters := [fortuneLadyLight.toMonster],
+      deck := [hinotama, ookazi, fortuneLadyEarth, fortuneLadyWater], spellTraps := [compulsoryEvacuationDevice.toSet] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle843_line :
+    (puzzle843 1300).isLethal [.summon 0 [], .pass, .pass, .activateSet 0 (some (.monster .mine 0)) [], .pass,
+      .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 3 false)), .trigger 0 none, .pass, .pass,
+      .activate 1 none, .pass, .pass, .activate 1 none, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle843_wins : (puzzle843 1300).Wins := by win_search
+
+theorem puzzle843_lp1301 : ¬ (puzzle843 1301).Wins := by no_win_search
+
+/-- 命运女郎·莱蒂：表侧表示因效果从场上离开时，从卡组特殊召唤 1 只「命运女郎」怪兽。回到手卡、被效果破坏都算；被战斗破坏、当作上级召唤的解放不算 -/
+theorem puzzle843_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let m := fun (i : Nat) => some (Target.monster .mine i); let r := [Action.trigger 0 none] ++ p;
+    let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := fortuneLadyLight; let y := axeRaider.toMonster;
+    let s := fun (h : List Card) (t : List SetCard) => State.setup
+      { hand := h, monsters := [k.toMonster], deck := [hyo, fortuneLadyEarth, fortuneLadyWater], spellTraps := t }
+      { monsters := [y], spellTraps := [v, sakuretsuArmor.toSet] };
+    [see (s [] [v]) ([.activateSet 0 (m 0)] ++ p ++ r ++ c 1),
+      see (s [offeringsToTheDoomed] []) ([.activate 0 (m 0)] ++ p ++ r ++ c 2),
+      see (s [] []) (b ++ [.attack 0 (some 0), .pass, .activateSet 1 none] ++ p ++ r ++ c 1),
+      see (s [] [v]) (b ++ [.attack 0 (some 0)] ++ p ++ p ++ r),
+      see (s [] [v]) (b ++ [.attack 0 (some 0)] ++ p ++ p), see (s [summonedSkull] [v]) ([.summon 0 [0]] ++ r),
+      see (s [] [v]) ([.activateSet 0 (m 0)] ++ p ++ r ++ c 0),
+      see (s [darkHole] []) ([.activate 0 none] ++ p ++ r ++ c 1)] =
+    [some ([["命运女郎·厄希"], ["巨斧袭击者"], ["强制脱出装置"], [], ["命运女郎·莱蒂"], []], [[8000, 8000], [2400], [1700]]),
+      some ([["命运女郎·沃特莉"], ["巨斧袭击者"], ["命运女郎·莱蒂", "给死者的供物"], [], [], []], [[8000, 8000], [1200], [1700]]),
+      some ([["命运女郎·厄希"], ["巨斧袭击者"], ["命运女郎·莱蒂"], ["炸裂装甲"], [], []], [[8000, 8000], [2400], [1700]]), none,
+      some ([[], ["巨斧袭击者"], ["命运女郎·莱蒂"], [], [], []], [[6500, 8000], [], [1700]]), none, none,
+      some ([["命运女郎·厄希"], [], ["命运女郎·莱蒂", "黑洞"], ["巨斧袭击者"], [], []], [[8000, 8000], [2400], []])] := by decide +kernel
+
+/-- 娱乐伙伴 天空魔术少女：自己场上有表侧表示的永续魔法卡才能从手卡特殊召唤，盖放的不算。从手卡特殊召唤的场合，把卡组 1 只 4 星以下的光属性·魔法师族怪兽送去墓地。表侧表示从场上离开的场合，破坏场上 1 张魔法·陷阱卡。
+同名卡的每个效果 1 回合只能用 1 次 -/
+theorem puzzle843_sky_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.spellTraps.map (·.card), t.opp.spellTraps.map (·.card)].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let m := fun (i : Nat) => some (Target.monster .mine i);
+    let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := performapalSkyMagicianGirl;
+    let s := fun (h : List Card) (a : List Monster) (t : List SetCard) => State.setup
+      { hand := h, monsters := a, deck := [hyo, mysticalElf, darkMagician], spellTraps := t }
+      { monsters := [axeRaider.toMonster], spellTraps := [v, mirrorForce.toSet] };
+    let f := faceUp insectBarrier; let u := [Action.rise false 0 none] ++ p;
+    let t := fun i => [Action.trigger 0 (some (.spellTrap .opp i))] ++ p;
+    [see (s [k] [] [f]) (u ++ [.trigger 0 none] ++ p ++ c 1), see (s [k] [] [v]) [.rise false 0 none],
+      see (s [k] [] [insectBarrier.toSet]) [.rise false 0 none],
+      see (s [k] [] [f]) (u ++ [.trigger 0 none] ++ p ++ c 0),
+      see (s [k, k] [] [f]) (u ++ p ++ [.pass, .rise false 0 none]),
+      see (s [] [k.toMonster] [v]) ([.activateSet 0 (m 0)] ++ p ++ t 1),
+      see (s [summonedSkull] [k.toMonster] []) ([.summon 0 [0]] ++ t 0),
+      see (s [offeringsToTheDoomed] [k.toMonster, k.toMonster] [v])
+        ([.activateSet 0 (m 0)] ++ p ++ t 1 ++ [.activate 0 (m 0)] ++ p ++ t 0),
+      see (s [offeringsToTheDoomed] [k.toMonster, k.toMonster] [v])
+        ([.activateSet 0 (m 0)] ++ p ++ t 1 ++ [.activate 0 (m 0)] ++ p)] =
+    [some ([["娱乐伙伴 天空魔术少女"], ["巨斧袭击者"], ["圣精灵"], [], [], [], ["除虫网"], ["强制脱出装置", "神圣防护罩 -反射镜力-"]], [[8000,
+      8000], [2000], [1700]]), none, none, none, none, some ([[], ["巨斧袭击者"], ["强制脱出装置"], ["神圣防护罩 -反射镜力-"],
+      ["娱乐伙伴 天空魔术少女"], [], [], ["强制脱出装置"]], [[8000, 8000], [], [1700]]), some ([["恶魔召唤"], ["巨斧袭击者"],
+      ["娱乐伙伴 天空魔术少女"], ["强制脱出装置"], [], [], [], ["神圣防护罩 -反射镜力-"]], [[8000, 8000], [2500], [1700]]), none,
+      some ([[], ["巨斧袭击者"], ["强制脱出装置", "娱乐伙伴 天空魔术少女", "给死者的供物"], ["神圣防护罩 -反射镜力-"], ["娱乐伙伴 天空魔术少女"], [], [],
+      ["强制脱出装置"]], [[8000, 8000], [], [1700]])] := by decide +kernel
+
+/-- 尤尼科之影灵衣（密码 89463537）的替身：影灵衣大魔道士从卡组选它。
+
+导入不了（只要在场上就把额外卡组来的怪兽的效果无效），这里只写卡名、数值和「仪式怪兽」。 -/
+def nekrozOfUnicore : Card :=
+  { name := "尤尼科之影灵衣",
+    kind := .monster { level := 4, atk := 2300, dfn := 1000, race := .spellcaster, attr := .water, ritual := true },
+    series := ["Nekroz"] }
+
+/-! ## 残局 844：暗黑沙貘、共振虫
+
+自己手卡有魂之解放（从双方墓地把最多 5 张卡除外）、巨大钻土虫（攻 1900，把自己墓地 1 只昆虫族怪兽除外特殊召唤）和基冈提斯（攻 1900，把自己墓地 1 只地属性怪兽除外特殊召唤），墓地有暗黑沙貘
+（除外的时候可以特殊召唤自己墓地 1 只 4 星以下的兽族怪兽）、共振虫（除外的场合可以把卡组 1 只其他的昆虫族怪兽送去墓地）和战士猿（攻 1900，兽族），卡组有代打蝗虫。对方场上有双生精灵（攻 1900）。
+
+暗黑沙貘当作基冈提斯的代价除外的话会错过时点，所以用魂之解放除外它；共振虫当作巨大钻土虫的代价，从卡组送去墓地的代打蝗虫再当作基冈提斯的代价：1900 + 1900。 -/
+
+def puzzle844 (lp : Nat) : State :=
+  State.setup
+    { hand := [soulRelease, aztekipedeTheWormWarrior, gigantes],
+      grave := [darkDesertapir, resonanceInsect, apeFighter], deck := [pinchHopper] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle844_line :
+    (puzzle844 3800).isLethal [.activate 0 (some (.graves [0] [])), .pass, .pass,
+      .trigger 0 (some (.grave .mine 1)), .pass, .pass, .proc 0 false [0], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .proc 0 false [1], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle844_wins : (puzzle844 3800).Wins := by win_search
+
+theorem puzzle844_lp3801 : ¬ (puzzle844 3801).Wins := by no_win_search
+
+/-- 暗黑沙貘：除外的时候，特殊召唤自己墓地 1 只 4 星以下的兽族怪兽，不是兽族的不行，没有对象的话不能发动。共振虫：除外的场合，把卡组 1 只其他的昆虫族怪兽送去墓地；从场上送去墓地的场合，
+把卡组 1 只 5 星以上的昆虫族怪兽加入手卡。电子衔尾蛇：除外的时候，把 1 张手卡送去墓地抽 1 张。强欲而贪欲之壶里侧表示除外的共振虫不能发动 -/
+theorem puzzle844_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let g := fun (i : Nat) => some (Target.grave .mine i);
+    let q := fun (l : List Nat) => [Action.activate 0 (some (.graves l []))] ++ p;
+    let r := [Action.trigger 0 none] ++ p; let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := soulRelease :: h, monsters := a, grave := g, spellTraps := [v],
+        deck := [hyo, resonanceInsect, pinchHopper, herculesBeetle] }
+      { monsters := [axeRaider.toMonster], spellTraps := [v] };
+    let d := darkDesertapir; let i := resonanceInsect; let o := cyberOuroboros;
+    let a := [Action.activate 0 none] ++ p ++ [.summon 0 []] ++ p;
+    let f := State.setup
+      { hand := [potOfDesires, hyo], deck := List.replicate 10 i ++ [hinotama, ookazi, pinchHopper],
+        spellTraps := [v] } {};
+    [see (s [] [d, hyo, apeFighter] []) (q [0] ++ [.trigger 0 (g 1)] ++ p),
+      see (s [] [d, hyo, apeFighter] []) (q [0] ++ [.trigger 0 (g 0)]),
+      see (s [] [d, apeFighter] []) (q [0, 1]), see (s [] [i] []) (q [0] ++ r ++ c 2),
+      see (s [] [i] []) (q [0] ++ r ++ c 1),
+      see (s [summonedSkull] [] [i.toMonster]) ([.summon 1 [0]] ++ r ++ c 3),
+      see (s [summonedSkull] [] [i.toMonster]) ([.summon 1 [0]] ++ r ++ c 2),
+      see (s [summonedSkull, hinotama] [o] []) (q [0] ++ [.trigger 0 none [6]] ++ p), see (s [] [o] []) (q [0]),
+      see (s [] [d, i, apeFighter] []) (q [0, 1] ++ [.trigger 0 (g 0)]
+        ++ r ++ c 2), see f a, see f (a ++ [.trigger 0 none])] =
+    [some ([["战士猿"], ["巨斧袭击者"], ["冰", "魂之解放"], [], [], [], ["暗黑沙貘"], []], [[8000, 8000], [1900], [1700]]), none,
+      some ([[], ["巨斧袭击者"], ["魂之解放"], [], [], [], ["暗黑沙貘", "战士猿"], []], [[8000, 8000], [], [1700]]), some ([[],
+      ["巨斧袭击者"], ["魂之解放", "代打蝗虫"], [], [], [], ["共振虫"], []], [[8000, 8000], [], [1700]]), none, some ([["恶魔召唤"],
+      ["巨斧袭击者"], ["共振虫"], [], ["魂之解放", "大力独角仙"], [], [], []], [[8000, 8000], [2500], [1700]]), none, some ([[],
+      ["巨斧袭击者"], ["魂之解放", "火球"], [], ["恶魔召唤", "冰"], [], ["电子衔尾蛇"], []], [[8000, 8000], [], [1700]]), some ([[],
+      ["巨斧袭击者"], ["魂之解放"], [], [], [], ["电子衔尾蛇"], []], [[8000, 8000], [], [1700]]), some ([["战士猿"], ["巨斧袭击者"],
+      ["魂之解放", "代打蝗虫"], [], [], [], ["暗黑沙貘", "共振虫"], []], [[8000, 8000], [1900], [1700]]), some ([["冰"], [],
+      ["强欲而贪欲之壶"], [], ["火球", "昼夜的大火灾"], [], ["共振虫", "共振虫", "共振虫", "共振虫", "共振虫", "共振虫", "共振虫", "共振虫", "共振虫",
+      "共振虫"], []], [[8000, 8000], [800], []]), none] := by decide +kernel
+
+/-- 岩带的美技-磷钇矿吉他手：从墓地除外的场合，把卡组 1 只岩石族怪兽送去墓地；送去墓地的场合，把自己墓地 1 只其他的岩石族怪兽加入手卡，那之后把 1 张手卡放回卡组最上面。拉弥亚：召唤的场合，
+把卡组 1 只 8 星爬虫类族怪兽加入手卡；除外的场合，自己场上 1 只爬虫类族怪兽不会被效果破坏。影灵衣大魔道士：除外的场合，把卡组 1 只其他的「影灵衣」怪兽送去墓地。鲜花机器人：送去墓地的场合抽 1 张，
+那之后把 1 张手卡放回卡组最上面 -/
+theorem puzzle844_more_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.deck, t.opp.deck].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let m := fun (i : Nat) => some (Target.monster .mine i);
+    let g := fun (i : Nat) => some (Target.grave .mine i);
+    let q := fun (l : List Nat) => [Action.activate 0 (some (.graves l []))] ++ p;
+    let r := [Action.trigger 0 none] ++ p; let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := rockBandXenoguitar; let l := lamia; let n := greatSorcererOfTheNekroz; let e := nekrozOfUnicore;
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, spellTraps := [v],
+        deck := [hyo, gogigaGagagigo, dogu, e, k, l, flowerbot, n] }
+      { monsters := [axeRaider.toMonster], spellTraps := [v] };
+      let t := fun i => [Action.choose (some (.discard [i]))];
+    [see (s [soulRelease] [k] []) (q [0] ++ r ++ c 2),
+      see (s [foolishBurial, hinotama] [dogu] []) ([.activate 0 none] ++ p ++ c 4 ++ [.trigger 0 (g 0)] ++ p ++ t 0),
+      see (s [foolishBurial, hinotama] [dogu, k] []) ([.activate 0 none] ++ p ++ c 4 ++ [.trigger 0 (g 1)]),
+      see (s [l] [] []) ([.summon 0 []] ++ r ++ c 1), see (s [l] [] []) ([.summon 0 []] ++ r ++ c 0),
+      see (s [soulRelease, darkHole] [l] [crocodile.toMonster, dogu.toMonster]) (q [0] ++ [.trigger 0 (m 0)]
+        ++ p ++ [.activate 0 none] ++ p),
+      see (s [soulRelease, darkHole] [l] [crocodile.toMonster, dogu.toMonster]) (q [0] ++ [.trigger 0 (m 1)]),
+      see (s [soulRelease] [n] []) (q [0] ++ r ++ c 3), see (s [soulRelease] [n] []) (q [0] ++ r ++ c 7),
+      see (s [foolishBurial, hinotama] [] []) ([.activate 0 none] ++ p ++ c 6 ++ r ++ t 1)] =
+    [some ([[], ["巨斧袭击者"], ["魂之解放", "土偶"], [], [], [], ["冰", "巨歧蜥·魔蜥义豪", "尤尼科之影灵衣", "岩带的美技-磷钇矿吉他手", "拉弥亚",
+      "鲜花机器人", "影灵衣大魔道士"], []], [[8000, 8000], [], [1700]]), some ([[], ["巨斧袭击者"], ["岩带的美技-磷钇矿吉他手", "愚蠢的埋葬"],
+      [], ["土偶"], [], ["火球", "冰", "巨歧蜥·魔蜥义豪", "土偶", "尤尼科之影灵衣", "拉弥亚", "鲜花机器人", "影灵衣大魔道士"], []], [[8000, 8000],
+      [], [1700]]), none, some ([["拉弥亚"], ["巨斧袭击者"], [], [], ["巨歧蜥·魔蜥义豪"], [], ["冰", "土偶", "尤尼科之影灵衣",
+      "岩带的美技-磷钇矿吉他手", "拉弥亚", "鲜花机器人", "影灵衣大魔道士"], []], [[8000, 8000], [1300], [1700]]), none, some ([["卡骆鳄鱼"],
+      [], ["魂之解放", "土偶", "黑洞"], ["巨斧袭击者"], [], [], ["冰", "巨歧蜥·魔蜥义豪", "土偶", "尤尼科之影灵衣", "岩带的美技-磷钇矿吉他手", "拉弥亚",
+      "鲜花机器人", "影灵衣大魔道士"], []], [[8000, 8000], [1300], []]), none, some ([[], ["巨斧袭击者"], ["魂之解放", "尤尼科之影灵衣"],
+      [], [], [], ["冰", "巨歧蜥·魔蜥义豪", "土偶", "岩带的美技-磷钇矿吉他手", "拉弥亚", "鲜花机器人", "影灵衣大魔道士"], []], [[8000, 8000], [],
+      [1700]]), none, some ([[], ["巨斧袭击者"], ["鲜花机器人", "愚蠢的埋葬"], [], ["火球"], [], ["冰", "巨歧蜥·魔蜥义豪", "土偶",
+      "尤尼科之影灵衣", "岩带的美技-磷钇矿吉他手", "拉弥亚", "影灵衣大魔道士"], []], [[8000, 8000], [], [1700]])] := by decide +kernel
+
+/-! ## 残局 845：雷电龙-雷龙、雷源龙-雷龙
+
+自己手卡有雷帝 扎博尔格（攻 2400，雷族，上级召唤成功时破坏场上 1 只怪兽），场上有雷电龙-雷龙（除外的场合或者从场上送去墓地的场合，从卡组把 1 张其他的「雷龙」卡加入手卡），卡组有雷源龙-雷龙（从手卡丢弃，
+自己场上 1 只雷族怪兽的攻击力上升 500）和雷龙融合。对方场上有霜冻恐龙（攻 2600）和恶魔召唤（攻 2500）。
+
+破坏霜冻恐龙，解放的雷电龙把雷源龙加入手卡，扎博尔格的攻击力变成 2900：2900 - 2500。 -/
+
+def puzzle845 (lp : Nat) : State :=
+  State.setup
+    { hand := [zaborgTheThunderMonarch], monsters := [thunderDragondark.toMonster],
+      deck := [thunderDragonmatrix, thunderDragonFusion] }
+    { lp, monsters := [frostosaurus.toMonster, summonedSkull.toMonster] }
+
+theorem puzzle845_line :
+    (puzzle845 400).isLethal [.summon 0 [0], .trigger 0 (some (.monster .opp 0)), .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle845_wins : (puzzle845 400).Wins := by win_search
+
+theorem puzzle845_lp401 : ¬ (puzzle845 401).Wins := by no_win_search
+
+/-- 雷电龙-雷龙、雷源龙-雷龙：从手卡丢弃，雷电龙把卡组 1 只同名怪兽加入手卡，雷源龙让自己场上 1 只雷族怪兽的攻击力上升 500。除外的场合或者从场上送去墓地的场合，雷电龙把卡组 1 张其他的「雷龙」卡加入手卡，
+雷源龙把同名怪兽加入手卡。同名卡 1 回合只能用 1 次其中任意 1 个效果，从场上回到手卡的也一样 -/
+theorem puzzle845_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let m := fun (i : Nat) => some (Target.monster .mine i);
+    let r := [Action.trigger 0 none] ++ p; let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := thunderDragondark; let l := thunderDragonmatrix; let w := wattkid.toMonster;
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, deck := [hyo, k, l, thunderDragonFusion], spellTraps := [v] }
+      { monsters := [axeRaider.toMonster], spellTraps := [v] };
+      let q := fun (l : List Nat) => [Action.activate 1 (some (.graves l []))] ++ p;
+    let a := [Action.activate 0 none] ++ p; let t := [Action.activate 0 (m 0)] ++ p;
+    let e := [Action.summon 1 [0]] ++ r;
+    let u := fun (a : State) => { a with opp := { a.opp with spellTraps := [] } };
+    let o := [Action.activateSet 0 (m 0)] ++ p;
+    [see (s [k] [] []) (a ++ c 1), see (s [k] [] []) (a ++ c 2), see (s [] [] [l.toMonster, w]) (o ++ t),
+      see (s [l] [] [l.toMonster, w]) (t ++ o ++ [.activate 0 (m 0)]), see (s [l] [] [w]) t,
+      see (s [l] [] [hyo.toMonster]) [.activate 0 (m 0)],
+      see (s [l, zaborgTheThunderMonarch] [] [k.toMonster])
+        ([.summon 1 [0], .trigger 0 (some (.monster .opp 0))] ++ r ++ c 3),
+      see (s [l, summonedSkull] [] [k.toMonster]) (e ++ c 3),
+      see (s [l, summonedSkull] [] [k.toMonster]) (e ++ c 1), see (s [l, summonedSkull] [] [l.toMonster]) (e ++ c 2),
+      see (s [l, summonedSkull] [] [l.toMonster, w]) ([.activate 0 (m 1)] ++ p ++ [.summon 0 [0]] ++ p),
+      see (s [l, summonedSkull] [] [l.toMonster, w]) ([.activate 0 (m 1)] ++ p ++ [.summon 0 [0]] ++ r),
+      see (s [k, soulRelease] [k, k] []) (q [0, 1] ++ [.trigger 0 none, .pass] ++ p ++ c 3),
+      see (u (s [k, soulRelease] [k, k] [])) (q [0, 1] ++ [.trigger 0 none, .trigger 0 none]),
+      see (s [k, soulRelease] [k] []) (q [0] ++ r ++ c 3 ++ a),
+      see (s [k, soulRelease] [k, l] []) (q [0, 1] ++ [.trigger 0 none] ++ r ++ c 2 ++ c 2)] =
+    [some ([[], ["巨斧袭击者"], ["雷电龙-雷龙"], [], ["雷电龙-雷龙"], [], [], []], [[8000, 8000], [], [1700]]), none,
+      some ([["电气小子"], ["巨斧袭击者"], ["强制脱出装置", "雷源龙-雷龙"], [], [], [], [], []], [[8000, 8000], [1500], [1700]]),
+      none, some ([["电气小子"], ["巨斧袭击者"], ["雷源龙-雷龙"], [], [], [], [], []], [[8000, 8000], [1500], [1700]]), none,
+      some ([["雷帝 扎博尔格"], [], ["雷电龙-雷龙"], ["巨斧袭击者"], ["雷源龙-雷龙", "雷龙融合"], [], [], []], [[8000, 8000], [2400],
+      []]), some ([["恶魔召唤"], ["巨斧袭击者"], ["雷电龙-雷龙"], [], ["雷源龙-雷龙", "雷龙融合"], [], [], []], [[8000, 8000], [2500],
+      [1700]]), none, some ([["恶魔召唤"], ["巨斧袭击者"], ["雷源龙-雷龙"], [], ["雷源龙-雷龙", "雷源龙-雷龙"], [], [], []], [[8000,
+      8000], [2500], [1700]]), some ([["电气小子", "恶魔召唤"], ["巨斧袭击者"], ["雷源龙-雷龙", "雷源龙-雷龙"], [], [], [], [], []],
+      [[8000, 8000], [1500, 2500], [1700]]), none, some ([[], ["巨斧袭击者"], ["魂之解放"], [], ["雷电龙-雷龙", "雷龙融合"], [],
+      ["雷电龙-雷龙", "雷电龙-雷龙"], []], [[8000, 8000], [], [1700]]), none, none, some ([[], ["巨斧袭击者"], ["魂之解放"], [],
+      ["雷电龙-雷龙", "雷源龙-雷龙", "雷龙融合"], [], ["雷电龙-雷龙", "雷源龙-雷龙"], []], [[8000, 8000], [], [1700]])] := by decide +kernel
+
+/-! ## 残局 846：机怪虫·受体虫、机怪虫·树突棘虫
+
+自己场上有里侧守备表示的机怪虫·受体虫（攻 900，反转：从卡组把 1 只「机怪虫」怪兽加入手卡）和机怪虫·树突棘虫（攻 300，反转：破坏场上 1 只怪兽），卡组有机怪虫·神经胶质虫（攻 700）和机怪虫·树突虫（攻 1300）。
+对方场上有霜冻恐龙（攻 2600），盖放着炸裂装甲。
+
+受体虫加入手卡的树突虫马上召唤，树突棘虫破坏霜冻恐龙。三只怪兽直接攻击，最大的那只会被炸裂装甲破坏：900 + 300。 -/
+
+def puzzle846 (lp : Nat) : State :=
+  State.setup
+    { monsters := [krawlerReceptor.toMonster .faceDown, krawlerSpine.toMonster .faceDown],
+      deck := [krawlerGlial, krawlerDendrite] }
+    { lp, monsters := [frostosaurus.toMonster], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle846_line :
+    (puzzle846 1200).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .summon 0 [], .pass, .pass, .changePosition 1, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle846_wins : (puzzle846 1200).Wins := by win_search
+
+theorem puzzle846_lp1201 : ¬ (puzzle846 1201).Wins := by no_win_search
+
+/-- 「机怪虫」怪兽的反转效果：轴突虫破坏 1 张魔法·陷阱卡，树突虫把卡组 1 只怪兽送去墓地，神经胶质虫从手卡·墓地表侧攻击表示或者里侧守备表示特殊召唤 1 只其他的「机怪虫」怪兽，
+郎飞结虫把自己墓地最多 2 只「机怪虫」怪兽加入手卡，受体虫把卡组 1 只「机怪虫」怪兽加入手卡，树突棘虫破坏 1 只怪兽 -/
+theorem puzzle846_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.spellTraps.map (·.card), t.opp.spellTraps.map (·.card)].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp,
+          t.me.monsters.map fun m => if m.pos == .attack then 1 else 0]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let r := [Action.trigger 0 none] ++ p;
+    let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let f := fun (c : Card) => c.toMonster .faceDown; let x := axeRaider.toMonster;
+    let s := fun (h g : List Card) (a : Card) => State.setup
+      { hand := h, monsters := [f a], grave := g, deck := [hyo, krawlerSpine, dogu], spellTraps := [v] }
+      { monsters := [x], spellTraps := [v] };
+    let a := [Action.changePosition 0]; let n := krawlerDendrite; let h := krawlerGlial;
+    [see (s [] [] krawlerAxon) (a ++ [.trigger 0 (some (.spellTrap .opp 0))] ++ p), see (s [] [] n) (a ++ r ++ c 2),
+      see (s [] [] n) (a ++ [.pass] ++ p),
+      see (s [n] [n] h) (a ++ r ++ [.choose (some (.hand 0 false))]),
+      see (s [n] [n] h) (a ++ r ++ [.choose (some (.gy 0 true))]),
+      see (s [h] [n] h) (a ++ r ++ [.choose (some (.hand 0 false))]),
+      see (s [] [n, hyo, h, n] krawlerRanvier) (a ++ [.trigger 0 (some (.graves [0, 2] []))] ++ p),
+      see (s [] [n, hyo, h, n] krawlerRanvier) (a ++ [.trigger 0 (some (.graves [0, 1] []))]),
+      see (s [] [n, h, n] krawlerRanvier) (a ++ [.trigger 0 (some (.graves [0, 1, 2] []))]),
+      see (s [] [] krawlerReceptor) (a ++ r ++ c 1), see (s [] [] krawlerReceptor) (a ++ r ++ c 2),
+      see (s [] [] krawlerSpine) (a ++ [.trigger 0 (some (.monster .opp 0))] ++ p)] =
+    [some ([["机怪虫·轴突虫"], ["巨斧袭击者"], [], ["强制脱出装置"], [], [], ["强制脱出装置"], []], [[8000, 8000], [500], [1700],
+      [1]]), some ([["机怪虫·树突虫"], ["巨斧袭击者"], ["土偶"], [], [], [], ["强制脱出装置"], ["强制脱出装置"]], [[8000, 8000], [1300],
+      [1700], [1]]), some ([["机怪虫·树突虫"], ["巨斧袭击者"], [], [], [], [], ["强制脱出装置"], ["强制脱出装置"]], [[8000, 8000],
+      [1300], [1700], [1]]), some ([["机怪虫·神经胶质虫", "机怪虫·树突虫"], ["巨斧袭击者"], ["机怪虫·树突虫"], [], [], [], ["强制脱出装置"],
+      ["强制脱出装置"]], [[8000, 8000], [700, 1300], [1700], [1, 1]]), some ([["机怪虫·神经胶质虫", "机怪虫·树突虫"], ["巨斧袭击者"], [],
+      [], ["机怪虫·树突虫"], [], ["强制脱出装置"], ["强制脱出装置"]], [[8000, 8000], [700, 1300], [1700], [1, 0]]), none,
+      some ([["机怪虫·郎飞结虫"], ["巨斧袭击者"], ["冰", "机怪虫·树突虫"], [], ["机怪虫·树突虫", "机怪虫·神经胶质虫"], [], ["强制脱出装置"],
+      ["强制脱出装置"]], [[8000, 8000], [1100], [1700], [1]]), none, none, some ([["机怪虫·受体虫"], ["巨斧袭击者"], [], [],
+      ["机怪虫·树突棘虫"], [], ["强制脱出装置"], ["强制脱出装置"]], [[8000, 8000], [900], [1700], [1]]), none, some ([["机怪虫·树突棘虫"],
+      [], [], ["巨斧袭击者"], [], [], ["强制脱出装置"], ["强制脱出装置"]], [[8000, 8000], [300], [], [1]])] := by decide +kernel
+
+/-- 「机怪虫」怪兽：表侧表示因对方的效果从场上离开的场合，从卡组把 2 只卡名不同的其他「机怪虫」怪兽里侧守备表示特殊召唤，只选 1 只不行，自己的怪兽区域不够 2 个或者卡组里没有 2 种的话不能发动；因自己的效果离开、
+被战斗破坏的话不行。堕武者：表侧表示因对方的效果从场上离开的场合，从卡组特殊召唤 1 只其他的 4 星以下的不死族怪兽 -/
+theorem puzzle846_leave_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.deck,
+          t.opp.deck].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp,
+          t.me.monsters.map fun m => if m.pos == .faceDown then 0 else 1]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let m := fun (i : Nat) => some (Target.monster .mine i); let r := [Action.trigger 0 none] ++ p;
+    let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let x := axeRaider.toMonster; let k := krawlerAxon;
+    let d := [k, krawlerSpine, krawlerSpine, krawlerDendrite, hyo, zombino, samuraiSkull, ryuKokki];
+    let w := samuraiSkull;
+    let s := fun (d : List Card) (a : List Monster) => State.setup { monsters := a, deck := d, spellTraps := [v] }
+      { monsters := [x], spellTraps := [v, sakuretsuArmor.toSet] };
+    let o := b ++ [.attack 0 (some 0), .pass, .activateSet 1 none] ++ p;
+    let t := fun l => o ++ r ++ [.choose (some (.many l))]; let g := k.toMonster; let y := hyo.toMonster;
+    [see (s d [g]) (t [(1, true), (3, true)]), see (s d [g]) (t [(1, true), (2, true)]),
+      see (s d [g]) (t [(0, true), (1, true)]), see (s d [g]) (t [(1, true)]),
+      see (s d [g]) (t [(1, true), (4, true)]), see (s d [g, y, y, y, y]) o,
+      see (s d [g, y, y, y, y]) (o ++ [.trigger 0 none]), see (s d [g, y, y, y]) (t [(1, true), (3, true)]),
+      see (s [k, krawlerSpine, krawlerSpine] [g]) (o ++ [.trigger 0 none]),
+      see (s d [g]) ([.activateSet 0 (m 0)] ++ p ++ [.trigger 0 none]),
+      see (s d [g]) (b ++ [.attack 0 (some 0)] ++ p ++ p ++ [.trigger 0 none]),
+      see (s d [w.toMonster]) (o ++ r ++ c 5), see (s d [w.toMonster]) (o ++ r ++ c 6),
+      see (s d [w.toMonster]) (o ++ r ++ c 7),
+      see (s d [w.toMonster]) ([.activateSet 0 (m 0)] ++ p ++ [.trigger 0 none])] =
+    [some ([["机怪虫·树突棘虫", "机怪虫·树突虫"], ["巨斧袭击者"], ["机怪虫·轴突虫"], ["炸裂装甲"], ["机怪虫·轴突虫", "机怪虫·树突棘虫", "冰", "僵尸男孩",
+      "堕武者", "龙骨鬼"], []], [[8000, 8000], [300, 1300], [1700], [0, 0]]), none, none, none, none, some ([["冰",
+      "冰", "冰", "冰"], ["巨斧袭击者"], ["机怪虫·轴突虫"], ["炸裂装甲"], ["机怪虫·轴突虫", "机怪虫·树突棘虫", "机怪虫·树突棘虫", "机怪虫·树突虫", "冰",
+      "僵尸男孩", "堕武者", "龙骨鬼"], []], [[8000, 8000], [800, 800, 800, 800], [1700], [1, 1, 1, 1]]), none,
+      some ([["冰", "冰", "冰", "机怪虫·树突棘虫", "机怪虫·树突虫"], ["巨斧袭击者"], ["机怪虫·轴突虫"], ["炸裂装甲"], ["机怪虫·轴突虫", "机怪虫·树突棘虫",
+      "冰", "僵尸男孩", "堕武者", "龙骨鬼"], []], [[8000, 8000], [800, 800, 800, 300, 1300], [1700], [1, 1, 1, 0, 0]]),
+      none, none, none, some ([["僵尸男孩"], ["巨斧袭击者"], ["堕武者"], ["炸裂装甲"], ["机怪虫·轴突虫", "机怪虫·树突棘虫", "机怪虫·树突棘虫",
+      "机怪虫·树突虫", "冰", "堕武者", "龙骨鬼"], []], [[8000, 8000], [2000], [1700], [1]]), none, none, none] := by decide +kernel
+
+/-! ## 残局 847：不知火的宫司
+
+自己手卡有龙骨鬼（攻 2400，6 星不死族）和僵尸男孩（攻 2000，不死族），场上有牛头鬼（把卡组 1 只不死族怪兽送去墓地；送去墓地的场合，把自己墓地 1 只其他的不死族怪兽除外，从手卡特殊召唤 1 只不死族怪兽），
+卡组有不知火的宫司（除外的场合，破坏对方场上 1 张表侧表示的卡）和不知火的锻师。对方场上有钻石龙（攻 2100）和表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击）。
+
+牛头鬼把宫司送去墓地，再解放牛头鬼召唤龙骨鬼。除外宫司特殊召唤僵尸男孩，宫司破坏和平使者：300 + 2000。 -/
+
+def puzzle847 (lp : Nat) : State :=
+  State.setup
+    { hand := [ryuKokki, zombino], monsters := [gozuki.toMonster], deck := [shiranuiSpiritmaster, shiranuiSmith] }
+    { lp, monsters := [hyozanryu.toMonster], spellTraps := [faceUp messengerOfPeace] }
+
+theorem puzzle847_line :
+    (puzzle847 2300).isLethal [.ignite 0 [] none, .pass, .pass, .choose (some (.deck 0 false)), .summon 0 [0],
+      .trigger 0 none [0], .pass, .pass, .choose (some (.hand 0 false)), .trigger 0 (some (.spellTrap .opp 0)),
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none,
+      .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle847_wins : (puzzle847 2300).Wins := by win_search
+
+theorem puzzle847_lp2301 : ¬ (puzzle847 2301).Wins := by no_win_search
+
+/-- 不知火的宫司：召唤成功时，从手卡·墓地特殊召唤 1 只其他的「不知火」怪兽，那只怪兽从场上离开的话除外；除外的场合，破坏对方场上 1 张表侧表示的卡，盖放的不行，同名卡 1 回合只能用 1 次。不知火的锻师：除外的场合，
+这个回合自己的不死族怪兽不会被战斗破坏，其他种族的怪兽不受影响。堕武者：召唤成功时，把卡组 1 只不死族怪兽送去墓地 -/
+theorem puzzle847_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let m := fun (i : Nat) => some (Target.monster .mine i);
+    let q := fun (l : List Nat) => [Action.activate 0 (some (.graves l []))] ++ p;
+    let r := [Action.trigger 0 none] ++ p; let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let x := battleOx.toMonster; let n := shiranuiSmith; let k := shiranuiSpiritmaster;
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, deck := [hyo, n, k, samuraiSkull], spellTraps := [v] }
+      { monsters := [x], spellTraps := [v, faceUp insectBarrier] }; let t := [Action.summon 0 []] ++ r;
+    let u := fun (a : State) => { a with opp := { a.opp with spellTraps := a.opp.spellTraps.drop 1 } };
+    [see (s [k, n] [] []) (t ++ [.choose (some (.hand 0 false))]),
+      see (s [k] [n] []) (t ++ [.choose (some (.gy 0 false))]),
+      see (s [k, k] [n] []) (t ++ [.choose (some (.hand 0 false))]),
+      see (s [k] [n] []) (t ++ [.choose (some (.gy 0 false)), .activateSet 0 (m 1)] ++ p ++ r),
+      see (s [soulRelease] [k] []) (q [0] ++ [.trigger 0 (some (.monster .opp 0))] ++ p),
+      see (s [soulRelease] [k] []) (q [0] ++ [.trigger 0 (some (.spellTrap .opp 1))] ++ p),
+      see (s [soulRelease] [k] []) (q [0] ++ [.trigger 0 (some (.spellTrap .opp 0))]),
+      see (s [soulRelease] [k, k] []) (q [0, 1] ++ [.trigger 0 (some (.monster .opp 0)), .pass] ++ p),
+      see (u (s [soulRelease] [k, k] [])) (q [0, 1]
+        ++ [.trigger 0 (some (.monster .opp 0)), .trigger 0 (some (.spellTrap .opp 0))]),
+      see (s [soulRelease] [n] [dragonZombie.toMonster]) (q [0] ++ r ++ b ++ [.attack 0 (some 0)] ++ p ++ p),
+      see (s [soulRelease] [n] [axeRaider.toMonster]) (q [0] ++ r ++ b ++ [.attack 0 (some 0)] ++ p ++ p),
+      see (s [samuraiSkull] [] []) (t ++ c 1), see (s [samuraiSkull] [] []) (t ++ c 0)] =
+    [some ([["不知火的宫司", "不知火的锻师"], ["牛头人"], [], [], [], [], [], []], [[8000, 8000], [1500, 1000], [1700]]),
+      some ([["不知火的宫司", "不知火的锻师"], ["牛头人"], [], [], [], [], [], []], [[8000, 8000], [1500, 1000], [1700]]),
+      none, some ([["不知火的宫司"], ["牛头人"], ["强制脱出装置"], [], [], [], ["不知火的锻师"], []], [[8000, 8000], [1500],
+      [1700]]), some ([[], [], ["魂之解放"], ["牛头人"], [], [], ["不知火的宫司"], []], [[8000, 8000], [], []]), some ([[],
+      ["牛头人"], ["魂之解放"], ["除虫网"], [], [], ["不知火的宫司"], []], [[8000, 8000], [], [1700]]), none, some ([[], [],
+      ["魂之解放"], ["牛头人"], [], [], ["不知火的宫司", "不知火的宫司"], []], [[8000, 8000], [], []]), none, some ([["龙僵尸"],
+      ["牛头人"], ["魂之解放"], [], [], [], ["不知火的锻师"], []], [[7900, 8000], [1600], [1700]]), some ([[], [], ["魂之解放",
+      "巨斧袭击者"], ["牛头人"], [], [], ["不知火的锻师"], []], [[8000, 8000], [], []]), some ([["堕武者"], ["牛头人"], ["不知火的锻师"],
+      [], [], [], [], []], [[8000, 8000], [1700], [1700]]), none] := by decide +kernel
+
+/-- 业神-不知火：特殊召唤的场合，变更场上 1 只怪兽的表示形式；1 回合只能特殊召唤 1 次；除外的场合特殊召唤 1 只衍生物。不知火的宫司从墓地特殊召唤的业神-不知火回到额外卡组的话，改为除外，也诱发。不知火的锻师：
+作为同调素材送去墓地的场合，把卡组 1 张其他的「不知火」卡加入手卡。灯鱼：作为同调素材送去墓地的场合，特殊召唤 2 只衍生物，这个回合只有鱼族怪兽能从额外卡组特殊召唤；自己场上有鱼族同调怪兽的话，把墓地的这张卡除外，
+破坏场上 1 张卡 -/
+theorem puzzle847_synchro_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp,
+          t.opp.monsters.map fun m => if m.pos == .attack then 1 else 0]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let r := [Action.trigger 0 none] ++ p;
+    let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := shiranuiSwordsaga; let n := shiranuiSmith; let u := tGGearZombie.toMonster; let x := axeRaider.toMonster;
+    let w := some (Target.monster .opp 0);
+    let f := { fishLamp.toMonster with sp := some .extra };
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, spellTraps := [v],
+        deck := [hyo, shiranuiSpiritmaster, n], extra := [k, k, fishLamp, trafficGhost] }
+      { monsters := [x], spellTraps := [v] }; let e := fun i l => [Action.extraSummon i l false .main];
+    let q := fun (l : List Nat) => [Action.activate 0 (some (.graves l []))] ++ p; let a := [u, n.toMonster];
+    let d := a ++ [u, n.toMonster, armoredZombie.toMonster];
+    let y := e 0 [0, 1] ++ [.trigger 0 none]; let l := [Action.extraSummon 2 [0, 1, 2] false (.emz true)];
+    let h := [Action.summon 0 []] ++ r ++ [.choose (some (.gy 0 false)), .pass]
+      ++ p ++ [.activateSet 0 (some (.monster .mine 1))] ++ p;
+    [see (s [] [] a) (y ++ [.trigger 0 w] ++ p ++ c 1), see (s [] [] a) (y ++ [.trigger 0 w] ++ p ++ c 2),
+      see (s [] [] d) (e 0 [0, 1] ++ p ++ p ++ e 0 [0, 1]), see (s [] [] d) (e 0 [0, 1] ++ p ++ p ++ e 1 [0, 2]),
+      see (s [soulRelease] [k] []) (q [0] ++ r),
+      see (s [] [] [skullServant.toMonster, f, x, x]) (y ++ [.trigger 0 w] ++ p),
+      see (s [] [] [skullServant.toMonster, f, x, x]) (y ++ [.trigger 0 w] ++ p ++ l),
+      see (s [] [] [skullServant.toMonster, f, x, x]) (e 0 [0, 1] ++ p ++ p ++ l),
+      see (s [] [fishLamp] [f]) ([.activateGrave 0 w] ++ p), see (s [] [fishLamp] [x]) [.activateGrave 0 w],
+      see (s [shiranuiSpiritmaster] [{ k with proper := true }] []) h,
+      see (s [shiranuiSpiritmaster] [{ k with proper := true }] []) (h ++ r)] =
+    [some ([["业神-不知火"], ["巨斧袭击者"], ["科技属 齿轮僵尸", "不知火的锻师"], [], ["不知火的宫司"], [], [], []], [[8000, 8000], [1900],
+      [1700], [0]]), none, none, some ([["不知火的锻师", "业神-不知火", "灯鱼"], ["巨斧袭击者"], ["科技属 齿轮僵尸", "不知火的锻师",
+      "科技属 齿轮僵尸", "铠武者僵尸"], [], [], [], [], []], [[8000, 8000], [1000, 1900, 1200], [1700], [1]]),
+      some ([["不知火衍生物"], ["巨斧袭击者"], ["魂之解放"], [], [], [], ["业神-不知火"], []], [[8000, 8000], [0], [1700], [1]]),
+      some ([["巨斧袭击者", "巨斧袭击者", "业神-不知火", "灯衍生物", "灯衍生物"], ["巨斧袭击者"], ["白骨", "灯鱼"], [], [], [], [], []],
+      [[8000, 8000], [1700, 1700, 1900, 0, 0], [1700], [0]]), none, some ([["流量幽灵"], ["巨斧袭击者"], ["白骨", "灯鱼",
+      "巨斧袭击者", "巨斧袭击者", "业神-不知火"], [], [], [], [], []], [[8000, 8000], [1800], [1700], [1]]), some ([["灯鱼"],
+      [], [], ["巨斧袭击者"], [], [], ["灯鱼"], []], [[8000, 8000], [1200], [], []]), none, some ([["不知火的宫司"],
+      ["巨斧袭击者"], ["强制脱出装置"], [], [], [], ["业神-不知火"], []], [[8000, 8000], [1500], [1700], [1]]),
+      some ([["不知火的宫司", "不知火衍生物"], ["巨斧袭击者"], ["强制脱出装置"], [], [], [], ["业神-不知火"], []], [[8000, 8000], [1500,
+      0], [1700], [1]])] := by decide +kernel
+
+/-! ## 残局 848：娱乐伙伴 天空魔术少女
+
+自己手卡有娱乐伙伴 天空魔术少女（自己场上有永续魔法卡的话可以从手卡特殊召唤；表侧表示从场上离开的场合，破坏场上 1 张魔法·陷阱卡）和恶魔召唤（攻 2500，6 星），场上有巨斧袭击者（攻 1700）和表侧表示的除虫网（永续魔法）。
+对方场上有钻石龙（攻 2100），盖放着神圣防护罩 -反射镜力-。
+
+天空魔术少女出场以后解放它召唤恶魔召唤，破坏神圣防护罩：400 + 1700。 -/
+
+def puzzle848 (lp : Nat) : State :=
+  State.setup
+    { hand := [performapalSkyMagicianGirl, summonedSkull], monsters := [axeRaider.toMonster],
+      spellTraps := [faceUp insectBarrier] }
+    { lp, monsters := [hyozanryu.toMonster], spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle848_line :
+    (puzzle848 2100).isLethal [.rise false 0 none [], .pass, .pass, .pass, .pass, .pass, .summon 0 [1],
+      .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle848_wins : (puzzle848 2100).Wins := by win_search
+
+theorem puzzle848_lp2101 : ¬ (puzzle848 2101).Wins := by no_win_search
+
+/-- 时间潜行者表圈潜艇（密码 82496097）的替身：时间潜行者规范针表犬从卡组把它特殊召唤。
+
+导入不了（解放自己把对方墓地的卡变成超量素材、取除超量素材从墓地特殊召唤），这里只写卡名和数值。 -/
+def timeThiefBezelShip : Card :=
+  { name := "时间潜行者表圈潜艇",
+    kind := .monster { level := 4, atk := 1000, dfn := 2000, race := .machine, attr := .dark },
+    series := ["Time Thief"] }
+
+/-! ## 残局 849：点阵图跳离士、引导交错鹿
+
+自己手卡有点阵图跳离士（攻 0，电子界族；被送去墓地或者被除外的场合特殊召唤，这个回合只能有 1 次）和引导交错鹿（攻 2300；自己场上有电子界族怪兽召唤时可以从手卡特殊召唤，给与对方战斗伤害时特殊召唤 1 只衍生物），
+场上有加农炮兵（攻 1400，解放 1 只怪兽给与对方 500 点伤害）。对方场上有双生精灵（攻 1900）。
+
+攻击以后有 4 只怪兽，点阵图跳离士被解放还能回来 1 次，一共可以解放 5 次：400 + 1400 + 500 × 5。 -/
+
+def puzzle849 (lp : Nat) : State :=
+  State.setup
+    { hand := [dotscaper, bootStaggered], monsters := [cannonSoldier.toMonster] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle849_line :
+    (puzzle849 4300).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 2 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .ignite 0 [1] none, .pass,
+      .pass, .trigger 0 none, .pass, .pass, .ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [1] none, .pass, .pass, .ignite 0 [0] none, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle849_wins : (puzzle849 4300).Wins := by win_search
+
+theorem puzzle849_lp4301 : ¬ (puzzle849 4301).Wins := by no_win_search
+
+/-- 点阵图跳离士：送去墓地或者除外的场合特殊召唤，两个效果 1 回合只能用 1 次其中任意 1 个。萨卡班盾鱼群：召唤时从手卡把 1 只 6 星以下的鱼族怪兽守备表示特殊召唤，那只怪兽从场上离开的话除外；
+除外的场合守备表示特殊召唤 -/
+theorem puzzle849_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp,
+          t.me.monsters.map fun m => if m.pos == .attack then 1 else 0]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let m := fun (i : Nat) => some (Target.monster .mine i);
+    let q := fun (l : List Nat) => [Action.activate 0 (some (.graves l []))] ++ p;
+    let r := [Action.trigger 0 none] ++ p; let c := fun (i : Nat) => [Action.choose (some (.deck i false))];
+    let k := dotscaper; let n := aspischool; let x := axeRaider.toMonster;
+    let s := fun (h g : List Card) (a : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, deck := [hyo, k, datacorn], spellTraps := [v] }
+      { monsters := [x], spellTraps := [v] }; let f := [Action.activate 0 none] ++ p;
+      let t := [Action.summon 0 []] ++ r;
+    [see (s [foolishBurial] [] []) (f ++ c 1 ++ r), see (s [soulRelease] [k] []) (q [0] ++ r),
+      see (s [summonedSkull] [] [k.toMonster]) ([.summon 0 [0]] ++ r),
+      see (s [foolishBurial, soulRelease] [k] []) (f ++ c 1 ++ r ++ q [0]),
+      see (s [foolishBurial, soulRelease] [k] []) (f ++ c 1 ++ r ++ q [0] ++ r),
+      see (s [n, cyberShark] [] []) (t ++ [.choose (some (.hand 0 true))]),
+      see (s [n, dogu] [] []) (t ++ [.choose (some (.hand 0 true))]),
+      see (s [n, cyberShark] [] []) (t ++ [.choose (some (.hand 0 true)), .activateSet 0 (m 1)] ++ p),
+      see (s [soulRelease] [n] []) (q [0] ++ r)] =
+    [some ([["点阵图跳离士"], ["巨斧袭击者"], ["愚蠢的埋葬"], [], [], [], [], []], [[8000, 8000], [0], [1700], [1]]),
+      some ([["点阵图跳离士"], ["巨斧袭击者"], ["魂之解放"], [], [], [], [], []], [[8000, 8000], [0], [1700], [1]]),
+      some ([["恶魔召唤", "点阵图跳离士"], ["巨斧袭击者"], [], [], [], [], [], []], [[8000, 8000], [2500, 0], [1700], [1, 1]]),
+      some ([["点阵图跳离士"], ["巨斧袭击者"], ["愚蠢的埋葬", "魂之解放"], [], [], [], ["点阵图跳离士"], []], [[8000, 8000], [0], [1700],
+      [1]]), none, some ([["萨卡班盾鱼群", "电子鲨"], ["巨斧袭击者"], [], [], [], [], [], []], [[8000, 8000], [300, 2100],
+      [1700], [1, 0]]), none, some ([["萨卡班盾鱼群"], ["巨斧袭击者"], ["强制脱出装置"], [], [], [], ["电子鲨"], []], [[8000, 8000],
+      [300], [1700], [1]]), some ([["萨卡班盾鱼群"], ["巨斧袭击者"], ["魂之解放"], [], [], [], [], []], [[8000, 8000], [300],
+      [1700], [0]])] := by decide +kernel
+
+/-- 软件狗橡子：特殊召唤的场合特殊召唤 1 只衍生物。引导交错鹿：自己场上有电子界族怪兽召唤时，从手卡特殊召唤，其他种族的怪兽召唤的时候不行；给与对方战斗伤害时特殊召唤 1 只衍生物。蓝色雷电T45：
+战斗破坏对方怪兽的场合特殊召唤 1 只衍生物，那只衍生物不能为上级召唤而解放 -/
+theorem puzzle849_token_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let r := [Action.trigger 0 none] ++ p;
+    let k := bootStaggered; let n := datacorn; let w := blueThunderT45;
+    let s := fun (h g : List Card) (a : List Monster) (e : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, spellTraps := [v] }
+      { monsters := e, spellTraps := [v] }; let g := some (Target.grave .mine 0); let x := hyo.toMonster;
+    [see (s [monsterReborn] [n] [] []) ([.activate 0 g] ++ p ++ r),
+      see (s [dotscaper, k] [] [] []) ([.summon 0 []] ++ r),
+      see (s [hyo, k] [] [] []) ([.summon 0 []] ++ [.trigger 0 none]),
+      see (s [] [] [k.toMonster] [x]) (b ++ [.attack 0 (some 0)] ++ p ++ p ++ r),
+      see (s [summonedSkull] [] [w.toMonster] [x]) (b ++ [.attack 0 (some 0)] ++ p ++ p ++ r),
+      see (s [summonedSkull] [] [w.toMonster] [x]) (b ++ [.attack 0 (some 0)]
+        ++ p ++ p ++ r ++ [.toMain2, .summon 0 [1]]),
+      see (s [summonedSkull] [] [w.toMonster] [x]) (b ++ [.attack 0 (some 0)]
+        ++ p ++ p ++ r ++ [.toMain2, .summon 0 [0]] ++ p)] =
+    [some ([["软件狗橡子", "软件狗衍生物"], [], ["死者苏生"], [], [], []], [[8000, 8000], [0, 0], []]), some ([["点阵图跳离士",
+      "引导交错鹿"], [], [], [], [], []], [[8000, 8000], [0, 2300], []]), none, some ([["引导交错鹿", "引导鹿衍生物"], [], [],
+      ["冰"], [], []], [[8000, 6500], [2300, 0], []]), some ([["蓝色雷电T45", "雷电子机衍生物"], [], [], ["冰"], ["恶魔召唤"],
+      []], [[8000, 7100], [1700, 1500], []]), none, some ([["雷电子机衍生物", "恶魔召唤"], [], ["蓝色雷电T45"], ["冰"], [], []],
+      [[8000, 7100], [1500, 2500], []])] := by decide +kernel
+
+/-- 时间潜行者规范针表犬：自己场上没有其他怪兽的场合，把这张卡解放，从卡组把 2 只卡名不同的其他「时间潜行者」怪兽守备表示特殊召唤；在墓地的时候自己的超量怪兽被战斗破坏的话特殊召唤，之后从场上离开的话除外。
+C战场的指挥官 上校：召唤成功时，从手卡把 2 只卡名不同的 4 星以下的战士族怪兽守备表示特殊召唤 -/
+theorem puzzle849_swarm_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp, t.defsOf .mine]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let b := [Action.toBattle] ++ p;
+    let m := fun (i : Nat) => some (Target.monster .mine i); let r := [Action.trigger 0 none] ++ p;
+    let k := timeThiefRegulator; let n := timeThiefWinder; let u := timeThiefBezelShip;
+    let x := { gemKnightPearl.toMonster with sp := some .extra };
+    let s := fun (h g : List Card) (a : List Monster) (e : Card) => State.setup
+      { hand := h, monsters := a, grave := g, deck := [n, n, u, hyo, k], spellTraps := [v] }
+      { monsters := [e.toMonster], spellTraps := [v] }; let w := fun l => [Action.choose (some (.many l))];
+    let i := [Action.ignite 0 [0] none] ++ p; let c := colonelOnCString;
+    let h := [c, axeRaider, neoTheMagicSwordsman, celticGuardian, axeRaider]; let t := [Action.summon 0 []] ++ r;
+    let f := b ++ [.attack 0 (some 0)] ++ p ++ p;
+    [see (s [] [] [k.toMonster] dogu) (i ++ w [(0, true), (2, true)]),
+      see (s [] [] [k.toMonster] dogu) (i ++ w [(0, true), (1, true)]),
+      see (s [] [] [k.toMonster] dogu) (i ++ w [(0, true), (4, true)]),
+      see (s [] [] [k.toMonster] dogu) (i ++ w [(0, true)]),
+      see (s [] [] [k.toMonster, hyo.toMonster] dogu) [.ignite 0 [0] none],
+      see (s [] [k] [x] thunderEndDragon) (f ++ r),
+      see (s [] [k] [x] thunderEndDragon) (f ++ r ++ [.toMain2, .activateSet 0 (m 0)] ++ p),
+      see (s [] [k] [hyo.toMonster] thunderEndDragon) (f ++ [.trigger 0 none]),
+      see (s h [] [] dogu) (t ++ w [(0, true), (2, true)]), see (s h [] [] dogu) (t ++ w [(0, true), (3, true)]),
+      see (s [c, axeRaider, axeRaider] [] [] dogu) ([.summon 0 [], .trigger 0 none])] =
+    [some ([["时间潜行者·表冠操作员", "时间潜行者表圈潜艇"], ["土偶"], ["时间潜行者规范针表犬"], [], [], [], [], []], [[8000, 8000], [1800,
+      1000], [1900], [1300, 2000]]), none, none, none, none, some ([["时间潜行者规范针表犬"], ["雷霆终结龙"], ["宝石骑士·珍珠"], [],
+      [], [], [], []], [[7600, 8000], [600], [3000], [200]]), some ([[], ["雷霆终结龙"], ["宝石骑士·珍珠", "强制脱出装置"], [],
+      [], [], ["时间潜行者规范针表犬"], []], [[7600, 8000], [], [3000], []]), none, some ([["C战场的指挥官 上校", "巨斧袭击者",
+      "精灵剑士"], ["土偶"], [], [], ["魔法剑士 尼奥", "巨斧袭击者"], [], [], []], [[8000, 8000], [1400, 1700, 1400], [1900],
+      [1600, 1150, 1200]]), none, none] := by decide +kernel
+
+/-- 白魔女 迪亚贝尔泽（密码 60145298）的替身：迪亚贝尔的友爱把它加入手卡或者特殊召唤。
+
+导入不了（把魔法·陷阱卡送去墓地从手卡特殊召唤、从卡组送去墓地），这里只写卡名和数值。 -/
+def diabellzeTheWhiteWitch : Card :=
+  { name := "白魔女 迪亚贝尔泽",
+    kind := .monster { level := 8, atk := 2500, dfn := 2100, race := .illusion, attr := .light },
+    series := ["Diabell", "White Forest"] }
+
+/-! ## 残局 850：迪亚贝尔的友爱
+
+自己手卡有迪亚贝尔的友爱（从卡组把 1 只 8 星以上的「迪亚贝尔」怪兽加入手卡，只有对方场上有怪兽的话也可以特殊召唤；被除外的场合，自己场上的「迪亚贝尔」怪兽的攻击力上升 500）、魂之解放
+（从双方墓地把最多 5 张卡除外）和巨斧袭击者（攻 1700），卡组有白魔女 迪亚贝尔泽（攻 2500）。对方场上有恶魔召唤（攻 2500）。
+
+先发动友爱特殊召唤白魔女 迪亚贝尔泽，再用魂之解放把友爱除外，攻击力变成 3000，最后才召唤巨斧袭击者：500 + 1700。 -/
+
+def puzzle850 (lp : Nat) : State :=
+  State.setup
+    { hand := [filiaDiabell, soulRelease, axeRaider], deck := [diabellzeTheWhiteWitch] }
+    { lp, monsters := [summonedSkull.toMonster] }
+
+theorem puzzle850_line :
+    (puzzle850 2200).isLethal [.activate 0 none, .pass, .pass, .choose (some (.altAt 1 (.deck 0 false))),
+      .activate 0 (some (.graves [0] [])), .pass, .pass, .trigger 0 none, .pass, .pass, .summon 0 [], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass,
+      .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle850_wins : (puzzle850 2200).Wins := by win_search
+
+theorem puzzle850_lp2201 : ¬ (puzzle850 2201).Wins := by no_win_search
+
+/-- 迪亚贝尔的友爱：从卡组把 1 只 8 星以上的「迪亚贝尔」怪兽加入手卡，只有对方场上有怪兽的话也可以特殊召唤，1 回合只能用 1 次；被除外的场合，自己场上的「迪亚贝尔」怪兽的攻击力上升 500，
+自己场上没有「迪亚贝尔」怪兽的话不能发动，同名卡 1 回合只能用 1 次 -/
+theorem puzzle850_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave, t.me.hand,
+          t.opp.hand, t.me.banished, t.opp.banished].map (·.map (·.name)),
+        [[t.me.lp, t.opp.lp], t.atksOf .mine, t.atksOf .opp]);
+    let p := [Action.pass, .pass];
+    let v := compulsoryEvacuationDevice.toSet; let r := [Action.trigger 0 none] ++ p;
+    let k := filiaDiabell; let d := diabellzeTheWhiteWitch;
+    let w := fun i => [Action.choose (some (.altAt i (.deck 1 false)))];
+    let s := fun (h g : List Card) (a e : List Monster) => State.setup
+      { hand := h, monsters := a, grave := g, deck := [hyo, d], spellTraps := [v] }
+        { monsters := e, spellTraps := [v] };
+    let u := fun (a : State) => { a with opp := { a.opp with spellTraps := [] } };
+    let a := [Action.activate 0 none] ++ p; let x := axeRaider.toMonster;
+    let q := fun (i : Nat) l => [Action.activate i (some (.graves l []))] ++ p;
+    [see (s [k] [] [] [x]) (a ++ w 0), see (s [k] [] [] [x]) (a ++ w 1), see (s [k] [] [x] [x]) (a ++ w 0),
+      see (s [k] [] [x] [x]) (a ++ w 1), see (s [k] [] [] []) (a ++ w 1),
+      see (s [k] [] [] [x]) (a ++ [.choose (some (.altAt 0 (.deck 0 false)))]),
+      see (s [k, k] [] [] [x]) (a ++ w 0 ++ [.activate 0 none]),
+      see (s [k, soulRelease] [] [] [x]) (a ++ w 1 ++ q 0 [0] ++ r), see (s [soulRelease] [k] [x] [x]) (q 0 [0]),
+      see (s [soulRelease] [k] [x] [x]) (q 0 [0] ++ [.trigger 0 none]),
+      see (s [k, soulRelease] [k, k] [] [x]) (a ++ w 1 ++ q 0 [0, 1] ++ [.trigger 0 none, .pass] ++ p),
+      see (u (s [k, soulRelease] [k, k] [] [x])) (a ++ w 1 ++ q 0 [0, 1] ++ [.trigger 0 none, .trigger 0 none])] =
+    [some ([[], ["巨斧袭击者"], ["迪亚贝尔的友爱"], [], ["白魔女 迪亚贝尔泽"], [], [], []], [[8000, 8000], [], [1700]]),
+      some ([["白魔女 迪亚贝尔泽"], ["巨斧袭击者"], ["迪亚贝尔的友爱"], [], [], [], [], []], [[8000, 8000], [2500], [1700]]),
+      some ([["巨斧袭击者"], ["巨斧袭击者"], ["迪亚贝尔的友爱"], [], ["白魔女 迪亚贝尔泽"], [], [], []], [[8000, 8000], [1700], [1700]]),
+      none, none, none, none, some ([["白魔女 迪亚贝尔泽"], ["巨斧袭击者"], ["魂之解放"], [], [], [], ["迪亚贝尔的友爱"], []], [[8000,
+      8000], [3000], [1700]]), some ([["巨斧袭击者"], ["巨斧袭击者"], ["魂之解放"], [], [], [], ["迪亚贝尔的友爱"], []], [[8000,
+      8000], [1700], [1700]]), none, some ([["白魔女 迪亚贝尔泽"], ["巨斧袭击者"], ["迪亚贝尔的友爱", "魂之解放"], [], [], [],
+      ["迪亚贝尔的友爱", "迪亚贝尔的友爱"], []], [[8000, 8000], [3000], [1700]]), none] := by decide +kernel
+
 end YuGiOh.Puzzles

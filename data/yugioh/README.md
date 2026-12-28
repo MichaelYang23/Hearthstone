@@ -479,7 +479,14 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 能选的卡 `f` 和这种处理自己的条件（`ifs` 场上，`piles` 墓地）。「or, if "X" is on the field, you can … instead」是多一个带条件的 `Way`。
 脚本在结算时先选卡、再问怎么处理（1190 加入手卡、1191 送去墓地、1152 特殊召唤），只有一种处理可行的话不问；神召新星、唤忌之咒眼、再世记这样各种处理选的卡不同的，脚本让玩家从全部可以选的卡里选 1 张。
 「then, if you have 3 or more Spells in your GY, you can …」是后半句的条件 `Follow.piles`；「You can only Special Summon "X(s)" once per turn」是 `spOnce := true`（脚本的 `SetSPSummonOnce`）。
+有从手卡发动的效果的怪兽，「1 回合 1 次」、代价、条件、后半句写在 `Card` 里，`MonsterSpec.handUse` 里再写一份，从场上回到手卡的时候照这一份恢复。
 卡名里带系列名的衍生物的系列写在导入脚本的 `TOKEN_SERIES` 里，没有写的话那张卡不导入。
+
+「If this card is banished: …」是 `exile := some { ban := true, … }`，「If this face-up card leaves the field: …」是 `exile := some { away := true, up := true, … }`：和 `burial` 用同一个结构（`Burial`），分开一栏。离场以后回到主卡组、里侧表示回到额外卡组的不诱发。
+「banished, or sent from the field to the GY」两栏都写，效果一样、「1 回合 1 次」合起来算（`shared`）。怎么离场（「by card effect」「because of an opponent's card effect」）写在 `how` 里。
+脚本用 `EVENT_REMOVE`、`EVENT_LEAVE_FIELD`；文字没有写「face-up」、脚本却检查 `IsPreviousPosition(POS_FACEUP)` 的卡（元素英雄 绝对零度侠）列在 `EXILE_UP` 里。
+同一只怪兽有两个「从场上离开」「被除外」的效果、离场的怪兽要是「特殊召唤的」、代价从手卡或者墓地里选的（四征龙）还不导入。魔法陷阱卡的写在 `exileFx`（迪亚贝尔的友爱）。
+「Special Summon 2 … monsters with different names from your Deck」是 `.swarm { most := 2, least := 2, apart := true, … }`；「banish it when it leaves the field」是 `SummonFrom.out`。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，

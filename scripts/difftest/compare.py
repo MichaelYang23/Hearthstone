@@ -1050,6 +1050,8 @@ class Run:
         if own is not None:
             self.risen = [x for x in self.risen if x is not own]
             self.want_def = own["defense"]
+        if self.ctx.engine.card_type(q["code"]) & ocg.TYPE_TOKEN:
+            self.want_def = True        # the model puts every Token in Defense Position (Cynet Token)
         allowed = q["positions"]
         want = ocg.POS_FACEUP_DEFENSE if self.want_def else ocg.POS_FACEUP_ATTACK
         up = allowed & ~ocg.POS_FACEDOWN_DEFENSE
@@ -1405,8 +1407,9 @@ class Run:
         hand_after = list(me["hand"])
         grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
         removed: list[int] | None = None
-        # (ygopro asks nothing for the cost of a monster that Tributes itself: Silvervine Senri)
-        stale = ("option",) if s["chain"] or s["pending"] else ("option", "tribute cost")
+        # (ygopro asks nothing for the cost of a monster that Tributes itself: Silvervine Senri; its trigger effects
+        # can come right after that: Time Thief Regulator, Time Thief Winder)
+        stale = ("option",) if s["chain"] else ("option", "tribute cost")
         self.plan = [i for i in self.plan if i["what"] not in stale]
         self.attack_choices = None
         self.direct_choice = None
@@ -2175,6 +2178,11 @@ class Run:
             # `Cost.sendST` or `Cost.pick` with no card (Emergency Provisions): ygopro asks for the cards and wants at
             # least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
+        if self.picking and self.q and self.q["name"] == "SELECT_UNSELECT_CARD" and self.q.get("player") == p and \
+                not self.q["finishable"]:
+            # cards chosen one at a time (`Group.SelectSubGroup`: Krawler Axon summons exactly 2 monsters with different
+            # names): ygopro has taken those of the Lean action and still wants more
+            return "illegal on both sides (ygopro wants more cards than the Lean action names)"
         if a.get("pick") and self.q and self.q["name"] in SELECTIONS and self.q.get("player") == p and \
                 not any(m["name"] in ("CHAINED", "SPSUMMONING") for m in self.duel.log[start:]):
             # `Cost.pick` with too few cards: ygopro, which asks for them one at a time (Brotherhood of the Fire Fist -

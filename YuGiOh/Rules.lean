@@ -489,12 +489,19 @@ def ExtraKind.matFires (k : ExtraKind) (ms : List Monster) (x : Monster) : List 
   | .link .. => YuGiOh.matFires .mine .link ms x
   | _ => []
 
-/-- 卡 `x` 送去墓地时诱发的它的效果 `b`：在墓地里发动，由持有者发动，和从场上送去墓地时诱发的别的效果一样
-（`Monster.fires`；`Pend.mon` 是 `none`，效果无效了的怪兽的记着编号）；把自己特殊召唤的话记着那张卡（`Pend.rise`） -/
+/-- 不再是「离场的场合除外」的卡（已经除外了，或者成了超量素材） -/
+def Card.settled (c : Card) : Card := { c with outcast := false }
+
+/-- 卡 `x` 送去墓地（除外、离场）时诱发的它的效果 `b`：在墓地（除外状态、手卡）里发动，由持有者发动，和从场上送去墓地时诱发的
+别的效果一样（`Monster.fires`；`Pend.mon` 是 `none`，效果无效了的怪兽的记着编号）；把自己特殊召唤的话记着那张卡
+（`Pend.rise`；「离场的场合除外」的卡除外之后没有那个记号了，`Card.settled`）；魔法陷阱卡的是魔法陷阱卡的效果 -/
 def Burial.pend (b : Burial) (x : Fell) : Pend :=
   { who := x.who, name := x.card.name, effect := b.effect, optional := b.optional, once := b.once,
-    canMiss := b.canMiss, mon := x.id, cond := b.cond, follow := b.follow, buried := !b.shared,
-    rise := b.rise.map fun r => { card := x.card, place := .grave 0, rise := r }, cost := b.cost }
+    canMiss := b.canMiss, mon := x.id, cond := b.cond, follow := b.follow, key := some b.key,
+    spellFx := !x.card.isMonster,
+    rise := b.rise.map fun r =>
+      { card := if b.ban then x.card.settled else x.card, place := if b.ban then .banished 0 else .grave 0, rise := r }
+    cost := b.cost }
 
 /-- 被丢弃去墓地时诱发的效果是这样的吗（`BuryHow.discarded`；参数和 `Card.discardFires` 一样） -/
 def BuryHow.byDiscard (h : BuryHow) (byEffect byOpp : Bool) : Bool :=
@@ -618,7 +625,7 @@ def Monster.goesToGrave (m : Monster) : Bool := !m.token && m.spec.scale.isNone 
 def State.lose (s : State) (side : Side) (ms : List Monster) (banish destroyed : Bool) (why : Gone) : State :=
   { s with losses := s.losses ++ ms.map fun m =>
       { side, mon := m, why := m.gone destroyed why, broke := destroyed && !banish, grave := !banish && m.goesToGrave,
-        before := s.nextId } }
+        before := s.nextId, ban := (banish || m.outcast) && !m.token } }
 
 /-- 把 `side` 一方控制的这些怪兽送去墓地（`banish` 为真时除外；`destroyed` 为真时是被破坏的，否则原因是 `why`：
 解放，作为同调、连接、融合素材，送去墓地，见 `Monster.gone`）：
@@ -736,16 +743,15 @@ def State.dropBound (s : State) (gone : List SetCard) : State :=
 
 /-! ## 从场上离开的场合除外 -/
 
-/-- 不再是「离场的场合除外」的卡（已经除外了，或者成了超量素材） -/
-def Card.settled (c : Card) : Card := { c with outcast := false }
-
 /-- 手卡、卡组、额外卡组、墓地里「从场上离开的场合除外」的卡（`Card.outcast`）除外 -/
 def Player.outcast (p : Player) : Player :=
-  if (p.grave ++ p.hand ++ p.deck).all (!·.outcast) then p else
+  if (p.grave ++ p.hand ++ p.deck ++ p.extra ++ p.extraUp).all (!·.outcast) then p else
   { p with grave := p.grave.filter (!·.outcast), hand := p.hand.filter (!·.outcast), deck := p.deck.filter (!·.outcast),
-           banished := p.banished ++ ((p.grave ++ p.hand ++ p.deck).filter (·.outcast)).map Card.settled }
+           extra := p.extra.filter (!·.outcast), extraUp := p.extraUp.filter (!·.outcast),
+           banished := p.banished ++
+             ((p.grave ++ p.hand ++ p.deck ++ p.extra ++ p.extraUp).filter (·.outcast)).map Card.settled }
 
-/-- **从场上离开的场合除外**（`Rise.ban`、`Monster.outcast`）：这样的怪兽离场时，不去墓地、手卡、卡组，除外。
+/-- **从场上离开的场合除外**（`Rise.ban`、`Monster.outcast`）：这样的怪兽离场时，不去墓地、手卡、卡组、额外卡组，除外。
 模型里先照常离场（卡上带着记号 `Card.outcast`），每个动作之后（`State.adjust`）把带记号的卡除外：连锁的几环之间它还在
 墓地里（简化；带记号的卡不能从墓地特殊召唤，见 `Card.canSpecial`） -/
 def State.outcast (s : State) : State := (s.modifyPlayer .mine Player.outcast).modifyPlayer .opp Player.outcast
@@ -899,10 +905,11 @@ def Player.drawBanishOk (p : Player) (n : Nat) (f : CardFilter) (hs : List Nat) 
     | [i] => ((p.draw n).hand[i]?).any f.matches
     | _ => false
 
-/-- 手卡的第 `hs` 张丢弃、送去墓地，或者放回卡组最下面（`More.toss`） -/
+/-- 手卡的第 `hs` 张丢弃、送去墓地，或者放回卡组最下面、最上面（`More.toss`） -/
 def Player.toss (p : Player) (to : Toss) (hs : List Nat) : Player :=
   match to with
   | .bottom => { p with hand := dropIdxs hs p.hand, deck := p.deck ++ pickIdxs hs p.hand }
+  | .top => { p with hand := dropIdxs hs p.hand, deck := pickIdxs hs p.hand ++ p.deck }
   | _ => { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand }
 
 /-- `More.toss` 的选法合法吗：手卡里 1 张满足 `f` 的卡 -/
@@ -2838,17 +2845,30 @@ def State.swarmPick (s : State) (who : Side) (w : Swarm) (x : Nat × Bool) : Boo
   | some c => w.f.matches c && c.canSpecial && w.allows x.2 && s.maySpecial who c .effect
   | none => false
 
+/-- 这几张卡够不够 `w` 写着的只数（`Swarm.least`；卡名要不同的话数有几种卡名，`Swarm.apart`） -/
+def Swarm.enough (w : Swarm) (cs : List Card) : Bool :=
+  decide (w.least ≤ (if w.apart then (cs.map (·.name)).eraseDups else cs.map (·.name)).length)
+
+/-- 选的 `cs` 这几张合起来可以吗：至少 `w.least` 张（一张都不选的另外看，`Swarm.opt`），`w.apart` 的话卡名各不相同 -/
+def Swarm.fits (w : Swarm) (cs : List Card) : Bool :=
+  cs.isEmpty || (decide (w.least ≤ cs.length) && (!w.apart || (cs.map (·.name)).eraseDups.length == cs.length))
+
 /-- 选 `ps` 合法吗：编号从小到大，每一张都可以选（`State.swarmPick`），只数不超过怪兽区的空位
-（ygopro：`Duel.SelectMatchingCard(…,1,ft,…)`，`ft` 是 `Duel.GetLocationCount`）、最多的只数（`Swarm.most`） -/
+（ygopro：`Duel.SelectMatchingCard(…,1,ft,…)`，`ft` 是 `Duel.GetLocationCount`）、最多的只数（`Swarm.most`），
+不少于最少的只数、卡名要不同的话不同（`Swarm.fits`） -/
 def State.swarmOk (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) : Bool :=
   strictlyIncreasing (ps.map Prod.fst) && ps.all (s.swarmPick who w) &&
-    (decide (mainCount (s.player who).monsters + ps.length ≤ maxMonsters) && decide (ps.length ≤ w.most))
+    (decide (mainCount (s.player who).monsters + ps.length ≤ maxMonsters) && decide (ps.length ≤ w.most) &&
+      w.fits (pickIdxs (ps.map Prod.fst) (w.src (s.player who))))
 
-/-- 现在能特殊召唤至少 1 只吗：怪兽区有空位，卡组（手卡）里有可以选的卡（ygopro 的 `chk==0`：
-`Duel.GetLocationCount(tp,LOCATION_MZONE)>0 and Duel.IsExistingMatchingCard(…)`） -/
+/-- 现在能特殊召唤最少的那么多只（`Swarm.least`，一般是 1 只）吗：怪兽区有空位，卡组（手卡）里有可以选的卡
+（ygopro 的 `chk==0`：`Duel.GetLocationCount(tp,LOCATION_MZONE)>0 and Duel.IsExistingMatchingCard(…)`；
+机怪虫·轴突虫：`GetLocationCount` 是 2 以上、`g:GetClassCount(Card.GetCode)>=2`） -/
 def State.swarmAny (s : State) (who : Side) (w : Swarm) : Bool :=
-  decide (mainCount (s.player who).monsters < maxMonsters) &&
-    (List.range (w.src (s.player who)).length).any fun i => s.swarmPick who w (i, false) || s.swarmPick who w (i, true)
+  let cs := w.src (s.player who)
+  let ok := fun i => s.swarmPick who w (i, false) || s.swarmPick who w (i, true)
+  decide (mainCount (s.player who).monsters + w.least ≤ maxMonsters) && (List.range cs.length).any ok &&
+    (decide (w.least ≤ 1) || w.enough (((List.range cs.length).filter ok).filterMap (cs[·]?)))
 
 /-- 选的卡变成的怪兽（编号从 `id` 开始，依次加 1；不是怪兽卡的跳过） -/
 def swarmMonsters (w : Swarm) : Nat → List (Card × Bool) → List Monster
@@ -3787,7 +3807,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
       if (if fromDeck then p.deck else p.hand).contains c && decide (mainCount p.monsters < maxMonsters) then
         let m : Monster := Monster.negateIf src.negate <| Monster.doze
           { id := s.nextId, name := c.name, spec, series := c.series, pos := src.posOf pos d,
-            summoned := true, limit := src.limit, improper := src.ritual && !c.proper,
+            summoned := true, limit := src.limit, outcast := src.out, improper := src.ritual && !c.proper,
             immunes := (src.immune.map (who, ·)).toList, sp := some (if fromDeck then .deck else .hand) }
         ({ s.modifyPlayer who (fun p =>
             if fromDeck then
@@ -3803,7 +3823,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
       if src.fromGrave && c' == c && decide (mainCount p.monsters < maxMonsters) then
         let m : Monster := Monster.negateIf src.negate <| Monster.doze
           { id := s.nextId, name := c.name, spec, series := c.series, pos := src.posOf pos d,
-            summoned := true, limit := src.limit, improper := src.ritual && !c.proper,
+            summoned := true, limit := src.limit, outcast := src.out, improper := src.ritual && !c.proper,
             immunes := (src.immune.map (who, ·)).toList, sp := some .grave }
         (({ s.modifyPlayer who (fun p =>
             { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
@@ -4791,11 +4811,12 @@ def State.trapNegated (s : State) (l : Link) : Bool :=
 /-! ### 把自己特殊召唤的效果 -/
 
 /-- 要把自己特殊召唤的卡 `x`（`Riser`）还在原来的地方吗：手卡的话还有这张卡（简化：手卡里有两张一样的卡、离开的是
-发动的那一张的话，看成是另一张离开了）；墓地的话是现在的第几张（`graveIdx`） -/
+发动的那一张的话，看成是另一张离开了）；墓地、除外状态的话是现在的第几张（`graveIdx`） -/
 def State.riserAt (s : State) (who : Side) (x : Riser) : Option Nat :=
   match x.place with
   | .hand => if (s.player who).hand.contains x.card then some 0 else none
   | .grave i => (graveIdx who s.graveOut i).filter fun j => (s.player who).grave[j]? == some x.card
+  | .banished i => (graveIdx who s.banOut i).filter fun j => (s.player who).banished[j]? == some x.card
   | .gone => none
 
 /-- 卡 `x` 现在能把自己特殊召唤吗：还在原来的地方，主要怪兽区放得下，没有「不能特殊召唤」的限制 -/
@@ -4810,13 +4831,21 @@ def Riser.monster (x : Riser) (spec : MonsterSpec) (id : Nat) : Monster :=
                  limit := x.rise.lim, outcast := x.rise.ban,
                  sp := some x.place.origin }
 
-/-- 卡 `x` 离开手卡或者墓地（现在的第 `j` 张） -/
+/-- 卡 `x` 离开手卡、墓地或者除外状态（现在的第 `j` 张） -/
 def Player.release (p : Player) (x : Riser) (j : Nat) : Player :=
   match x.place with
   | .hand => { p with hand := p.hand.erase x.card }
+  | .banished _ => { p with banished := p.banished.eraseIdx j }
   | _ => { p with grave := p.grave.eraseIdx j }
 
-/-- **把自己特殊召唤**：卡 `x` 从手卡或者墓地特殊召唤；不行的话（`State.canRise`）什么都不做 -/
+/-- 记下卡 `x` 离开了墓地、除外状态的第 `j` 张（`State.graveOut`、`State.banOut`） -/
+def State.noteOut (s : State) (who : Side) (x : Riser) (j : Nat) : State :=
+  match x.place with
+  | .hand => s.noteGrave who []
+  | .banished _ => s.noteBan who [j]
+  | _ => s.noteGrave who [j]
+
+/-- **把自己特殊召唤**：卡 `x` 从手卡、墓地或者除外状态特殊召唤；不行的话（`State.canRise`）什么都不做 -/
 def State.riseUp (s : State) (who : Side) (x : Riser) : State :=
   match s.riserAt who x, x.card.kind with
   | some j, .monster spec =>
@@ -4824,8 +4853,7 @@ def State.riseUp (s : State) (who : Side) (x : Riser) : State :=
       let m := x.monster spec s.nextId
       (({ (s.modifyPlayer who (·.release x j)).modifyPlayer who
           fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
-        with nextId := s.nextId + 1 } : State).noteGrave who (if x.place == .hand then [] else [j])).addPending
-        (m.spFires who)
+        with nextId := s.nextId + 1 } : State).noteOut who x j).addPending (m.spFires who)
     else s
   | _, _ => s
 
@@ -4907,8 +4935,7 @@ def State.whisk (s : State) (to : Option GraveTo) (v : Link) (x : Option Source)
     match v.rise with
     | some y =>
       match s.riserAt v.who y with
-      | some j => (s.modifyPlayer v.who fun p => (p.release y j).give to [y.card]).noteGrave v.who
-          (if y.place == .hand then [] else [j])
+      | some j => (s.modifyPlayer v.who fun p => (p.release y j).give to [y.card]).noteOut v.who y j
       | none => s
     | none =>
       match (v.mon.bind s.findMon).filter (·.2.faceUp), v.body with
@@ -5247,7 +5274,7 @@ def State.riseNotices (s : State) (who : Side) (h : Happening) : List Pend :=
   ((s.player who).hand.filterMap (s.riseNotice who false h)).eraseDups ++
     ((s.player who).grave.filterMap (s.riseNotice who true h)).eraseDups
 
-/-- 「这张卡被……送去墓地的场合」的「……」（`by`：`Happening.fell`）对卡 `x` 成立吗 -/
+/-- 「这张卡被……送去墓地（除外、离场）的场合」的「……」（`by`：`Happening.fell`）对卡 `x` 成立吗 -/
 def BuryHow.ok (h : BuryHow) («by» : Option Side) (x : Fell) : Bool :=
   match h with
   | .any => true
@@ -5255,31 +5282,47 @@ def BuryHow.ok (h : BuryHow) («by» : Option Side) (x : Fell) : Bool :=
   | .foe b => if x.why == .battle then b else «by» == some x.who.other && x.why != .rule
   | .broken => x.broke
   | .broke b f o => x.broke && ((b && x.why == .battle) || (f && x.why == .effect && (!o || «by» == some x.who.other)))
-  | .released => x.why == .released && x.from != .mats
+  | .released e => x.why == .released && x.from != .mats && (!e || by.isSome)
   | .fused => by.isSome && x.why == .material
   | .detached => «by».isNone && x.from == .mats && x.why == .released
   | .discarded .. => false
 
+/-- 卡 `x` 去的地方对吗：「送去墓地」（`Burial.grave`），「被除外」（`Burial.ban`），「从场上离开」（`Burial.away`），
+「表侧表示的这张卡」（`Burial.up`） -/
+def Burial.goes (b : Burial) (x : Fell) : Bool :=
+  (!b.grave || x.grave) && (!b.ban || x.ban) && (!b.away || x.from == .field) && (!b.up || x.up)
+
+/-- 这回合 `who` 用过卡名是 `n` 的卡的哪一个效果吗（「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」）。
+召唤规则的特殊召唤不是效果 -/
+def State.anyUsed (s : State) (who : Side) (n : String) : Bool :=
+  s.used.any fun u => u.1 == who && u.2.1 == n && u.2.2 != .proc
+
 /-- 卡 `x` 送去墓地时它的效果 `b` 诱发吗：从写着的地方来的（`Burial.from`），原因对（`BuryHow.ok`），是那样特殊召唤的
-（`Burial.born`），这回合还能用
-（`Pend.mark`），没有错过时点。伤害步骤里也诱发（ygopro 的 `effect::is_activateable`：卡自己的诱发效果
+（`Burial.born`），「被除外」「从场上离开」「表侧表示的」也对，这回合还能用（`Burial.key`；和别的效果一共 1 次的话哪一个都没有
+用过，`State.anyUsed`），没有错过时点。伤害步骤里也诱发（ygopro 的 `effect::is_activateable`：卡自己的诱发效果
 `EFFECT_TYPE_SINGLE` 不用有 `EFFECT_FLAG_DAMAGE_STEP`）。被丢弃的见 `Card.buryDiscard` -/
 def State.burialOk (s : State) (b : Burial) («by» : Option Side) (x : Fell) : Bool :=
-  b.from.contains x.from && (!b.grave || x.grave) && (!b.home || x.side == x.who) && b.how.ok «by» x &&
+  b.from.contains x.from && (b.goes x && (!b.home || x.side == x.who)) && b.how.ok «by» x &&
     b.born.all (x.sp == some ·) && !(b.optional && b.canMiss && x.missed) &&
-    !(b.once && s.used.contains (x.who, x.card.name, if b.shared then .trigger else .burial))
+    !(b.once && if b.shared then s.anyUsed x.who x.card.name else s.used.contains (x.who, x.card.name, b.key))
 
-/-- 双方的墓地、除外的卡、额外卡组里表侧表示的卡里，没有有「这张卡被送去墓地的场合」的效果（`Card.burial`）的 -/
+/-- 卡 `c` 没有「被送去墓地的场合」「被除外的场合」「从场上离开的场合」的效果（`Card.burials`） -/
+def Card.inert (c : Card) : Bool := c.burial.isNone && c.exile.isNone
+
+/-- 双方的墓地、除外的卡、额外卡组里表侧表示的卡里，没有有「这张卡被送去墓地的场合」「被除外的场合」的效果
+（`Card.inert`）的，手卡里没有有「从场上离开的场合」（`Burial.away`）的效果的，也没有正要除外的（`Card.outcast`，
+`State.returned`）有那些效果的 -/
 def State.unburied (s : State) : Bool :=
-  [s.me, s.opp].all fun p => p.grave.all (·.burial.isNone) && p.banished.all (·.burial.isNone) &&
-    p.extraUp.all (·.burial.isNone)
+  [s.me, s.opp].all fun p => p.grave.all Card.inert && p.banished.all Card.inert && p.extraUp.all Card.inert &&
+    (p.hand.all (·.exile.all (!·.away)) && (p.hand ++ p.deck ++ p.extra).all fun c => !c.outcast || c.inert)
 
-/-- `h` 发生时 `who` 的卡自己的「这张卡被送去墓地的场合」的效果（`State.burialOk`、`Burial.pend`）：每张各诱发一次 -/
+/-- `h` 发生时 `who` 的卡自己的「这张卡被送去墓地的场合」「被除外的场合」「从场上离开的场合」的效果（`State.burialOk`、
+`Burial.pend`）：每张的每个效果各诱发一次 -/
 def State.burialNotices (s : State) (who : Side) (h : Happening) : List Pend :=
   match h with
   | .fell «by» xs =>
-    if s.unburied then [] else xs.filterMap fun x =>
-      x.card.burial.bind fun b => if x.who == who && s.burialOk b «by» x then some (b.pend x) else none
+    if s.unburied then [] else xs.flatMap fun x =>
+      (x.card.burials.filter fun b => x.who == who && s.burialOk b «by» x).map (·.pend x)
   | _ => []
 
 /-- `h` 发生时双方的卡（场上的，手卡、墓地里把自己特殊召唤的，刚送去墓地的）诱发的效果，回合玩家的在前面 -/
@@ -5305,7 +5348,9 @@ def State.lossNews (s : State) («by» : Option Side := none) : List Happening :
 `REASON_RULE+REASON_LOST_OVERLAY`，不算「因为卡的效果」）是送去墓地的哪些卡 -/
 def Loss.fells (x : Loss) : List Fell :=
   { who := if x.mon.foreign then x.side.other else x.side, side := x.side, card := x.mon.toCard, «from» := .field,
-    why := x.why, broke := x.broke, grave := x.grave, id := x.mon.dullId, missed := x.missed, sp := x.mon.sp } ::
+    why := x.why, broke := x.broke, grave := x.grave, id := x.mon.dullId, missed := x.missed, sp := x.mon.sp,
+    ban := x.ban,
+    up := x.mon.faceUp } ::
   x.mon.xyzMats.map fun c =>
     { who := if c.2 then x.side.other else x.side, side := x.side, card := c.1, «from» := .mats, why := .rule,
       missed := x.missed }
@@ -5355,6 +5400,48 @@ def State.spilled (t s : State) (who : Side) (why : Gone) (missed draws : Bool) 
   let g := fun (o : Origin) (c : Card) => ({ who, side := who, card := c, «from» := o, why, missed } : Fell)
   hs.map (g .hand) ++ ds.map (g (if draws then .hand else .deck))
 
+/-- 从一个地方（`x.1`，里面的卡从 `x.2.1` 变成 `x.2.2`）除外的卡：还不知道从哪里来的除外的卡 `r.2` 里，这个地方少掉了的那些，
+记在 `r.1` 后面（持有者 `who`，原因 `why`，之后还有别的事的话 `missed`） -/
+def Fell.outOf (who : Side) (why : Gone) (missed : Bool) (r : List Fell × List Card)
+    (x : Origin × List Card × List Card) : List Fell × List Card :=
+  let stay := leftOver r.2 (leftOver x.2.1 x.2.2)
+  (r.1 ++ (leftOver r.2 stay).map fun c =>
+    { who, side := who, card := c, «from» := x.1, why, missed, grave := false, ban := true }, stay)
+
+/-- **从场上以外的地方除外的卡**：局面从 `s` 变成 `t` 的时候，`who` 除外的卡里多出来的（不算离场的怪兽，`State.losses`），
+从手卡、墓地、魔法与陷阱区、卡组、额外卡组哪里少掉的就是从哪里除外的（`Fell.outOf`）。
+只看有「这张卡被除外的场合」的效果（`Card.exile`）的卡 -/
+def State.exiled (t s : State) (who : Side) (why : Gone) (missed : Bool) : List Fell :=
+  let p := s.player who
+  let q := t.player who
+  let f := fun (l : List Card) => l.filter (·.exile.any (·.ban))
+  let home := (t.losses.filter fun x => x.ban && (x.side == who) == !x.mon.foreign).map (·.mon.toCard)
+  let come := leftOver (leftOver (f q.banished) (f p.banished)) (f home)
+  if come.isEmpty then [] else
+  ([(.hand, f p.hand, f q.hand), (.grave, f p.grave, f q.grave),
+    (.zone, f (p.spellTraps.map (·.card)), f (q.spellTraps.map (·.card))), (.deck, f p.deck, f q.deck),
+    (.extra, f (p.extra ++ p.extraUp), f (q.extra ++ q.extraUp))].foldl (Fell.outOf who why missed) ([], come)).1
+
+/-- **回到手卡的怪兽**：`s` 里 `side` 一方场上的怪兽，`t` 里不在场上了，也没有记着离场（`State.losses`）的，持有者的手卡里
+这个卡名的卡变多了（成为超量素材的没有变多，不是离场）。回到卡组、额外卡组的不看：在那里不能发动（`Burial.away`），除非是
+「离场的场合除外」的（`Monster.outcast`；回到哪里都是除外）。只看有「从场上离开的场合」（`Burial.away`）的效果的，要除外的
+还看「被除外的场合」的 -/
+def State.returned (t s : State) (side : Side) (missed : Bool) : List Fell :=
+  let n := fun (x : State) (who : Side) (m : Monster) =>
+    let p := x.player who
+    (if m.outcast then p.hand ++ p.deck ++ p.extra else p.hand).countP (·.name == m.name)
+  (s.player side).monsters.filterMap fun m =>
+    let who := if m.foreign then side.other else side
+    if m.toCard.exile.any (fun b => b.away || m.outcast) && !(t.me.monsters ++ t.opp.monsters).any (·.id == m.id) &&
+        !t.losses.any (·.mon.id == m.id) && decide (n s who m < n t who m) then
+      some { who, side, card := m.toCard, «from» := .field, why := .sent, grave := false, id := m.dullId, missed,
+             sp := m.sp, ban := m.outcast, up := m.faceUp }
+    else none
+
+/-- 局面从 `s` 变成 `t`，除外了（`State.exiled`）、从场上回到手卡了（`State.returned`）的双方的卡 -/
+def State.strayed (t s : State) (why : Gone) (missed : Bool) : List Fell :=
+  t.exiled s .mine why missed ++ t.exiled s .opp why missed ++ (t.returned s .mine missed ++ t.returned s .opp missed)
+
 /-- 先从卡组抽卡、再把手卡送去墓地的效果（`State.spilled`）：天使的施舍、暗之诱惑、暗黑界的交易…… -/
 def Effect.digs : Effect → Bool
   | .drawDiscard .. | .drawBanish .. | .deal _ | .dealt .. | .handReset .. => true
@@ -5389,11 +5476,12 @@ def Effect.strips : Effect → Bool
   | _ => false
 
 /-- 局面从 `s` 变成 `t`，效果 `e`（`who` 的）从双方的手卡、卡组送去了墓地哪些卡（`State.spilled`），取除了哪些超量素材
-（`State.detached`） -/
+（`State.detached`），除外了哪些卡、让哪些怪兽回到了手卡（`State.strayed`） -/
 def State.linkSpills (t s : State) (who : Side) (e : Effect) : List Happening :=
   if t.unburied then []
   else [.fell (some who) (t.spilled s .mine e.spillWhy e.late e.digs ++ t.spilled s .opp e.spillWhy e.late e.digs ++
-    if e.strips then t.detached s .mine .sent false ++ t.detached s .opp .sent false else [])]
+    ((if e.strips then t.detached s .mine .sent false ++ t.detached s .opp .sent false else []) ++
+      t.strayed s e.spillWhy e.late))]
 
 /-- 这一环特殊召唤的怪兽是从手卡来的吗 -/
 def Link.fromHand (l : Link) : Bool :=
@@ -5413,7 +5501,7 @@ def Link.fromDeck (l : Link) : Bool :=
 /-- 这一环特殊召唤的怪兽是从哪一方的墓地来的（`none`：不是从墓地） -/
 def Link.fromGrave (l : Link) : Option Side :=
   match l.rise, l.ref with
-  | some x, _ => if x.place == .hand then none else some l.who
+  | some x, _ => if x.place.origin == .grave then some l.who else none
   | none, some (.grave side ..) => some side
   | none, some (.gy ..) => some l.who
   | _, _ => none
@@ -5995,6 +6083,7 @@ def Did.ok (d : Did) (s t : State) (l : Link) : Bool :=
       (t.sideOf id).isNone
   | .swept => decide ((t.player l.who.other).spellTraps.length < (s.player l.who.other).spellTraps.length)
   | .banished => decide (s.me.banished.length + s.opp.banished.length < t.me.banished.length + t.opp.banished.length)
+  | .gained => decide ((s.player l.who).hand.length < (t.player l.who).hand.length)
 
 /-- 后半句对哪只怪兽处理：发动的怪兽自己，特殊召唤的那只（编号是处理之前的 `State.nextId`），前半句的对象，或者被这一环
 无效的那只怪兽 -/
@@ -6578,7 +6667,7 @@ def Link.place (l : Link) : Place :=
   | some b, _ => b.place
   | none, some .hand => .hand
   | none, some (.grave _) => .grave
-  | none, some .gone => .away
+  | none, some (.banished _) | none, some .gone => .away
   | none, none => .field
 
 /-- 场上 `f` 说的怪兽，作为要破坏的卡（`State.perils`） -/
@@ -7655,15 +7744,17 @@ def Player.leave (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
 
 /-- 发动「1 回合只能发动 1 张」（`Card.once`）的卡 `c` 时记下的名字（`Player.lockName`）。怪兽从手卡发动的效果另外记一个：
 「这个卡名的①②的效果 1 回合各能使用 1 次」（新帝王翔风龙、溟界之滓-纳娅），用过手卡的效果，这回合这个卡名的怪兽的诱发效果
-还可以发动（ygopro 里两个效果的 `SetCountLimit` 的编号不一样）。「1 回合只能有 1 次使用其中任意 1 个」（`GraveFx.share`、
-`Card.share`）的还是记卡名，什么效果都不能再用 -/
+还可以发动（ygopro 里两个效果的 `SetCountLimit` 的编号不一样）；魔法陷阱卡有「被除外的场合」的效果（`Card.exileFx`）的话
+也一样，发动过这张卡，那个效果还可以发动。「1 回合只能有 1 次使用其中任意 1 个」（`GraveFx.share`、
+`Card.sharing`）的还是记卡名，什么效果都不能再用 -/
 def Card.lockKey (c : Card) : String :=
-  if c.isMonster && !(c.share || c.graveAbility.any (·.share)) then c.name ++ "（手卡）" else c.name
+  if (c.isMonster || c.exileFx.isSome) && !(c.sharing || c.graveAbility.any (·.share)) then c.name ++ "（手卡）"
+  else c.name
 
-/-- 从手卡发动的效果和别的效果 1 回合只能有 1 次使用其中任意 1 个的怪兽 `c`（`Card.share`），这回合 `who` 已经用过别的效果：
-把自己特殊召唤的效果（`Rise`），或者在场上发动的诱发即时效果 -/
+/-- 从手卡、墓地发动的效果和别的效果 1 回合只能有 1 次使用其中任意 1 个的卡 `c`（`Card.sharing`），这回合 `who` 已经用过
+别的效果（`State.anyUsed`） -/
 def State.shareUsed (s : State) (who : Side) (c : Card) : Bool :=
-  c.share && s.used.any fun u => u == (who, c.name, .rise) || u == (who, c.name, .quick)
+  c.sharing && s.anyUsed who c.name
 
 /-- 发动了卡 `c`：如果它是「这个卡名的卡 1 回合只能发动 1 张」的卡，记下名字（`Card.lockKey`），这回合不能再发动同名卡 -/
 def Player.lockName (p : Player) (c : Card) : Player :=
@@ -8424,12 +8515,14 @@ def State.payProc (s : State) (c : ProcCost) (cs : List Nat) : State :=
   | .tribute _ => (s.payCost .mine 0 id cs).missTiming
   | .send _ => (s.removeSpellTraps .opp
       (fun x => (pickIdxs cs s.opp.spellTraps).any (·.id == x.id)) false true).mourn.missTiming
-  | .banish _ => s.modifyPlayer .mine fun q =>
+  | .banish _ =>
+    let t := s.modifyPlayer .mine fun q =>
       { q with grave := dropIdxs cs q.grave, banished := q.banished ++ pickIdxs cs q.grave }
+    t.notice (if t.unburied then [] else [.fell none (t.exiled s .mine .sent true)])
   | .pay c _ =>
     let t := (((s.modifyPlayer .mine (c.pay cs)).payTributes .mine c cs).addPending
       (discardFires .mine false false (c.discarded cs s.me))).missTiming
-    t.notice (if t.unburied then [] else [.fell none (t.spilled s .mine .sent true false)])
+    t.notice (if t.unburied then [] else [.fell none (t.spilled s .mine .sent true false ++ t.strayed s .sent true)])
 
 /-- 按作为代价选的卡 `cs` 算的数值（`ProcVal`）；攻击力、等级是卡上写的 -/
 def ProcVal.of (v : ProcVal) (cs : List Card) : Nat :=
@@ -8807,10 +8900,11 @@ def Player.wear (p : Player) : Option Base → Player
 def State.watchGone (s : State) (p : Pend) : Bool :=
   p.watch.isSome && !(s.player p.who).monsters.any fun m => p.mon == some m.id && m.faceUp
 
-/-- 诱发了的卡 `x` 现在在哪里：手卡，或者墓地的第几张 -/
+/-- 诱发了的卡 `x` 现在在哪里：手卡，或者墓地、除外状态的第几张 -/
 def State.riserNow (s : State) (who : Side) (x : Riser) : Riser :=
   match x.place with
   | .grave _ => { x with place := .grave (((s.player who).grave.findIdx? (· == x.card)).getD 0) }
+  | .banished _ => { x with place := .banished (((s.player who).banished.findIdx? (· == x.card)).getD 0) }
   | _ => x
 
 /-- 手卡、墓地里把自己特殊召唤的诱发效果 `p`（`Pend.rise`）不能发动了：那张卡已经不在那里了、放不下或者不能特殊召唤
@@ -9193,11 +9287,11 @@ def Card.stuck (c : Card) : Bool := c.dull == some true || c.isExtra && !c.prope
 
 /-- 回合玩家现在能发动卡 `c`（手卡，或者 `g` 为真时墓地的第 `i` 张）把自己特殊召唤的效果 `r`、支付代价 `d` 吗
 （对象、放得下另外看）：自己的主要阶段、开放状态下，不是诱发效果（`Rise.on`），这张卡能从这里发动（`Rise.hand`、`Rise.grave`），条件（`State.procCond`），
-「1 回合 1 次」（`State.used`），这回合能特殊召唤这张卡（`State.maySpecial`）、能发动怪兽的效果（`State.gagged`、
+「1 回合 1 次」（`State.used`、`State.shareUsed`），这回合能特殊召唤这张卡（`State.maySpecial`）、能发动怪兽的效果（`State.gagged`、
 `Player.locked`），「发动和处理」的条件（`Need.ok`），代价（`Cost.ok`），还能发动的次数（`Player.effectsLeft`） -/
 def State.riseOk (s : State) (g : Bool) (i : Nat) (c : Card) (r : Rise) (d : List Nat) : Bool :=
   s.isMain && s.isOpen && r.on.isNone && (if g then r.grave else r.hand) && s.procCond r.cond &&
-    !(r.once && s.used.contains (.mine, c.name, .rise)) && !s.me.locked.contains c.name &&
+    !(r.once && s.used.contains (.mine, c.name, .rise)) && !(s.me.locked.contains c.name || s.shareUsed .mine c) &&
     !s.gagged .mine (.fx false) && s.maySpecial .mine c .effect && (!c.stuck && c.needs.ok s .mine none c) &&
     decide (r.units ≤ s.me.effectsLeft) && r.cost.ok (s.me.without g i) d
 
@@ -9477,12 +9571,13 @@ def Action.pays : Action → Bool
   | .trigger _ _ cs => !cs.isEmpty
   | _ => false
 
-/-- 发动时作为代价（局面从 `s` 变成 `t`）从手卡、卡组、超量素材送去墓地的卡：之后还要处理效果，「……时，可以……」的错过时点。
-作为代价离场的怪兽在 `State.payCost` 里看过了（`State.mourn`）。`why` 是取除的超量素材的原因（`State.detached`） -/
+/-- 发动时作为代价（局面从 `s` 变成 `t`）从手卡、卡组、超量素材送去墓地、除外、回到手卡的卡：之后还要处理效果，「……时，可以……」的错过时点。
+作为代价离场的怪兽在 `State.payCost` 里看过了（`State.mourn`）。`why` 是取除的超量素材的原因（`State.detached`）。
+从卡组最上面除外的代价（`Cost.banishTop`：强欲而贪欲之壶）是里侧表示除外，那些卡的「被除外的场合」的效果不能发动 -/
 def State.tollNews (t s : State) (why : Gone) : List Happening :=
   if t.unburied then []
   else [.fell none (t.spilled s .mine .sent true false ++ t.spilled s .opp .sent true false ++ t.detached s .mine why ++
-    t.detached s .opp why)]
+    t.detached s .opp why ++ (t.strayed s .sent true).filter (·.from != .deck))]
 
 /-- 动作 `a` 取除超量素材的话，是超量怪兽自己的效果的代价（`IgnCost.detach`，`Gone.released`），还是别的卡的代价
 （`Cost.detach`，`Gone.sent`）。「为让超量怪兽的效果发动而取除」（`BuryHow.detached`）只看前一种 -/
