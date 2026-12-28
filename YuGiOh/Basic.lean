@@ -265,8 +265,8 @@
 
 * 魔法与陷阱区只记录卡的顺序，不记录在第几格；怪兽区只记录连接怪兽在第几格（`Zone.col`）和哪只怪兽在额外怪兽区，
   其他怪兽在主要怪兽区不记在第几格（`Zone.main`），相当于它们的格子可以事后再选，总能让出连接怪兽要放的格子。
-  回合玩家这回合不盖放魔法陷阱卡，
-  场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
+  玩家自己不把手卡的魔法陷阱卡盖放（规则上的盖放，没有这个动作），开始时场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
+  用效果盖放的（`SetHow`：勇炎星-猿胜、废铁稻草人）这回合能不能发动看 `SetCard.jammed`。
 * 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地（留在场上的卡结算之后再表侧表示
   放回场上，编号不变）；所以还在连锁上的卡不能被当作对象，比如不能对着发动中的永续陷阱连锁旋风。
   ygopro 里送去墓地的卡要等整个连锁结算完才离场，数场上的卡时还要数它们（`State.leaving`）；
@@ -926,6 +926,8 @@ inductive Cue where
   /-- 在要发动的一方的怪兽向对方怪兽攻击宣言的时候发动的（ygopro 的 `Duel.CheckEvent(EVENT_ATTACK_ANNOUNCE)`）。
   纠错小松狮 -/
   | clash
+  /-- 反转召唤的怪兽的反转效果（`Monster.flipUp`；`Did.flipped`）。伤炎星-狼武松 -/
+  | flipped
   deriving Repr, DecidableEq
 
 /-- 「……发动时」的时点（`Trigger.chaining`）：连锁上最后一环是什么样的发动。卡的发动（魔法·陷阱卡、发动到灵摆区的
@@ -2099,6 +2101,31 @@ structure GroupCall where
   tight : Bool := false
   deriving Repr, DecidableEq
 
+/-! ### 用效果盖放魔法·陷阱卡 -/
+
+/-- **用效果把魔法·陷阱卡在自己场上盖放**的方法（`More.lay`、`Graves.lay`、`Card.resets`；`SetHow.put`）：这回合盖放的陷阱卡、
+速攻魔法卡这回合不能发动（`SetCard.jammed`），别的魔法卡能发动 -/
+structure SetHow where
+  /-- 「这个效果盖放的卡在这个回合不能发动」：别的魔法卡也不能。古代的采掘机、威风妖怪·蛤蟆 -/
+  lock : Bool := false
+  /-- 「在盖放的回合也能发动」：陷阱卡、速攻魔法卡也能。鬼计巫妖 -/
+  ready : Bool := false
+  /-- 「从场上离开的场合除外」（`Card.outcast`）。编号系防护、微睡之罪宝-梦王鸦 -/
+  ban : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 结算时选 1 张满足 `f`（或者 `alt`）的魔法·陷阱卡盖放（`More.lay`）：从卡组、手卡、自己墓地 -/
+structure Lay where
+  f : CardFilter
+  deck : Bool := true
+  /-- 沙尘之大龙卷（只有手卡） -/
+  hand : Bool := false
+  grave : Bool := false
+  how : SetHow := {}
+  /-- 满足这个条件的也可以：鬼计巫妖（「鬼计」速攻魔法卡或者「鬼计」通常陷阱卡）、师徒的牵绊（4 种卡名里的 1 张） -/
+  alt : Option CardFilter := none
+  deriving Repr, DecidableEq
+
 /-- 以墓地的复数的卡为对象的效果（`Effect.graves`；对象是 `Target.graves`）。
 `fs` 是要选的卡：每个条件和张数（一张卡只满足一个条件：假面充能的「英雄」怪兽和「变化」速攻魔法）；`up` 为假时每个条件
 正好选那么多，为真时最多那么多，合计至少 1 张。`side` 是谁的墓地：`some .mine` 自己的，`some .opp` 对方的，`none` 双方的 -/
@@ -2115,13 +2142,22 @@ structure Graves where
   /-- 不是送到 `to`，是在发动的一方的场上一起特殊召唤（`to` 是 `.hand`，只用来算 `Effect.growth`）。三白骨区（3 只
   2 星以下的通常怪兽）、真红莲地毯（最多 2 只「共鸣者」怪兽）、加特姆士的紧急指令（双方墓地的 2 只「X-剑士」怪兽） -/
   call : Option GroupCall := none
+  /-- 不是送到 `to`，是在发动的一方的场上盖放（只有自己墓地的魔法·陷阱卡；`State.layGraves`）。转生炎兽 猎鹰；
+  「这张卡盖放」（`GraveFx.me`）也是。微睡之罪宝-梦王鸦 -/
+  lay : Option SetHow := none
+  /-- 不取对象，处理的是墓地里这个卡名的这张卡自己：在墓地诱发的效果（`GraveFx.on`；`State.ownGrave`）的「这张卡盖放」。
+  编号系防护 -/
+  own : Option String := none
   deriving Repr, DecidableEq
+
+/-- 离开墓地的卡不算预算的：只是除外 -/
+def Graves.light (g : Graves) : Bool := g.to == .banish && g.call.isNone && g.lay.isNone
 
 /-- 合计最多选几张 -/
 def Graves.most (g : Graves) : Nat := (g.fs.map (·.2)).sum
 
-/-- 墓地的卡的效果（`Effect.graves`）结算时让预算多几张卡的：除外的 0，加入手卡、回到卡组、特殊召唤的是合计的张数 -/
-def Graves.extra (g : Graves) : Nat := if g.to == .banish && g.call.isNone then 0 else g.most
+/-- 墓地的卡的效果（`Effect.graves`）结算时让预算多几张卡的：除外的 0，加入手卡、回到卡组、特殊召唤、盖放的是合计的张数 -/
+def Graves.extra (g : Graves) : Nat := if g.light then 0 else g.most
 
 /-! ### 两个对象，处理的方法不同（`Duo`） -/
 
@@ -2219,6 +2255,9 @@ inductive More where
   /-- 自己墓地选 1 张满足 `f` 的卡加入手卡（不取对象；没有的话什么都不做）。只作为后半句（`Next.pick`）：仪式的准备
   （仪式魔法卡）、气魄之力（守备力 1500 以下的战士族调整） -/
   | salvage (f : CardFilter)
+  /-- 从卡组（手卡、自己墓地）选 1 张魔法·陷阱卡在自己场上盖放（`Lay`、`SetHow`）。勇炎星-猿胜（「炎舞」魔法卡）、
+  沙尘之大龙卷（那之后，可以从手卡：`Next.pick`） -/
+  | lay (z : Lay)
   /-- 两个对象，处理的方法不同（`Duo`） -/
   | duo (d : Duo)
   deriving Repr, DecidableEq
@@ -2235,6 +2274,7 @@ def More.extra : More → Nat
   | .stack k => k.what.gains.toNat
   | .either ws => (ws.any Way.gains).toNat
   | .salvage _ => 1
+  | .lay z => z.grave.toNat
   | .duo d => d.extra
   | _ => 0
 
@@ -2619,10 +2659,11 @@ def Effect.aims : Effect → Bool
   | .toFaceDown h => h.who == .one
   | .pump _ | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .bounceCards .. | .recover .. | .banishGrave _
-  | .graves _ | .control ..
+  | .control ..
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .bounce f => !f.me
   | .fromExtra _ m => m.aimed
+  | .graves g => g.own.isNone
   | .more m => m.aims
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
@@ -2647,7 +2688,7 @@ def Effect.safe : Effect → Bool
   | .bounce f => !f.monsters && !f.faceUp
   | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
   | .sweep w => w.back.isNone
-  | .graves g => g.to == .banish && g.call.isNone
+  | .graves g => g.light
   | .fusion _ m => !m.sinks
   | .more m => !m.gains
   | _ => true
@@ -2664,7 +2705,7 @@ def Effect.growth (e : Effect) : Nat :=
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
   | .bounceCards fs .. => 86 * fs.length
   | .sweep w => if w.back.isSome then 86 * maxSwept else 0
-  | .graves g => if g.to == .banish && g.call.isNone then 0 else 86 * g.most
+  | .graves g => if g.light then 0 else 86 * g.most
   | .negateSummon _ .deck => 82 * 7
   | .negateActivation z => 86 * z.gives.toNat
   | .fusion _ m => 86 * maxSunk * m.sinks.toNat
@@ -2828,6 +2869,9 @@ inductive Did where
   | added (f : CardFilter)
   /-- 有一方的基本分变了（给与了伤害、回复了；ygopro 的 `Duel.Damage(...)>0`、`Duel.Recover(...)>0`）。调皮宝贝·火灯娃 -/
   | tallied
+  /-- 自己的卡组少了，而且发动的怪兽是反转召唤的（发动时记下，`Cue.flipped`）。伤炎星-狼武松（「用反转召唤反转的场合」；
+  前半句从卡组把卡盖放，ygopro 的 `Duel.SSet(tp,g)~=0`） -/
+  | flipped
   deriving Repr, DecidableEq
 
 /-- 前半句做到了的话，对象已经不在场上（`Follow.mate`：发动时看空位、看有没有可以选的怪兽的时候，当作它已经离开） -/
@@ -5308,6 +5352,9 @@ structure Card where
   （`State.hangsOn`、`State.settle`；没有那只怪兽的话照常送去墓地）。叠光再生（对象）、超量苏生、
   升阶魔法-幻影骑士团的出击（特殊召唤的怪兽） -/
   hangs : Bool := false
+  /-- 「发动后这张卡不送去墓地，直接盖放」（魔法陷阱卡）：处理完的时候在自己场上盖放（`State.endLink`；这回合不能再发动）。
+  发动、效果被无效的话照常送去墓地。废铁稻草人 -/
+  resets : Bool := false
   /-- 魔法陷阱卡的发动「……的场合才能发动和处理」（`Need`，`State.needOff`；怪兽卡的在 `MonsterSpec.need`，场上的魔法陷阱卡自己的效果
   看 `FieldFx.still`）。D-精神 -/
   need : Need := {}
@@ -5497,7 +5544,7 @@ structure Monster where
   sp : Option Birth := none
   deriving Repr, DecidableEq
 
-/-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
+/-- 魔法与陷阱区里的一张卡：盖放的（上一回合以前盖放的都可以发动，这回合用效果盖放的看 `jammed`），
 或者表侧表示留在场上的（永续、装备、场地魔法，永续陷阱） -/
 structure SetCard where
   id : Nat := 0
@@ -5505,7 +5552,7 @@ structure SetCard where
   faceUp : Bool := false
   /-- 连着的怪兽的编号（装备卡装备的怪兽、取对象的永续陷阱的对象、活死人的呼声特殊召唤的怪兽） -/
   attached : Option Nat := none
-  /-- 盖放的这张卡这回合不能发动（`Effect.jam`）。拘束足 -/
+  /-- 盖放的这张卡这回合不能发动（`Effect.jam`：拘束足），或者这回合用效果盖放的（`SetHow.put`） -/
   jammed : Bool := false
   /-- 这张卡让这些编号的盖放的卡不能发动（`State.jammed`）：表侧表示在场上、效果没有无效的时候。心镇壶 -/
   jams : List Nat := []
@@ -6731,9 +6778,9 @@ def Card.altEffect (c : Card) (k : Nat) : Option Effect :=
 /-- 发动卡 `c` 的效果 `e` 要用掉多少「会让局面变大的效果」的次数（`Card.fee`）。魔法陷阱卡离开手卡、场上（预算 86），
 抵得过效果（加上后半句的，`Follow.tail`）让预算增加的 82；有丢弃手卡的代价的话还抵得过 86。抵不过，或者这张卡成为
 超量素材（`Card.hangs`）、有从场上送去墓地时的效果（`Card.leaveFx`）的话，和怪兽的效果一样算（`Effect.units`，
-加上后半句的）；手坑也是（「安全」的效果是 0） -/
+加上后半句的）；直接盖放的卡（`Card.resets`）回到场上，再加 88；手坑也是（「安全」的效果是 0） -/
 def Card.feeOf (c : Card) (e : Effect) : Nat :=
-  let n := e.growth + Follow.tailOf c.follow
+  let n := e.growth + Follow.tailOf c.follow + 88 * c.resets.toNat
   match c.kind with
   | .monster _ => if n ≤ 1 then 0 else (n + 85) / 86
   | .spell _ _ co _ | .trap _ _ _ co _ =>

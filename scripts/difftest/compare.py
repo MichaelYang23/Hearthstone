@@ -2106,6 +2106,12 @@ class Run:
                 self.note("result", "ygopro: the turn player won; Lean: not yet")
             return
         if q["name"] not in ("SELECT_IDLECMD", "SELECT_BATTLECMD"):
+            if self.on_chain:
+                # as in `compare_field`: the earlier link does destroy the card activated on the chain in ygopro, and
+                # its effect goes on with a question (Dust Tornado: Set a card from the hand?)
+                self.note("on the chain", f"{self.on_chain} is targeted and then activated on the chain, which the "
+                          f"model takes off the field: ygopro asks {describe(self.ctx, q)}")
+                raise Desync("the target was activated on the chain")
             raise Desync(f"Lean is at rest, ygopro asks {describe(self.ctx, q)}")
         self.compare_field()
         self.rest_mark = len(self.duel.log)

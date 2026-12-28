@@ -1190,6 +1190,57 @@ theorem State.ZonesOk.recallFrom {s : State} {who side : Side} {r : GroupCall} {
     · exact List.mem_append_left _ hm
     · exact hm
 
+/-- 盖放 1 张卡（`State.layOne`）：里侧表示的卡不连着怪兽，也不算表侧表示的场地魔法 -/
+theorem State.ZonesOk.layOne {t : State} {who : Side} {z : SetHow} {c : Card} (h : t.ZonesOk) :
+    (t.layOne who z c).ZonesOk := by
+  unfold State.layOne
+  dsimp only
+  have h1 : (if c.kind.isField = true then
+      t.dropSpellTraps who (fun x => x.card.kind.isField) false false else t).ZonesOk := by
+    split
+    · exact State.ZonesOk.dropSpellTraps h
+    · exact h
+  generalize (if c.kind.isField = true then
+    t.dropSpellTraps who (fun x => x.card.kind.isField) false false else t) = t' at h1 ⊢
+  constructor
+  · intro side x hx id hid
+    obtain ⟨side', m, hm, hmid⟩ : t'.onField id := by
+      revert hx
+      show x ∈ ((t'.modifyPlayer who fun p =>
+        { p with spellTraps := p.spellTraps ++ [z.put t'.nextId c] }).player side).spellTraps → _
+      rw [State.player_modifyPlayer]
+      split
+      · intro hx
+        rcases List.mem_append.1 hx with hx | hx
+        · exact h1.attached side x hx id hid
+        · simp only [List.mem_singleton] at hx
+          subst hx
+          cases hid
+      · intro hx
+        exact h1.attached side x hx id hid
+    refine ⟨side', m, ?_, hmid⟩
+    show m ∈ ((t'.modifyPlayer who _).player side').monsters
+    rw [State.player_modifyPlayer]
+    split
+    · exact hm
+    · exact hm
+  · intro side
+    show fieldCount ((t'.modifyPlayer who _).player side).spellTraps ≤ 1
+    rw [State.player_modifyPlayer]
+    split
+    · have h2 := h1.field side
+      unfold fieldCount at h2 ⊢
+      rw [List.countP_append]
+      exact h2
+    · exact h1.field side
+
+/-- 依次盖放几张卡 -/
+theorem State.ZonesOk.layAll (who : Side) (z : SetHow) (cs : List Card) :
+    ∀ t : State, t.ZonesOk → (cs.foldl (fun t c => t.layOne who z c) t).ZonesOk := by
+  induction cs with
+  | nil => exact fun _ h => h
+  | cons c cs ih => exact fun t h => ih _ h.layOne
+
 /-- `Effect.graves` 的结算（`State.workGraves`） -/
 theorem State.ZonesOk.workGraves {s : State} {who : Side} {g : Graves} {xs ys : List (Nat × Card)} (h : s.ZonesOk) :
     (s.workGraves who g xs ys).ZonesOk := by
@@ -1200,6 +1251,10 @@ theorem State.ZonesOk.workGraves {s : State} {who : Side} {g : Graves} {xs ys : 
     split
     · exact h
     · exact h.recallFrom.recallFrom
+  · unfold State.layGraves
+    dsimp only
+    exact State.ZonesOk.layAll _ _ _ _
+      (State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h))
   · exact State.ZonesOk.sendGraves h
 
 /-- 解放、作为素材离场：连着它们的活死人的呼声、六芒星之咒缚先不再连着怪兽（`State.releaseWith`，`off` 是
@@ -1509,6 +1564,16 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
     · split
       · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
       · exact h
+    · exact h
+  · split
+    · exact State.ZonesOk.layOne (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+    · exact h
+  · split
+    · exact State.ZonesOk.layOne (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+    · exact h
+  · split
+    · exact State.ZonesOk.layOne
+        (State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h))
     · exact h
   · exact h.kick who _ _ x
   · exact h
@@ -2051,7 +2116,9 @@ theorem State.ZonesOk.endLink {t s : State} {l : Link} (h : t.ZonesOk) : (t.endL
   split
   · split
     · exact h.layOn
-    · exact State.ZonesOk.finishLink h
+    · split
+      · exact h.layOne
+      · exact State.ZonesOk.finishLink h
   · exact h
 
 theorem State.ZonesOk.settle {t s : State} {l : Link} (h : t.ZonesOk) : (t.settle s l).ZonesOk := by

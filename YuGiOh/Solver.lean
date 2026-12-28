@@ -1236,6 +1236,28 @@ theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Tar
       refine ⟨_, rfl, List.mem_append_left _ ?_⟩
       simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
+  -- 盖放卡组、手卡、墓地的 1 张卡（`More.lay`）
+  · rename_i z i
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i z i
+    cases hc : (s.player who).hand[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i z i
+    cases hc : (s.player who).grave[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
   -- 结算时再选卡（`more`）
   · rename_i hw1 hw2
     refine ⟨_, rfl, ?_⟩
@@ -1648,7 +1670,7 @@ theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : L
   split at h
   · rename_i hc
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨⟨⟨⟨h1, h2⟩, hsize⟩, hside⟩, -⟩ := hc
+    obtain ⟨⟨⟨⟨⟨-, h1⟩, h2⟩, hsize⟩, hside⟩, -⟩ := hc
     exact List.mem_map.2 ⟨(is, js), State.mem_graveChoices h1 h2 hsize hside, rfl⟩
   · contradiction
 

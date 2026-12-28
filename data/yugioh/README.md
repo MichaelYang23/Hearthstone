@@ -372,6 +372,13 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「for the rest of this turn, "Melodious" monsters you control cannot be destroyed by battle or card effects」（幻奏的音女 欧佩拉）对之后出场的怪兽也有效，是 `WardFor.field`。
 「add 1 Level 5 Fiend monster or 1 "Chimera Fusion"」这样两种卡选一种的，后一种写在 `CardFilter.also`。
 
+用效果把魔法·陷阱卡盖放（`LAY`、`LAY_GRAVE`、`LAY_ME`）：
+「Set 1 "Fire Formation" Spell directly from your Deck」「Set 1 Spell/Trap from your hand」写成 `More.lay`，处理的时候才选；脚本都是发动时 `IsExistingMatchingCard`、处理时 `SelectMatchingCard` 再 `Duel.SSet`。
+模型不限制魔法与陷阱区的格子数，所以脚本里的 `Duel.GetLocationCount(tp,LOCATION_SZONE)` 不写。
+盖放的回合能不能发动写在 `SetHow`：「it can be activated this turn」是 `ready`（`EFFECT_TRAP_ACT_IN_SET_TURN`、`EFFECT_QP_ACT_IN_SET_TURN`），「it cannot be activated this turn」是 `lock`（`EFFECT_CANNOT_TRIGGER`），「but banish it when it leaves the field」是 `ban`。
+「target 1 "Salamangreat" Spell/Trap in your GY; Set that target to your field」是 `Graves.lay`；墓地里「Set this card」是这张卡自己（`GraveFx.me`，在墓地诱发的是 `Graves.own`）。
+「also, after that, Set this card face-down instead of sending it to the GY」写成 `resets := true`（脚本 `c:CancelToGrave()` 再 `Duel.ChangePosition(c,POS_FACEDOWN)`；废铁稻草人）。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

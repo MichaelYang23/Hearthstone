@@ -1020,6 +1020,11 @@ import YuGiOh.TurnBound
 * **更多的发动条件**：盖放的卡只有这张卡（神之忠告；`Control.holds_lone`）、相同等级的怪兽 2 只以上（共同战线；
   `Player.paired_spec`）、特殊召唤的对方怪兽的攻击宣言（幻变骚灵·拖拽山妪；`FieldWhen.sees_foeAttack_came`），从手卡和从场上发动的
   合起来 1 回合 1 次（六花精 铁筷子；`State.fieldSpent_of`、`Player.handSpent_iff`）。
+* **用效果盖放魔法·陷阱卡**（`More.lay`、`Graves.lay`、`State.layOne`）：从卡组（勇炎星-猿胜；`State.more_lay_deck`）、手卡
+  （沙尘之大龙卷；`State.more_lay_hand`）选 1 张盖放，或者盖放墓地的对象（转生炎兽 猎鹰）、墓地的这张卡自己（编号系防护；
+  `State.ownGrave_spec`、`State.ownGrave_none`）。盖放的陷阱卡、速攻魔法卡这个回合不能发动，别的魔法卡能（`SetHow.put_jammed`、
+  `State.layOne_jammed`）。结算之后直接盖放的卡（废铁稻草人；`Card.resets`）不送去墓地（`State.endLink_resets`），这个回合不能再
+  发动（`State.endLink_resets_jammed`）。反转召唤才有的后半句（伤炎星-狼武松；`Did.ok_flipped`）。
 -/
 
 namespace YuGiOh
@@ -2353,12 +2358,37 @@ theorem State.callGraves_frame (s : State) (who : Side) (g : Graves) (r : GroupC
     have h3 : (a.take n).length = min n a.length := List.length_take
     omega
 
+/-- 盖放 1 张卡（`State.layOne`）：框架不变 -/
+theorem State.Frame.layOne {s t : State} {who : Side} {z : SetHow} {c : Card} (h : s.Frame t) :
+    s.Frame (t.layOne who z c) := by
+  unfold State.layOne
+  dsimp only
+  have h1 : s.Frame (if c.kind.isField = true then
+      t.dropSpellTraps who (fun x => x.card.kind.isField) false false else t) := by
+    split
+    · exact State.Frame.dropSpellTraps h
+    · exact h
+  generalize (if c.kind.isField = true then
+    t.dropSpellTraps who (fun x => x.card.kind.isField) false false else t) = t' at h1
+  exact State.Frame.setNextId (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h1)
+
+/-- 依次盖放几张卡：框架不变 -/
+theorem State.Frame.layAll {s : State} (who : Side) (z : SetHow) (cs : List Card) :
+    ∀ t : State, s.Frame t → s.Frame (cs.foldl (fun t c => t.layOne who z c) t) := by
+  induction cs with
+  | nil => exact fun _ h => h
+  | cons c cs ih => exact fun t h => ih _ h.layOne
+
 /-- `Effect.graves` 的结算（`State.workGraves`）：框架不变 -/
 theorem State.workGraves_frame (s : State) (who : Side) (g : Graves) (xs ys : List (Nat × Card)) :
     s.Frame (s.workGraves who g xs ys) := by
   unfold State.workGraves
   split
   · exact State.callGraves_frame _ _ _ _ _ _
+  · unfold State.layGraves
+    dsimp only
+    exact State.Frame.layAll _ _ _ _ (State.Frame.noteGrave (State.Frame.modifyPlayer
+      (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s)))
   · exact State.Frame.sendGraves (State.Frame.refl s)
 
 /-- 检索：卡从卡组（或者墓地）加入手卡（可能加上「这回合不能发动同名卡」的限制） -/
@@ -2689,6 +2719,18 @@ theorem State.Frame.more (s : State) (who : Side) (m : More) (r : Option Ref) (x
       · exact State.Frame.noteGrave (State.Frame.modifyPlayer
           (fun p => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s))
       · exact State.Frame.refl s
+    · exact State.Frame.refl s
+  · split
+    · exact State.Frame.layOne (State.Frame.modifyPlayer
+        (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s))
+    · exact State.Frame.refl s
+  · split
+    · exact State.Frame.layOne (State.Frame.modifyPlayer
+        (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s))
+    · exact State.Frame.refl s
+  · split
+    · exact State.Frame.layOne (State.Frame.noteGrave (State.Frame.modifyPlayer
+        (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s)))
     · exact State.Frame.refl s
   · exact State.Frame.kick s who _ _ x
   · exact State.Frame.refl s
@@ -3167,13 +3209,15 @@ theorem State.Frame.spareFoe {s t : State} {who : Side} {c : Option Card} (h : s
   · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
   · exact h
 
-/-- 不留在场上的卡处理完，送去墓地或者成为超量素材（`State.endLink`）：框架不变 -/
+/-- 不留在场上的卡处理完，送去墓地、成为超量素材或者直接盖放（`State.endLink`）：框架不变 -/
 theorem State.Frame.endLink {s t u : State} {l : Link} (h : s.Frame t) : s.Frame (t.endLink u l) := by
   unfold State.endLink
   split
   · split
     · exact State.Frame.layOn h
-    · exact State.Frame.finishLink h
+    · split
+      · exact State.Frame.layOne h
+      · exact State.Frame.finishLink h
   · exact h
 
 theorem State.Frame.settle {s t u : State} {l : Link} (h : s.Frame t) : s.Frame (t.settle u l) := by
@@ -18502,7 +18546,7 @@ theorem State.refFor_graves_spec {s : State} {who : Side} {g : Graves}
   split at h
   · rename_i hc
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hc
+    obtain ⟨⟨⟨⟨⟨-, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hc
     simp only [Option.some.injEq] at h
     exact ⟨h.symm, Graves.sizeOk_spec h3, (Player.gravesOk_spec h1).1, (Player.gravesOk_spec h2).1,
       (Player.gravesOk_spec h1).2, (Player.gravesOk_spec h2).2, h4, h5⟩
@@ -18517,10 +18561,10 @@ theorem State.refFor_graves_side {s : State} {who w : Side} {g : Graves} (hg : g
   simpa [Graves.sideOk, hg] using h
 
 /-- **没有对象就不能发动**：能选的墓地（`State.gravePool`）里没有满足条件的卡的话，选什么都不行 -/
-theorem State.refFor_graves_none (s : State) (who : Side) (g : Graves)
+theorem State.refFor_graves_none (s : State) (who : Side) (g : Graves) (hn : g.own = none)
     (h : ∀ c ∈ s.gravePool who g, g.fits c = false) (t : Option Target) : s.refFor who (.graves g) t = none := by
   cases t with
-  | none => simp [State.refFor]
+  | none => simp [State.refFor, hn]
   | some t =>
     cases t with
     | graves is js =>
@@ -18592,16 +18636,17 @@ theorem State.sendGraves_eq {s : State} {g : Graves} {xs ys : List (Nat × Card)
   rw [ha, Bool.false_and, List.take_of_length_le (by omega), List.take_of_length_le (by omega)]
   rfl
 
-/-- 不是特殊召唤的话（`Graves.call`），`Effect.graves` 的结算就是把对象一起送走 -/
-theorem State.resolve_graves_eq (s : State) (who : Side) {g : Graves} (hg : g.call = none) (xs ys : List (Nat × Card)) :
+/-- 不是特殊召唤（`Graves.call`）、盖放（`Graves.lay`）的话，`Effect.graves` 的结算就是把对象一起送走 -/
+theorem State.resolve_graves_eq (s : State) (who : Side) {g : Graves} (hg : g.call = none ∧ g.lay = none)
+    (xs ys : List (Nat × Card)) :
     s.resolve who (.graves g) (some (.graves xs ys)) = s.sendGraves g xs ys := by
   show s.workGraves who g xs ys = _
-  simp only [State.workGraves, hg]
+  simp only [State.workGraves, hg.1, hg.2]
 
 /-- **结算**（`Effect.graves`）：每一方的墓地里还在的对象（`State.stillIn`）一起离开墓地，除外、加入手卡或者回到卡组
 （`Player.liftGrave`），别的卡不变 -/
 theorem State.resolve_graves (s : State) (who : Side) {g : Graves} {xs ys : List (Nat × Card)}
-    (hg : g.call = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false) :
+    (hg : g.call = none ∧ g.lay = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false) :
     let t := s.resolve who (.graves g) (some (.graves xs ys))
     t.me = s.me.liftGrave g.to (s.stillIn .mine xs) ∧ t.opp = s.opp.liftGrave g.to (s.stillIn .opp ys) := by
   have h0 := State.resolve_graves_eq s who hg xs ys
@@ -18626,7 +18671,7 @@ theorem Player.liftGrave_count (p : Player) (to : GraveTo) (gs : List Nat) :
     omega
 
 /-- **一张也不会多、不会少**：结算之后每一方的墓地、除外的卡、手卡、卡组、额外卡组合计张数不变 -/
-theorem State.resolve_graves_count (s : State) (who side : Side) (g : Graves) (hg : g.call = none)
+theorem State.resolve_graves_count (s : State) (who side : Side) (g : Graves) (hg : g.call = none ∧ g.lay = none)
     (xs ys : List (Nat × Card)) :
     let cards : Player → Nat := fun p =>
       p.grave.length + p.banished.length + p.hand.length + p.deck.length + p.extra.length
@@ -18645,8 +18690,8 @@ theorem State.resolve_graves_count (s : State) (who side : Side) (g : Graves) (h
 
 /-- **对象都不在了**：结算时对象都已经离开了墓地的话，双方什么都不变 -/
 theorem State.resolve_graves_gone (s : State) (who : Side) {g : Graves} {xs ys : List (Nat × Card)}
-    (hg : g.call = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false) (hx : s.stillIn .mine xs = [])
-    (hy : s.stillIn .opp ys = []) :
+    (hg : g.call = none ∧ g.lay = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false)
+    (hx : s.stillIn .mine xs = []) (hy : s.stillIn .opp ys = []) :
     let t := s.resolve who (.graves g) (some (.graves xs ys))
     t.me = s.me ∧ t.opp = s.opp := by
   have h : ∀ (p : Player), p.liftGrave g.to [] = p := fun p => by
@@ -18660,7 +18705,8 @@ theorem State.resolve_graves_gone (s : State) (who : Side) {g : Graves} {xs ys :
 
 /-- **贪欲之壶**（`Graves.all`）：对象有 1 张不在墓地里了的话，效果什么都不做（剩下的也不回到卡组） -/
 theorem State.resolve_graves_all (s : State) (who : Side) {g : Graves} {xs ys : List (Nat × Card)}
-    (hg : g.call = none) (ha : g.all = true) (h : (s.stillIn .mine xs).length + (s.stillIn .opp ys).length ≠ g.most) :
+    (hg : g.call = none ∧ g.lay = none) (ha : g.all = true)
+    (h : (s.stillIn .mine xs).length + (s.stillIn .opp ys).length ≠ g.most) :
     s.resolve who (.graves g) (some (.graves xs ys)) = s := by
   rw [State.resolve_graves_eq s who hg]
   simp [State.sendGraves, ha, h]
@@ -18709,8 +18755,8 @@ theorem State.exile_deckSize (s : State) (side : Side) (xs : List (Nat × Card))
 
 /-- **「……回到卡组。那之后，自己抽 2 张」**（`Did.returned`）：对象一张也没有回到卡组的话（都不在了），后半句不处理 -/
 theorem State.returned_gone (s : State) (who : Side) {g : Graves} {xs ys : List (Nat × Card)} (l : Link)
-    (hg : g.call = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false) (hx : s.stillIn .mine xs = [])
-    (hy : s.stillIn .opp ys = []) :
+    (hg : g.call = none ∧ g.lay = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false)
+    (hx : s.stillIn .mine xs = []) (hy : s.stillIn .opp ys = []) :
     Did.ok .returned s (s.resolve who (.graves g) (some (.graves xs ys))) l = false := by
   obtain ⟨h1, h2⟩ := State.resolve_graves_gone s who hg hn ha hx hy
   simp only [Did.ok, State.deckSize, h1, h2, decide_eq_false_iff_not]
@@ -18718,7 +18764,7 @@ theorem State.returned_gone (s : State) (who : Side) {g : Graves} {xs ys : List 
 
 /-- 有对象回到了卡组的话，后半句处理 -/
 theorem State.returned_some (s : State) (who : Side) {g : Graves} {xs ys : List (Nat × Card)} (l : Link)
-    (hg : g.call = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false) (hd : g.to = .deck)
+    (hg : g.call = none ∧ g.lay = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false) (hd : g.to = .deck)
     (hx : pickIdxs (s.stillIn .mine xs) s.me.grave ≠ []) :
     Did.ok .returned s (s.resolve who (.graves g) (some (.graves xs ys))) l = true := by
   rw [State.resolve_graves_eq s who hg, State.sendGraves_eq hn ha, hd]
@@ -18744,7 +18790,7 @@ theorem State.stillIn_fresh {s : State} {side : Side} (h0 : s.graveOut = []) :
 对象在先结算的 `Effect.graves` 的对象里的话，它已经离开了墓地，特殊召唤什么都不做（连锁开始时还没有卡离开墓地） -/
 theorem State.reborn_after_graves (s : State) (who who' side : Side) {g : Graves}
     (own : Bool) (f : CardFilter) (dfn neg : Bool) (i : Nat) (c : Card) (z : Zone) (xs ys : List (Nat × Card))
-    (hg : g.call = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false)
+    (hg : g.call = none ∧ g.lay = none) (hn : xs.length + ys.length ≤ g.most) (ha : g.all = false)
     (h0 : s.graveOut = []) (hc : (s.player side).grave[i]? = some c)
     (hm : (i, c) ∈ (match side with | .mine => xs | .opp => ys)) :
     let t := s.resolve who (.graves g) (some (.graves xs ys))
@@ -19205,8 +19251,10 @@ theorem State.activateGrave_monsterEffect {s x : State} {i : Nat} {t : Option Ta
 /-! ## 魔法·陷阱卡离场时诱发的效果：黑项链、风魔手里剑、魔术咒文书、古代的机械战车、大日素材 -/
 
 /-- **离场时诱发**：有离场时诱发的效果（`Card.leaveAbility`）的魔法·陷阱卡离场，「被破坏的场合」的是被破坏的、
-「表侧表示的这张卡」的是表侧表示的话，诱发那个效果，由离场的卡的一方发动，记着 `spellFx`（是魔法·陷阱卡的效果） -/
+「表侧表示的这张卡」的是表侧表示的话，诱发那个效果，由离场的卡的一方发动，记着 `spellFx`（是魔法·陷阱卡的效果）；
+「从场上离开的场合除外」的卡（`Card.outcast`）除外，不诱发 -/
 theorem Card.leaveFires_of {c : Card} {f : LeaveFx} {who : Side} {u d : Bool} (h : c.leaveAbility = some f)
+    (ho : c.outcast = false)
     (hd : f.destroyed = true → d = true) (hu : f.faceUp = true → u = true) :
     c.leaveFires who u d = [{ who, name := c.name, effect := f.effect, optional := f.optional, spellFx := true,
                                  follow := f.follow }] := by
@@ -19797,11 +19845,11 @@ theorem State.endLink_hung {t s : State} {l : Link} {c : Card} {id : Nat} (hl : 
   simp only [State.endLink, hl, hc, h, ↓reduceIte]
 
 /-- 对象的怪兽不在场上了、没有特殊召唤成功的话，和别的魔法·陷阱卡一样送去墓地 -/
-theorem State.endLink_free {t s : State} {l : Link} {c : Card} (hl : l.card = some c)
+theorem State.endLink_free {t s : State} {l : Link} {c : Card} (hl : l.card = some c) (hr : c.resets = false)
     (h : c.hung = false ∨ t.hangsOn s l = none) : t.endLink s l = t.finishLink l := by
   rcases h with h | h
-  · simp only [State.endLink, hl, h, Bool.false_eq_true, ↓reduceIte]
-  · simp only [State.endLink, hl, h, ite_self]
+  · simp only [State.endLink, hl, h, hr, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [State.endLink, hl, h, hr, ite_self, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- **超量苏生、升阶魔法-幻影骑士团的出击**：重叠在刚特殊召唤的那只怪兽上 -/
 theorem State.hangsOn_landed {t s : State} {l : Link} (h1 : s.nextId < t.nextId) (h2 : t.hasMonster s.nextId = true)
@@ -20561,9 +20609,12 @@ theorem BattleProof.holds_matAttr (p : BattleProof) (s : State) (side : Side) (m
 /-! ## 不能成为效果的对象、不会被效果破坏（保护：`Ward`） -/
 
 /-- 取对象的效果（`Effect.aims`：ygopro 的 `EFFECT_FLAG_CARD_TARGET`）就是对象写在动作里的效果（`Effect.targeted`），
-加上以攻击的怪兽、召唤的怪兽为对象的效果（`Effect.aimsEvent`：炸裂装甲、魔法筒、落穴） -/
-theorem Effect.aims_eq (e : Effect) : e.aims = (e.targeted || e.aimsEvent) := by
+加上以攻击的怪兽、召唤的怪兽为对象的效果（`Effect.aimsEvent`：炸裂装甲、魔法筒、落穴）；只处理自己的效果
+（`Graves.own`）不取对象，另外看 -/
+theorem Effect.aims_eq (e : Effect) (hg : ∀ g, e = .graves g → g.own = none) :
+    e.aims = (e.targeted || e.aimsEvent) := by
   cases e with
+  | graves g => simp [Effect.aims, Effect.targeted, Effect.aimsEvent, hg g rfl]
   | ward to w => cases to <;> rfl
   | setStat z => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
   | bounce f => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
@@ -30060,5 +30111,109 @@ theorem State.refFor_pump_minAtk (s : State) (who side : Side) (p : Pump) (i : N
 /-- **另外写着的卡名也选得到**（加泽尔的合成兽融合，`CardFilter.also`） -/
 theorem CardFilter.takes_also {f : CardFilter} {c : Card} (h : f.also = some c.call) : f.takes c = true := by
   simp [CardFilter.takes, h]
+
+/-! ## 用效果盖放魔法·陷阱卡（`More.lay`、`Graves.lay`、`Card.resets`） -/
+
+/-- **盖放的回合能不能发动**（`SetHow.put`）：写着这个回合不能发动的都不能；没有写的话陷阱卡、速攻魔法卡不能，
+别的魔法卡能；写着「在盖放的回合也能发动」的都能 -/
+theorem SetHow.put_jammed (z : SetHow) (id : Nat) (c : Card) :
+    (z.put id c).jammed = (z.lock || (!z.ready && !c.kind.slow)) := rfl
+
+/-- 盖放的卡是里侧表示的，编号是新的；`SetHow.ban` 的话它离场时除外（`Card.outcast`） -/
+theorem SetHow.put_spec (z : SetHow) (id : Nat) (c : Card) :
+    (z.put id c).id = id ∧ (z.put id c).faceUp = false ∧ (z.put id c).card = { c.reset with outcast := z.ban } :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- **盖放 1 张卡**（`State.layOne`，不是场地魔法）：它在魔法与陷阱区的最后面，别的卡都不动 -/
+theorem State.layOne_spec (s : State) (who : Side) (z : SetHow) {c : Card} (hf : c.kind.isField = false) :
+    s.layOne who z c = { s.modifyPlayer who (fun p =>
+      { p with spellTraps := p.spellTraps ++ [z.put s.nextId c] }) with nextId := s.nextId + 1 } := by
+  simp only [State.layOne, hf, Bool.false_eq_true, ↓reduceIte]
+
+/-- 发动它的玩家的魔法与陷阱区多了那张卡 -/
+theorem State.layOne_sets (s : State) (who : Side) (z : SetHow) {c : Card} (hf : c.kind.isField = false) :
+    ((s.layOne who z c).player who).spellTraps = (s.player who).spellTraps ++ [z.put s.nextId c] := by
+  rw [State.layOne_spec s who z hf]
+  cases who <;> rfl
+
+/-- **从卡组把卡盖放**（`More.lay`；勇炎星-猿胜、原石龙 变种绿柱石龙）：选的卡离开卡组，盖放在自己场上 -/
+theorem State.more_lay_deck {s : State} {who : Side} {z : Lay} {c : Card} {b : Bool} {x : Option Source}
+    (hc : c ∈ (s.player who).deck) (hm : c.isMonster = false) (hf : c.kind.isField = false) :
+    let t := s.more who (.lay z) (some (.card true c b)) x
+    (t.player who).deck = (s.player who).deck.erase c ∧
+      (t.player who).spellTraps = (s.player who).spellTraps ++ [z.how.put s.nextId c] := by
+  have h : (s.player who).deck.contains c = true := by simpa using hc
+  simp only [State.more, h, hm, Bool.not_false, Bool.and_self, ↓reduceIte]
+  rw [State.layOne_spec _ _ _ hf]
+  cases who <;> exact ⟨rfl, rfl⟩
+
+/-- **从手卡把卡盖放**（沙尘之大龙卷）：选的卡离开手卡，盖放在自己场上 -/
+theorem State.more_lay_hand {s : State} {who : Side} {z : Lay} {c : Card} {b : Bool} {x : Option Source}
+    (hc : c ∈ (s.player who).hand) (hm : c.isMonster = false) (hf : c.kind.isField = false) :
+    let t := s.more who (.lay z) (some (.card false c b)) x
+    (t.player who).hand = (s.player who).hand.erase c ∧
+      (t.player who).spellTraps = (s.player who).spellTraps ++ [z.how.put s.nextId c] := by
+  have h : (s.player who).hand.contains c = true := by simpa using hc
+  simp only [State.more, h, hm, Bool.not_false, Bool.and_self, ↓reduceIte]
+  rw [State.layOne_spec _ _ _ hf]
+  cases who <;> exact ⟨rfl, rfl⟩
+
+/-- 没有选卡的话什么都不做 -/
+theorem State.more_lay_none (s : State) (who : Side) (z : Lay) (x : Option Source) :
+    s.more who (.lay z) none x = s := rfl
+
+/-- **盖放的陷阱卡、速攻魔法卡这个回合不能发动**（没有写着能的话） -/
+theorem State.layOne_jammed {s : State} {who : Side} {z : SetHow} {c : Card} (hf : c.kind.isField = false)
+    (h : z.lock = true ∨ z.ready = false ∧ c.kind.slow = false) :
+    (s.layOne who z c).jammed who (s.player who).spellTraps.length = true := by
+  have hj : (z.put s.nextId c).jammed = true := by
+    rw [SetHow.put_jammed]
+    rcases h with h | ⟨h1, h2⟩
+    · simp [h]
+    · simp [h1, h2]
+  simp only [State.jammed, State.layOne_sets s who z hf, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
+    List.getElem?_cons_zero, hj, Bool.true_or]
+
+/-- **结算之后直接盖放的卡**（`Card.resets`；废铁稻草人）：不送去墓地，回到自己的魔法与陷阱区 -/
+theorem State.endLink_resets {t s : State} {l : Link} {c : Card} (hl : l.card = some c) (hr : c.resets = true)
+    (hm : c.isMonster = false) (hh : c.hung = false) : t.endLink s l = t.layOne l.who {} c := by
+  simp only [State.endLink, hl, hh, Bool.false_eq_true, ↓reduceIte, hr, hm, Bool.not_false, Bool.and_self]
+
+/-- 所以它的陷阱卡同一回合只能用 1 次：盖放回去的那张这个回合不能再发动 -/
+theorem State.endLink_resets_jammed {t s : State} {l : Link} {c : Card} (hl : l.card = some c)
+    (hr : c.resets = true) (ht : c.kind.isTrap = true) (hh : c.hung = false) :
+    (t.endLink s l).jammed l.who (t.player l.who).spellTraps.length = true := by
+  have hk : c.isMonster = false ∧ c.kind.isField = false ∧ c.kind.slow = false := by
+    cases hk : c.kind <;> simp_all [Card.isMonster, CardKind.isField, CardKind.slow, CardKind.isTrap]
+  rw [State.endLink_resets hl hr hk.1 hh]
+  exact State.layOne_jammed hk.2.1 (.inr ⟨rfl, hk.2.2⟩)
+
+/-- **只处理自己的效果**（`Graves.own`，编号系防护）：处理的卡在自己的墓地，卡名是那个 -/
+theorem State.ownGrave_spec {s : State} {who : Side} {n : String} {r : Ref} (h : s.ownGrave who n = some r) :
+    ∃ i c, (s.player who).grave[i]? = some c ∧ c.name = n ∧
+      r = (match who with | .mine => Ref.graves [(i, c)] [] | .opp => .graves [] [(i, c)]) := by
+  unfold State.ownGrave at h
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+  obtain ⟨i, hi, c, hc, hr⟩ := h
+  have hn := List.find?_some hi
+  rw [hc] at hn
+  refine ⟨i, c, hc, by simpa using hn, ?_⟩
+  rw [← hr]
+  cases who <;> rfl
+
+/-- 那张卡已经不在墓地里了的话没有可以处理的 -/
+theorem State.ownGrave_none {s : State} {who : Side} {n : String} (h : ∀ c ∈ (s.player who).grave, c.name ≠ n) :
+    s.ownGrave who n = none := by
+  cases hr : s.ownGrave who n with
+  | none => rfl
+  | some r =>
+    obtain ⟨i, c, hc, hn, -⟩ := State.ownGrave_spec hr
+    exact absurd hn (h c (List.mem_of_getElem? hc))
+
+/-- **「用反转召唤反转的场合，可以再……」**（`Did.flipped`，伤炎星-狼武松）：前半句没有把卡从卡组盖放的话没有后半句，
+不是反转召唤的（被攻击翻开的）也没有 -/
+theorem Did.ok_flipped {s t : State} {l : Link} (h : Did.ok .flipped s t l = true) :
+    Cue.flipped ∈ l.cues ∧ (t.player l.who).deck.length < (s.player l.who).deck.length := by
+  simpa [Did.ok] using h
 
 end YuGiOh
