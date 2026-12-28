@@ -110,6 +110,11 @@ class Engine:
         lib.set_message_handler(self._message_handler)
         self.names = {code: name for code, name in self.db.execute("select id, name from texts")}
 
+    def card_string(self, desc: int) -> str:
+        """The string `aux.Stringid(code, k)` of a card (`desc` = 16 * code + k)."""
+        row = self.db.execute(f"select str{(desc & 15) + 1} from texts where id = ?", (desc >> 4,)).fetchone()
+        return row[0] if row else ""
+
     def _read_script(self, name: bytes, length) -> int:
         base = os.path.basename(name.decode())
         data = self.virtual.get(base)

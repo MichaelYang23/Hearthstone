@@ -474,6 +474,12 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 突然回归的脚本看的是现在的等级，英文文本写的是「original Level」，模型按文本。
 升级转变送去墓地的怪兽在处理之前离开了墓地的话脚本什么都不做，模型没有这一条（`scripts/difftest/README.md` 的「模型的简化」）。
 「Must be Special Summoned with "X"」是 `only := some "X"`（「Must first be …」的话之后可以从墓地特殊召唤，不写 `noSpecial`），做这个特殊召唤的卡写 `calls := some "X"`。
+
+「Add 1 … from your Deck to your hand, or Special Summon it」「either add it to your hand or send it to the GY」是 `More.either [way, …]`：每个 `Way` 是一种处理（`.add` 加入手卡、`.send` 送去墓地、`.call` 特殊召唤）、
+能选的卡 `f` 和这种处理自己的条件（`ifs` 场上，`piles` 墓地）。「or, if "X" is on the field, you can … instead」是多一个带条件的 `Way`。
+脚本在结算时先选卡、再问怎么处理（1190 加入手卡、1191 送去墓地、1152 特殊召唤），只有一种处理可行的话不问；神召新星、唤忌之咒眼、再世记这样各种处理选的卡不同的，脚本让玩家从全部可以选的卡里选 1 张。
+「then, if you have 3 or more Spells in your GY, you can …」是后半句的条件 `Follow.piles`；「You can only Special Summon "X(s)" once per turn」是 `spOnce := true`（脚本的 `SetSPSummonOnce`）。
+卡名里带系列名的衍生物的系列写在导入脚本的 `TOKEN_SERIES` 里，没有写的话那张卡不导入。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，

@@ -1455,13 +1455,6 @@ def lyriluscEnsemblueRobin : Card :=
         extra := some (.xyz 1 1 2 true {}) },
     series := ["Lyrilusc"] }
 
-/-- 抒情歌鸲-鸟鸣呼唤（密码 45354718）的替身：抒情歌鸲-天青石鹡鸰把它从卡组加入手卡。
-
-导入不了（从卡组加入手卡或者送去墓地，那之后从手卡特殊召唤），这里只写卡名和种类，在模型里不能发动。 -/
-def lyriluscBirdCall : Card :=
-  { name := "抒情歌鸲-鸟鸣呼唤", kind := .spell .normal .nothing,
-    ifControl := [{ count := 99 }], series := ["Lyrilusc"] }
-
 /-! ## 残局 793：超量谍报士、皇之波动
 
 自己场上有混沌No.39 希望皇 霍普雷V（攻 2600，超量素材是 No.39 希望皇 霍普；有「希望皇」怪兽在作为超量素材时，取除 1 个超量素材，破坏对方 1 只怪兽，给与对方它的攻击力数值的伤害），

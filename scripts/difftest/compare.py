@@ -56,6 +56,7 @@ WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "replayed": 0x10
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
 WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "replayed": 1, "damageStep": 4, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
+TIMING_BATTLE_STEP_END = 0x1000000
 TIMING_MAIN_END = 0x4
 ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "activateField",
                "rise")
@@ -514,8 +515,11 @@ class Run:
     def behind(self, s: dict, q: dict) -> bool:
         """ygopro asks at a timing of the attack that comes before the Lean side's window (one the model does
         not have)."""
-        if s["chain"] or s["pending"] or self.ygo_chain:
+        if s["chain"] or self.ygo_chain:
             return False
+        if s["pending"]:
+            # a trigger of the start of the Damage Step: ygopro first asks at the end of the battle step
+            return s["window"] == "triggerDamageStep" and bool(self.timing(q) & TIMING_BATTLE_STEP_END)
         lw = BATTLE_ORDER[TIMING_MAIN_END] if s["mainEnd"] else WINDOW_ORDER.get(s["window"])
         t = self.timing(q)
         if t & TIMING_CHAIN_END and self.chain_window in WINDOW_ORDER:
@@ -1126,6 +1130,8 @@ class Run:
         this card without Tributing" (`MonsterSpec.freeSummon`, `freeSet`) when the Lean action takes no Tributes,
         "you can Tribute Summon this card by Tributing 1 ..." (`MonsterSpec.oneTribute`, Advance Force's
         `Aura.oneTribute`) when it takes one that is enough only that way (`"way"`: the card whose procedure it is)."""
+        if self.answer_way(q):
+            return True
         summon = next((i for i in self.plan if i["what"] == "option" and "proc" in i), None)
         if summon is not None and all(o == 1 or o >> 4 in summon["codes"] for o in q["options"]):
             self.plan.remove(summon)
@@ -1144,6 +1150,33 @@ class Run:
                          f"{self.ctx.name(intent['desc'] >> 4)}, not effect {intent['desc'] & 15}")
         self.plan.remove(intent)
         self.respond(q["options"].index(intent["desc"]))
+        return True
+
+    def way_of(self, desc: int) -> str | None:
+        """What an option of ygopro does with a card chosen in the resolution (`More.either`, `WayTo`): a system
+        string (1190 "add to the hand", 1191 "send to the GY", 1152 "Special Summon"), or a string of the card."""
+        if desc < 10000:
+            return {1190: "add", 1191: "send", 1152: "call"}.get(desc)
+        text = self.ctx.engine.card_string(desc)
+        return "call" if "特殊召唤" in text else "add" if "手卡" in text else "send" if "墓地" in text else None
+
+    def answer_way(self, q: dict) -> bool:
+        """ "Take 1 card from your Deck, and either add it to your hand or send it to the GY" (`More.either`): the
+        script selects the card and then asks what to do with it (`Duel.SelectOption`), but only when more than one
+        way is possible for this card; some scripts ask before selecting the card. The ways ygopro offers have to be
+        those the Lean side allows (for this card, or for any card)."""
+        intent = next((i for i in self.plan if "way" in i), None)
+        ways = [self.way_of(o) for o in q["options"]]
+        if intent is None or None in ways:
+            return False
+        early = any(i["what"] == "choice" and i["refs"] for i in self.plan)
+        offered = intent["any" if early else "card"]
+        if set(ways) != offered:
+            self.note("way", f"ygopro offers the ways {sorted(set(ways))}, the Lean side {sorted(offered)}")
+        if intent["way"] not in ways:
+            raise Desync(f"ygopro offers the ways {ways}, not {intent['way']}")
+        self.plan.remove(intent)
+        self.respond(ways.index(intent["way"]))
         return True
 
     def answer_number(self, q: dict) -> bool:
@@ -1732,7 +1765,21 @@ class Run:
         if k == "choose" and isinstance(a.get("target"), dict) and a["target"]["kind"] == "discard" and \
                 not a["target"]["hand"] and not (qn == "SELECT_CARD" and mine):
             return      # Dark World Dealings: a player who drew nothing discards nothing, ygopro does not ask
+        way = None
+        if k == "choose" and isinstance(a.get("target"), dict) and a["target"]["kind"] == "altAt":
+            # one of several ways to treat the chosen card (`More.either`): the card, and the way as an option
+            t, ways = a["target"], s["chain"][0]["ways"]
+            legal = [b["target"] for b in s["legal"] if b["kind"] == "choose" and isinstance(b["target"], dict)
+                     and b["target"]["kind"] == "altAt"]
+            spot = (t["target"]["kind"], t["target"].get("idx"))
+            way = {"what": "option", "way": ways[t["mode"] - 1] if t["mode"] <= len(ways) else "none", "refs": [],
+                   "any": {ways[b["mode"] - 1] for b in legal},
+                   "card": {ways[b["mode"] - 1] for b in legal
+                            if (b["target"]["kind"], b["target"].get("idx")) == spot}}
+            a = {**a, "target": t["target"]}
         self.make_plan(a, s)
+        if way is not None:
+            self.plan.append(way)
         if k == "choose":
             t = a.get("target")
             where = s["chain"][0].get("swarm") if s["chain"] else None
@@ -1759,6 +1806,15 @@ class Run:
                 # the copies; a monster's trigger has no card on the chain, so the copies left there say which
                 self.respond(1 if t["picks"] else 0)
                 return
+            if qn == "SELECT_OPTION" and mine and self.answer_way(q):
+                # the script asks for the way before the card
+                self.advance()
+                q = self.q
+                if q is None:
+                    raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
+                if not any(i["what"] == "choice" for i in self.plan):
+                    return
+                qn, mine = q["name"], q.get("player") == p
             if qn == "SELECT_OPTION" and mine and set(q["options"]) <= {1213, 1214}:
                 # Call of the Earthbound (`Redirect.free`): "attack directly" (1213) or "select an attack target"
                 # (1214), then the monster
@@ -2018,6 +2074,12 @@ class Run:
         if self.to_claim:
             self.claim_own(*self.to_claim)
             self.to_claim = None
+        unasked = next((i for i in self.plan if "way" in i), None)
+        if unasked is not None:
+            self.plan.remove(unasked)
+            if len(unasked["card"]) > 1:
+                self.note("way", f"ygopro treats the card without asking, the Lean side allows the ways "
+                                 f"{sorted(unasked['card'])}")
         if first:
             self.chain_start = min(self.claimed - claimed, default=None)
         if self.with_effect and not self.asked_with:
@@ -2189,6 +2251,13 @@ class Run:
             # the model names the target in the activation (`Action.trigger i (some t)`); ygopro activates first
             # and asks for the target after it (Panzer Dragon): an activation with no target has no counterpart
             return "illegal on both sides (the effect takes a target: ygopro asks for it after activating)"
+        unasked = next((i for i in self.plan if "way" in i), None)
+        if unasked is not None:
+            # `More.either`: only one way is possible for this card, ygopro takes it without asking
+            done = {{HAND: "add", GRAVE: "send", MZONE: "call"}.get(m["to"]["loc"]) for m in self.duel.log[start:]
+                    if m["name"] == "MOVE"}
+            if unasked["way"] not in done:
+                return "illegal on both sides (ygopro treats the card in the only possible way without asking)"
         if a["kind"] == "attack" and a["target"] is not None:
             # a monster that can only attack directly (Inaba White Rabbit, EFFECT_CANNOT_SELECT_BATTLE_TARGET on every
             # monster): ygopro takes the attack and never asks for a target; MSG_ATTACK names no target

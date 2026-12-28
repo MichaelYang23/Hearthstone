@@ -2783,7 +2783,7 @@ theorem Effect.named_growth (e : Effect) (mon : Option Nat) : (e.named mon).grow
   cases e with
   | cede a loose stuck => cases a <;> rfl
   | fusion f m => cases h : m.me <;> simp [Effect.named, h, Effect.growth, Melt.sinks]
-  | more m => simp [Effect.named, Effect.growth, Effect.safe, More.named_gains]
+  | more m => simp [Effect.named, Effect.growth, More.named_gains]
   | _ => rfl
 
 /-- 写上对象（`Effect.bound`）不改变预算 -/
@@ -2792,7 +2792,7 @@ theorem Effect.bound_growth (e : Effect) (r : Option Ref) (n : Option String := 
   unfold Effect.bound
   split
   · rfl
-  · simp [Effect.growth, Effect.safe, More.bound_gains]
+  · simp [Effect.growth, More.bound_gains]
   · rfl
 
 /-- 写上对象不改变是不是「安全」的 -/
@@ -4428,15 +4428,15 @@ theorem State.addTokens_core (s : State) (who side : Side) (t : TokenSpec) (n : 
   omega
 
 /-- 衍生物的效果的结算最多让预算增加 20：放得下才特殊召唤，最多 5 只 -/
-theorem State.tokens_core (s : State) (who : Side) (t : TokenSpec) (n : Nat) (opp : Bool) :
-    (if s.tokensOk who t n opp then s.addTokens who (if opp then who.other else who) t n else s).core ≤
+theorem State.tokens_core (s : State) (who : Side) (t u : TokenSpec) (n : Nat) (opp : Bool) :
+    (if s.tokensOk who t n opp then s.addTokens who (if opp then who.other else who) u n else s).core ≤
       s.core + 20 := by
   split
   · rename_i hok
     simp only [State.tokensOk, Bool.and_eq_true] at hok
     have hn := of_decide_eq_true hok.1
     simp only [maxMonsters] at hn
-    have := State.addTokens_core s who (if opp then who.other else who) t n
+    have := State.addTokens_core s who (if opp then who.other else who) u n
     omega
   · omega
 
@@ -4625,7 +4625,7 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
     | search f lock g => exact absurd rfl (hs f lock g)
     | tokens t n opp =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
-        exact Nat.le_trans (State.tokens_core s who t _ opp) (by omega)
+        exact Nat.le_trans (State.tokens_core s who t (t.now s who) _ opp) (by omega)
     | negateSummon f fate => exact absurd rfl (hn f fate)
     | fusion f m => exact absurd rfl (hf f m)
     | negateActivation z => simp only [State.resolve]; omega
@@ -6272,6 +6272,57 @@ theorem State.goOn_budget {s : State} {neg neg' : List Nat} (hr : s.resolving = 
     · simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
       omega
 
+/-- 「选一种处理」的一种的效果最多让预算增加 86，而且只有从墓地选的才会（`Way.gains`） -/
+theorem Way.growth_le (w : Way) : w.trig.toEffect.growth ≤ 86 * w.gains.toNat := by
+  obtain ⟨x, f, ifs, piles⟩ := w
+  cases x with
+  | add g =>
+    cases g with
+    | false => simp [Way.trig, TrigEffect.toEffect, Effect.growth, Effect.safe]
+    | true =>
+      simp only [Way.trig, TrigEffect.toEffect, Effect.growth, Way.gains, Bool.toNat_true]
+      split <;> omega
+  | send => simp [Way.trig, TrigEffect.toEffect, Effect.growth, Effect.safe]
+  | call src pos =>
+    simp only [Way.trig, TrigEffect.toEffect, Effect.growth, Effect.safe, Way.gains, Bool.not_not]
+    omega
+
+/-- 选的那一种处理最多让预算增加的不比「选一种处理」的效果多 -/
+theorem Way.growth_mem {ws : List Way} {t : Option Target} {w : Way} (h : Target.way t ws = some w) :
+    w.trig.toEffect.growth ≤ (Effect.more (.either ws)).growth := by
+  have hm : w ∈ ws := by
+    unfold Target.way at h
+    split at h
+    · exact List.mem_of_getElem? h
+    · contradiction
+  refine Nat.le_trans w.growth_le ?_
+  cases hg : w.gains with
+  | false => simp
+  | true =>
+    have : ws.any Way.gains = true := List.any_eq_true.2 ⟨w, hm, hg⟩
+    simp [Effect.growth, More.gains, this]
+
+/-- 选好的一环（`Link.steer`）不比原来重 -/
+theorem Link.steer_weight (l : Link) (t : Option Target) (r : Ref) : (l.steer t r).weight ≤ l.weight := by
+  unfold Link.steer
+  split
+  · rename_i ws ht he
+    split
+    · rename_i w hw
+      have h1 := Way.growth_mem hw
+      simp only [Link.weight, Link.growth, ht, he, Link.leaveRes, Link.riseRes, Link.heavy, Way.effect]
+      omega
+    · exact Nat.le_refl _
+  · rename_i ws ht
+    split
+    · rename_i w hw
+      have h1 := Way.growth_mem hw
+      simp only [Link.weight, Link.growth, ht, Link.leaveRes, Link.riseRes, Link.heavy, TrigEffect.toEffect]
+      simp only [TrigEffect.toEffect] at h1
+      omega
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
 /-- 选卡：选好的一环结算（至少 -1），然后接着结算连锁；还要接着选的话那一环变轻（`Link.next_weight`） -/
 theorem State.chooseStep_budget {s x : State} {neg neg' : List Nat} {t : Option Target}
     (hr : s.resolving = some neg') (h : s.chooseStep neg t = some x) : x.budget < s.budget := by
@@ -6297,21 +6348,21 @@ theorem State.chooseStep_budget {s x : State} {neg neg' : List Nat} {t : Option 
     · rename_i l' hl
       simp only [Option.some.injEq] at h
       subst h
-      have hw : l'.weight = l.weight := by
+      have hw : l'.weight ≤ l.weight := by
         unfold State.chooseFor at hl
         split at hl
         · simp only [Option.some.injEq] at hl
           subst hl
-          rfl
+          exact Link.steer_weight _ _ _
         · split at hl
           · simp only [Option.some.injEq] at hl
             subst hl
-            rfl
+            exact Nat.le_refl _
           · contradiction
       have h1 := State.goOn_budget (neg := neg) hr l' ls
       rw [hs, hch]
-      simp only [chainWeight, List.map_cons, List.sum_cons, hw] at h1 ⊢
-      exact h1
+      simp only [chainWeight, List.map_cons, List.sum_cons] at h1 ⊢
+      omega
     · contradiction
   · contradiction
 
@@ -8829,7 +8880,10 @@ theorem State.run_length_le (as : List Action) :
 
 theorem State.choiceRef_none (s : State) (who : Side) (e : Effect) : s.choiceRef who e none = none := by
   unfold State.choiceRef
-  split <;> simp_all
+  split
+  · simp_all
+  · unfold State.choiceOf
+    split <;> simp_all
 
 theorem Pend.sameClass_self (p : Pend) : p.sameClass p = true := by
   simp [Pend.sameClass]

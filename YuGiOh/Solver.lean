@@ -1151,9 +1151,9 @@ theorem State.mem_moreTargets {s : State} {who : Side} {m : More} {t : Target} {
     simp only [State.moreRef] at h
     exact Or.inr (Player.mem_moreTargets h)
 
-theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
-    (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
-  unfold State.choiceRef at h
+theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
+    (h : s.choiceOf who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
+  unfold State.choiceOf at h
   split at h
   · rename_i src f pos i d
     split at h
@@ -1323,6 +1323,30 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
         cases side <;> simp [State.effectTargets, hi]
       · contradiction
   · contradiction
+
+/-- 「选一种处理」的一种是从卡组、手卡、墓地选 1 张卡：能选的都在 `State.baseTargets` 里 -/
+theorem State.effectTargets_way (s : State) (who : Side) (w : Way) : s.effectTargets who w.effect = [] := by
+  obtain ⟨x, f, ifs, piles⟩ := w
+  cases x <;> rfl
+
+/-- 结算时合法的选法都列出来了（`State.choiceTargets`） -/
+theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
+    (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
+  unfold State.choiceRef at h
+  split at h
+  · rename_i ws k t
+    split at h
+    · rename_i w hw
+      split at h
+      · obtain ⟨x, hx, hm⟩ := State.mem_choiceOf h
+        rw [Option.some.injEq] at hx
+        subst hx
+        rw [State.choiceTargets, State.effectTargets_way, List.append_nil] at hm
+        refine ⟨_, rfl, List.mem_append_right _ ?_⟩
+        exact List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hw), List.mem_map.2 ⟨t, hm, rfl⟩⟩
+      · contradiction
+    · contradiction
+  · exact State.mem_choiceOf h
 
 /-- 「这张卡的效果」的例外只动誓约，可以选的卡不变 -/
 theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) :

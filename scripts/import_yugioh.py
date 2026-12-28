@@ -561,7 +561,7 @@ KEYWORD_SENTENCES = {
 KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤", "nomi": "不能通常召唤",
               "noSynchro": "不能作为同调素材",
-              "freeSet": "不用解放作召唤的方法也能盖放", "noSpDeck": "不能从卡组特殊召唤",
+              "freeSet": "不用解放作召唤的方法也能盖放", "noSpDeck": "不能从卡组特殊召唤", "spOnce": "1 回合只能有 1 次特殊召唤",
               "halfTakes": "这张卡进行的战斗中自己受到的战斗伤害变成一半", "halfDeals": "给与对方的战斗伤害变成一半",
               "directAttack := true, onlyDirect := true": "只能直接攻击",
               "noDirect := some .always": "不能直接攻击", "noDirect := some .bare": "没有超量素材的场合不能直接攻击",
@@ -1111,7 +1111,9 @@ SYNCHRO_RE = (r'(?:1 (?P<tw>.*?)Tuner|"(?P<tn>[^"]+)") \+ (?P<n>[12]\+|1 or more
               r"(?:Level (?P<nl>\d+) )?non-Tuner(?:s|(?: (?P<nw>.*?))? monsters?)")
 # "2 Level 8 Normal Monsters" (Thunder End Dragon: `Card.IsXyzType(TYPE_NORMAL)`)
 XYZ_RE = r"(?P<n>\d+)(?P<more>\+| or more)? Level (?P<lv>\d+) (?P<who>.*?)(?:monsters|(?P<normal>Normal Monsters))"
-LINK_RE = r"(?P<n>\d+)(?P<more>\+| or more)? (?:Level (?P<lv>\d+) or lower )?(?P<who>.*?)monsters?"
+# "1 non-FIRE "Sky Striker Ace" monster", "2 LIGHT and/or DARK monsters"
+LINK_RE = (rf"(?P<n>\d+)(?P<more>\+| or more)? (?:Level (?P<lv>\d+) or lower )?(?:non-(?P<not>{ATTR_RE}) |"
+           rf"(?P<a1>{ATTR_RE}) and/or (?P<a2>{ATTR_RE}) )?(?P<who>.*?)monsters?")
 
 
 # 数据里的连接标记（箭头符号）对应的 `Arrow`
@@ -1148,6 +1150,10 @@ def extra_kind(c: dict, line: str) -> str:
     if not m:
         raise Unsupported(line)
     extra = {"maxLevel": m["lv"]} if m["lv"] else {}
+    if m["not"]:
+        extra["notAttrs"] = f"[.{ATTR_LEAN[m['not']]}]"
+    if m["a1"]:
+        extra["attrs"] = f"[.{ATTR_LEAN[m['a1']]}, .{ATTR_LEAN[m['a2']]}]"
     arrows = ", ".join("." + ARROWS[a] for a in c["linkArrows"])
     return (f'.link [{arrows}] {m["n"]} {"true" if m["more"] else "false"} '
             f'{strict_filter(m["who"], **extra)}')
@@ -1678,6 +1684,11 @@ SPELL_TEMPLATES += [
                 f"{card_filter(**level_is(m[1]), only='some .summonable')} none")),
 ]
 TRAP_TEMPLATES += [
+    # Flamvell Counter: `c:IsDefense(200)`, `c:IsAbleToRemoveAsCost()`
+    (rf"When a Spell/Trap Card is activated: Banish 1 ({ATTR_RE}) monster with (\d+) DEF from your GY; negate the "
+     r"activation, and if you do, destroy it\.",
+     lambda m: ("(.chaining { card := some { sort := .any } })", ".negateActivation {}",
+                f".banishGY 1 {strict_filter(m[1], maxDef='some ' + m[2], minDef=m[2])}")),
     (SUMMON_BUT, lambda m: (".free", summon_but(m))),
     (RITUAL_CALL, lambda m: (".free", ritual_call(m))),
     # Slip Summon: EVENT_SUMMON_SUCCESS and EVENT_FLIP_SUMMON_SUCCESS with `ep~=tp`, EVENT_SPSUMMON_SUCCESS with a
@@ -3221,6 +3232,9 @@ def hand_reborn(x: str) -> str:
 # Position or in either position are left out: a Token in Attack Position could attack this turn.
 TOKENS: dict[str, dict] = {}  # English Token name -> its entry in the snapshot's "tokens", filled in by `generate`
 TOKEN_ZH: dict[str, str] = {}  # English Token name -> its Chinese name, filled in by `generate`
+# The archetypes of a Token (the ones in its name; the card data has none for Tokens, ygopro's card database agrees). A
+# Token with the name of an archetype that is not here raises `Unsupported`.
+TOKEN_SERIES = {"Sky Striker Ace Token": ["Sky Striker", "Sky Striker Ace"]}
 TOKEN_SPELL = (rf'Special Summon ([1-5]) "([^"]+? Token)s?" \(({RACE_RE})(?:-Type)?/({ATTR_RE})/Level (\d+)/ATK (\d+)/'
                r"DEF (\d+)\)( to your opponent's (?:side of the )?field)? in Defense Position\."
                r"( (?:They|These Tokens|This Token) cannot be Tributed for a Tribute Summon\.)?")
@@ -3232,9 +3246,13 @@ def token_spec_of(en: str, race: str, attr: str, level: str, atk: str, dfn: str,
     stats = (race, attr, int(level), int(atk), int(dfn))
     if t is None or (t["typeLine"][0], t.get("attribute"), t.get("level"), t.get("atk"), t.get("def")) != stats:
         raise Unsupported(f"token {en}")
+    series = TOKEN_SERIES.get(en, [])
+    if not series and any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", en) for a in SERIES):
+        raise Unsupported(f"archetype of the token {en}")
     name = json.dumps(TOKEN_ZH.get(en, en), ensure_ascii=False)
     return (f"{{ name := {name}, level := {level}, atk := {atk}, dfn := {dfn}, race := .{RACE_LEAN[race]}, "
-            f"attr := .{ATTR_LEAN[attr]}" + (", noTribute := true" if no_tribute else "") + " }")
+            f"attr := .{ATTR_LEAN[attr]}" + (", noTribute := true" if no_tribute else "")
+            + (f", series := {json.dumps(series)}" if series else "") + " }")
 
 
 def token_spec(m: re.Match) -> str:
@@ -3247,7 +3265,15 @@ def token_spell(m: re.Match) -> str:
     return f".tokens {token_spec(m)} {m[1]}" + (" true" if m[8] else "")
 
 
-SPELL_TEMPLATES += [(TOKEN_SPELL, token_spell)]
+SPELL_TEMPLATES += [
+    (TOKEN_SPELL, token_spell),
+    # Sky Striker Mecha - Hornet Drones: EFFECT_UNRELEASABLE_SUM and EFFECT_UNRELEASABLE_NONSUM on the Token
+    # (`TokenSpec.noRelease`), the Spells in the GY are counted on resolution (`TokenSpec.rise`)
+    (TOKEN_SPELL.split(r"\.( (?:They|")[0] + r", which cannot be Tributed, and if you have (?P<rn>\d+) or more Spells "
+     r"in your GY when this effect resolves, the Token's ATK/DEF become (?P<rv>\d+) instead\.",
+     lambda m: ".tokens " + token_spec_of(m[2], m[3], m[4], m[5], m[6], m[7], False).removesuffix(" }")
+     + f", noRelease := true, rise := some ({spells_gy(m['rn'])}, {m['rv']}) }} {m[1]}" + (" true" if m[8] else "")),
+]
 # "Inflict 500 damage to your opponent for each monster they control." and "Gain 300 LP for each monster on the
 # field." (`Effect.tally`, `Tally`): the scripts count again in the operation (`Duel.GetFieldGroupCount(1-tp,
 # LOCATION_MZONE,0)*500`), so the count is taken on resolution. Spells and Traps need a card to count when they are
@@ -4581,8 +4607,13 @@ TRIG_WHEN = [
     (r"At the end of the Damage Step, if this card attacked and is still on the field: ",
      lambda m: ("(.clash .stop (some true))", ".standing")),
     (r"If this card battled, at the end of the Damage Step: ", lambda m: "(.clash .stop none)"),
+    # Sky Striker Ace - Azalea: EVENT_BATTLE_START, `Duel` asks only for a monster of the opponent (FOE_THERE)
+    (r"(?P<co>Once per turn), at the start of the Damage Step, if this card battles an opponent's monster: ",
+     lambda m: ("(.clash .start none)", FOE_THERE)),
     # Red Dragon Archfiend/Assault Mode: EVENT_BATTLED, a direct attack too
     (r"After damage calculation, if this card attacked: ", lambda m: "(.clash .after (some true))"),
+    # Sky Striker Ace - Hayate: EVENT_BATTLED, a direct attack too
+    (r"After damage calculation, if this card battled: ", lambda m: "(.clash .after none)"),
     # Red Dragon Archfiend: `Duel.GetAttackTarget() and not Duel.GetAttackTarget():IsAttackPos()`
     (r"After damage calculation, if this card attacked an opponent's Defense Position monster: ",
      lambda m: ("(.clash .after (some true))", "(.foe [.defense, .faceDown] {})")),
@@ -4627,7 +4658,10 @@ def born_filter(**extra: str) -> str:
 TRIG_WHO = rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
 TRIG_LEVEL = r"(?:Level (?P<lv>\d+) (?P<lo>or lower |or higher )?)?"
 # "with 2500 ATK" (Archfiend's Origin: `IsAttack(2500)`)
-TRIG_STAT = r"(?: with (?:(?P<sv>\d+) or less (?P<st>ATK|DEF)|(?P<se>[1-9]\d*) ATK))?"
+# "with 1500 ATK/200 DEF", "with 2500 ATK and DEF", "with 200 DEF" (Flamvell Baboon: `IsDefense(200)`,
+# `CardFilter.minDef`)
+TRIG_STAT = (r"(?: with (?:(?P<sv>\d+) or less (?P<st>ATK|DEF)|(?P<se>\d+) ATK(?P<sb>(?: and |/)(?:(?P<sd>\d+) )?DEF)?|"
+             r"(?P<sf>\d+) DEF))?")
 TRIG_POS = rf"(?:,? in (?P<pos>{SUM_POS}) Position)?"
 
 
@@ -4638,7 +4672,9 @@ def trig_extra(m: re.Match) -> dict:
     if m.groupdict().get("sv"):
         extra |= stat_limit(m["sv"], m["st"])
     if m.groupdict().get("se"):
-        extra |= {"minAtk": f"some {m['se']}", "maxAtk": f"some {m['se']}"}
+        extra |= {"maxAtk": f"some {m['se']}"} | ({"minAtk": f"some {m['se']}"} if m["se"] != "0" else {})
+    if d := m.groupdict().get("sf") or m.groupdict().get("sb") and (m["sd"] or m["se"]):
+        extra |= {"maxDef": f"some {d}"} | ({"minDef": d} if d != "0" else {})
     return extra | excepts(m)
 
 
@@ -5254,6 +5290,116 @@ SPELL_TEMPLATES += [
 
 TRIG_DOES += [(rf"(?P<opt>[Yy]ou can |)target {AIM_WHO}\.", aim)]
 TRIG_DOES += [(r"(?P<opt>[Yy]ou can |)" + p, f) for p, f in BIG_DOES]
+
+
+# The monster this card battles (`State.foe`, `IsRelateToBattle` on resolution)
+TRIG_DOES += [(r"(?P<opt>[Yy]ou can )?destroy that opponent's monster\.", lambda m: DESTROY_FOE)]
+
+
+# "Take 1 "Mayakashi" card from your Deck, ..., and either add it to your hand or send it to the GY." (`More.either`):
+# on resolution the player picks a card and what to do with it (one `Way` for each verb). The scripts pick the card
+# first and then ask `Duel.SelectOption(tp,1190,1191)` (add to the hand, send to the GY; 1152: Special Summon) if both
+# are possible. "..., or if you control "Supreme King Z-ARC", you can Special Summon it instead": the second one has a
+# condition (`Way.ifs`), looked at on resolution (and when the card is activated: one of the two must be possible).
+WAY_P = r'1 (?:"[^"]+"|«[^»]+»|[^".;,«])+?'
+WAY_WHAT = rf"1 {TRIG_LEVEL}{TRIG_WHO}(?P<noun>{NOUN_RE}){TRIG_STAT}"
+WAY_SRC = r"(?P<src>Deck or GY|Deck|hand or GY|hand or Deck)"
+WAY_IF = r"(?:,? or,? |\. )[Ii]f (?P<if>(?:«[^»]+»|[^.«])+?), you can "
+
+
+def way_filter(x: str, m: re.Match | None = None) -> str:
+    """The `CardFilter` of "1 "Rikka" monster", "1 "Kuriboh" or 1 "Winged Kuriboh"", "1 monster with 2500 ATK and DEF"
+    (both exactly: `CardFilter.minDef`); the names of EXCEPT come from `m`."""
+    exc = excepts(m) if m else {}
+    if n := re.fullmatch(r'1 ("[^"]+")(?: or (?:1 )?("[^"]+"))?', x):
+        if exc:
+            raise Unsupported(x)
+        return f"{{ name := some {name_zh(n[1])}, orName := some {name_zh(n[2])}, sort := .any }}" if n[2] \
+            else name_filter(n[1].strip('"'))
+    w = re.fullmatch(WAY_WHAT, x)
+    if not w:
+        raise Unsupported(x)
+    return search_filter(w["who"], w["noun"], **trig_extra(w), **exc)
+
+
+def way(to: str, f: str, cond: str = "") -> str:
+    """The `Way` that adds ("add"), sends ("send") or Special Summons ("call") a card `f`, `to` with its arguments."""
+    ifs = ""
+    if cond:
+        # "you control a "Ki-sikil" monster and control a "Lil-la" monster"; Evil Eye of Selene is an Equip Spell
+        x = cond.replace(" and control ", " and ")
+        if m := re.fullmatch(r'("[^"]+") is in your Spell & Trap Zone', x):
+            x = f"you control {m[1]}"
+        kind, lean, _ = field_cond(x)
+        if kind != "ctl" or not (m := re.fullmatch(r", ifControl := (\[.*\])", lean)):
+            raise Unsupported(cond)
+        ifs = f", ifs := {m[1]}"
+    return f"{{ to := .{to}, f := {f}{ifs} }}"
+
+
+def add_way(src: str, f: str, cond: str = "") -> str:
+    """The `Way` "add it to your hand" of a card `f` in the Deck, or in the Deck or the GY."""
+    if src not in ("Deck", "Deck or GY"):
+        raise Unsupported(src)
+    return way("add" if src == "Deck" else "add true", f, cond)
+
+
+def call_way(src: str, f: str, cond: str = "", pos: str | None = None) -> str:
+    """The `Way` "Special Summon it" of a card `f` from `src` in the Position `pos` (SUM_POS)."""
+    return way(f"call {SUMMON_SRC[src][0]} {summon_pos(pos)}" if src != "Deck" or pos else "call", f, cond)
+
+
+def one_way(*ways: str) -> str:
+    """The effect that chooses one of `ways`."""
+    return f".more (.either [{', '.join(ways)}])"
+
+
+def take_ways(m: re.Match) -> str:
+    """"take 1 ... and either add it to your hand or ..."."""
+    f = way_filter(m["what"], m)
+    if m["send"] and m["src"] != "Deck":
+        raise Unsupported(m[0])
+    ways = [add_way(m["src"], f), way("send", f) if m["send"] else call_way(m["src"], f, pos=m["pos"])]
+    return one_way(*ways, *([add_way("Deck", way_filter(m["w2"]), m["if"])] if m.groupdict().get("w2") else []))
+
+
+WAYS = [
+    # Mayakashi Return, Bujintei Susanowo, Rikka Petal, Souleating Oviraptor (add it or send it); Kuriboh's Whistle
+    # ("either add it to your hand or Special Summon it")
+    (rf"[Tt]ake (?P<what>{WAY_P}) from your {WAY_SRC}{EXCEPT},? and either add it to your hand or (?:(?P<send>send it "
+     rf"to the (?:GY|Graveyard))|Special Summon it(?:,? in (?P<pos>{SUM_POS}) Position)?)\.", take_ways),
+    # Regenesis: "..., or if you control a "Regenesis" monster, you can add 1 monster with 2500 ATK and DEF from your
+    # Deck to your hand instead"
+    (rf"[Tt]ake (?P<what>{WAY_P}) from your {WAY_SRC}{EXCEPT},? and either add it to your hand or (?P<send>send it to "
+     rf"the (?:GY|Graveyard)){WAY_IF}add (?P<w2>{WAY_P}) from your Deck to your hand instead\.", take_ways),
+    # G Golem Pebble Dog, Theorealize Liberation, Thoroughbred Elf
+    (rf"(?:either )?[Aa]dd to your hand,? or Special Summon,? (?P<what>{WAY_P}) from your {WAY_SRC}{EXCEPT}\.",
+     lambda m: one_way(add_way(m["src"], f := way_filter(m["what"], m)), call_way(m["src"], f))),
+    # Wings of Light
+    (rf"[Aa]dd (?P<what>{WAY_P}) from your Deck to your hand{EXCEPT}{WAY_IF}Special Summon it instead\.",
+     lambda m: one_way(add_way("Deck", f := way_filter(m["what"], m)), call_way("Deck", f, m["if"]))),
+    # The Agent of Mystery - Earth, Secret Password
+    (rf"[Aa]dd (?P<what>{WAY_P}) from your Deck to your hand{EXCEPT}{WAY_IF}add (?P<w2>{WAY_P}) from your Deck to your "
+     r"hand instead\.",
+     lambda m: one_way(add_way("Deck", way_filter(m["what"], m)), add_way("Deck", way_filter(m["w2"]), m["if"]))),
+    # Nova Summoner; Evil Eye Awakening (from the hand or the GY, or from the Deck)
+    (rf"[Ss]pecial Summon (?P<what>{WAY_P}) from your {WAY_SRC}{EXCEPT}{WAY_IF}Special Summon (?P<w2>{WAY_P})"
+     r"(?: from your (?P<s2>Deck))? instead\.",
+     lambda m: one_way(call_way(m["src"], way_filter(m["what"], m)),
+                      call_way(m["s2"] or m["src"], way_filter(m["w2"]), m["if"]))),
+    # Stardust Illumination
+    (rf"[Ss]end (?P<what>{WAY_P}) from your Deck to the (?:GY|Graveyard){EXCEPT}{WAY_IF}Special Summon it instead\.",
+     lambda m: one_way(way("send", f := way_filter(m["what"], m)), call_way("Deck", f, m["if"]))),
+]
+SPELL_TEMPLATES += WAYS
+
+
+def spells_gy(n: str) -> str:
+    """The `GraveCond` of "if you have `n` or more Spells in your GY"."""
+    return f"{{ f := {{ sort := .spell none }}, least := {n} }}"
+
+
+TRIG_DOES += [(r"(?P<opt>[Yy]ou can |)" + p, f) for p, f in WAYS]
 # Desertapir (mandatory, a target: "You cannot select" is `not c:IsCode(...)`), and all monsters of a kind
 # (`HideWho.all`, without a target; the scripts need none to activate the mandatory ones): Terrene Toothed Tsuchinoko
 # (the other Special Summoned monsters), Worm Falco (the other "Worm" ones of the player), Subterror Behemoth Ultramafus
@@ -6121,6 +6267,8 @@ TRIG_AS_IGN = ("draw", "gainLP", "damage", "destroyMonster", "destroySpellTrap",
                "bounceCards", "control", "positions", "repos", "tally", "recover", "reborn", "toFaceDown", "tokens",
                "fromExtra", "destroyMonsters", "dump", "mill", "swarm", "sendMonster", "grow", "ward", "halfHurt",
                "drawTo", "fusion")
+# `More`: of these only the choice at resolution (`More.either`)
+MORE_AS_IGN = (".more (.either ",)
 # "monster on the field", "Level 5 or higher non-DARK monster your opponent controls" (a target that is destroyed)
 WHICH = (rf'(?P<wf>face-up )?(?:Level (?P<wl>\d+) or (?P<wh>higher|lower) )?(?:non-(?P<wn>{ATTR_RE}) )?'
          rf'(?P<ww>{ATTR_RE}|{RACES_OR_RE}|)(?P<ws>"[^"]+"|) ?monster (?P<wo>on the field|you control|your opponent '
@@ -6205,7 +6353,7 @@ def ign_rest(rest: str) -> str | None:
     # "Special Summon that Insect monster": the target
     rest = re.sub(rf"\bthat {RACE_RE} monster\b", "that monster", rest)
     e = match_template(TRIG_DOES, "you can " + rest) or match_template(TRIG_DOES, rest)
-    if e and re.match(r"\.(\w+)", e)[1] in TRIG_AS_IGN and "mat := true" not in e:
+    if e and (re.match(r"\.(\w+)", e)[1] in TRIG_AS_IGN or e.startswith(MORE_AS_IGN)) and "mat := true" not in e:
         # an optional effect needs enough cards in the Deck (`IsPlayerCanDiscardDeck`): Valkyrie Sechste
         return f".trig ({e} true)" if e.startswith(".mill ") else f".trig {paren(e)}"
     return match_template(IGN_DOES, rest)
@@ -8065,7 +8213,7 @@ FLUX_COUNT = [
     # The Lightsworn monsters: `GetClassCount(Card.GetCode)`
     (rf"{FLUX_WHO}monster with a different name in your (?:GY|Graveyard)",
      lambda m: ([per(flux_card(m[1]), "myGrave", "distinct")], f"自己墓地的卡名不同的{who_zh(m[1])}怪兽的数量")),
-    (r"Spell Card in your (?:GY|Graveyard)",
+    (r"Spell(?: Card)? in your (?:GY|Graveyard)",
      lambda m: ([per("{ sort := .spell none }", "myGrave")], "自己墓地的魔法卡的数量")),
     (rf"{FLUX_WHO}monster you control", lambda m: ([per(flux_card(m[1]), "myField")],
                                                    f"自己场上的{who_zh(m[1])}怪兽的数量")),
@@ -8165,6 +8313,9 @@ def flux_effect(s: str, equipped: bool, monster: bool) -> list[tuple[dict, str]]
     who, exc = m["who"], m["exc"]
     a = flux_amounts(m["v"].lower(), int(m["n"]), m["st"])
     base: dict = {}
+    # "Monsters your opponent controls lose 100 ATK/DEF" (Sky Striker Ace - Shizuku)
+    if who.startswith("Monsters "):
+        who = "All m" + who[1:]
     if equipped:
         if who not in ("The equipped monster", "the equipped monster", "it", "It"):
             raise Unsupported(s)
@@ -8210,6 +8361,9 @@ def flux_parts(sent: str, equipped: bool = False, monster: bool = False) -> list
         p = per("{}", "myField", "oppField", "other", "sameName")
         return [(dict(atkUp=int(m[1]), defUp=int(m[1]), whens=f"[.count {p} 1]", fixed="true"),
                  f"场上有同名怪兽的场合，那些怪兽攻击力·守备力上升 {m[1]}")]
+    # Tristan, Knight of the Underworld
+    s = re.sub(rf"^(Gains \d+ ATK) if you control another ({RACE_RE}) monster\(s\)$",
+               r"If you control a \2 monster other than this card, this card \1", s).replace("card Gains", "card gains")
     conds = []
     if m := re.fullmatch(r"(?:While|If|As long as) (.+?), (?!and )(.+)", s):
         conds, s = [m[1]], m[2]
@@ -11615,7 +11769,9 @@ def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[s
             if r:
                 return r
             x = ignition_of(part) if g is None else None
-            r = go(sents[n:], kws, t, dict(x, send=send_cost(part, x["cost"]))) if x else None
+            # ... and right after the ignition effect about that alone: Thoroughbred Elf
+            named = {"nameOnce": True} if k > n else {}
+            r = go(sents[k:], kws, t, dict(x, send=send_cost(part, x["cost"]), **named)) if x else None
             if r:
                 return r
         return None
@@ -11624,7 +11780,7 @@ def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[s
     r = go(sents, [], None, None)
     if r and hard:
         # the ignition effect is the last one
-        if not r[1] or not any(ignition_of(" ".join(sents[k:]))
+        if not r[1] or r[2]["nameOnce"] or not any(ignition_of(" ".join(sents[k:]))
                                        for k in range(1, len(sents))):
             return None
         r = (r[0], r[1], dict(r[2], nameOnce=True))
@@ -11990,6 +12146,8 @@ AIM_FOLLOWS = [
      r"destroy it during the End Phase of this turn",
      lambda m: tie_half(f".summonCard .deck {strict_filter(m[1])} none", name="some false", atk="true")),
 ]
+# "if you have 3 or more Spells in your GY"
+SPELLS_IN_GY = r"if you have (\d+) or more Spells in your GY"
 FOLLOWS = AIM_FOLLOWS + [
     # Psychokinesis
     (r", and if you do, take (\d+) damage", lambda m: (f".fx (.damage 0 {m[1]})", {})),
@@ -12018,6 +12176,14 @@ FOLLOWS = AIM_FOLLOWS + [
     (r"(?<=Destroy as many Spells and Traps your opponent controls as possible), and if you do, all monsters they "
      r"control lose (\d+) ATK",
      lambda m: (f".fx (.raise {{ mine := false, opp := true, up := false, n := {m[1]} }})", {"did": "swept"})),
+    # Sky Striker Ace - Azalea: counted on resolution, the destroyed card is in the GY then; this card is sent if it is
+    # still on the field (`IsRelateToEffect`)
+    (r", then, if you have (\d+) or less Spells in your GY, send this card to the (?:GY|Graveyard)",
+     lambda m: (".fx (.sendMonster { f := { faceDown := true } }) .me",
+                {"piles": f"[{{ f := {{ sort := .spell none }}, most := some {m[1]} }}]"})),
+    # Thoroughbred Elf
+    (r", then this card gains (\d+) ATK until the end of your opponent's turn",
+     lambda m: (f".fx (.grow {{ n := {m[1]} }}) .me", {})),
     # Heroic Champion - Kusanagi (`IsRelateToEffect(e) and IsFaceup()`)
     (r", then this card gains (\d+) ATK", lambda m: (f".fx (.grow {{ n := {m[1]} }}) .me", {})),
     # Number 65: Djinn Buster, Xyz Reflect
@@ -12148,10 +12314,24 @@ FOLLOWS = AIM_FOLLOWS + [
      r"with a different name from the monster sent to the GY",
      lambda m: pick(f"(.search {card_filter(chr(34) + m[1] + chr(34))} false false)", may=True, kin="other",
                     ifs="[{ filter := { only := some .plain } }]")),
+    # Lyrilusc - Bird Call: the monster that was added or sent (`Did.drew`, `Kin.other`)
+    (r', then you can Special Summon 1 "([^"]+)" monster with a different name from your hand',
+     lambda m: pick(f"(.summonCard .hand {card_filter(chr(34) + m[1] + chr(34))} none)", may=True, kin="other")),
     # Synchro Creed
     (r", then, if (\d+) or more (Fusion|Synchro|Xyz|Link) Monsters are on the field, you can draw (\d+) more cards?",
      lambda m: pick(f"(.more (.mayDraw {m[3]}))", may=True,
                     ifs=f"[{{ filter := {{ how := some .{m[2].lower()} }}, count := {m[1]}, both := true }}]")),
+    # The "Sky Striker" Spells: the Spells in the GY are counted then, this card itself is not there yet
+    # (`Follow.piles`, `State.graveNow`). Sky Striker Mobilize - Engage!
+    (rf", then, {SPELLS_IN_GY}, you can draw (\d+) cards?",
+     lambda m: pick(f"(.more (.mayDraw {m[2]}))", may=True, piles=f"[{spells_gy(m[1])}]")),
+    # Sky Striker Maneuver - Afterburners!, Sky Striker Maneuver - Jamming Waves! (`Duel.SelectYesNo`, no target)
+    (rf", then, {SPELLS_IN_GY}, you can destroy 1 (monster|Spell/Trap) on the field",
+     lambda m: pick(f"(.more (.wreck {field_filter(None, m[2], 'on the field')}))", may=True,
+                    piles=f"[{spells_gy(m[1])}]")),
+    # Miracle Rupture: the monster that was sent must be in the GY
+    (r', then, if "([^"]+)" is in your GY, draw (\d+) cards?',
+     lambda m: (f".fx (.draw {m[2]})", {"piles": f"[{{ f := {name_filter(m[1])}, least := 1 }}]"})),
     # Silvervine Senri
     (r", then you can Special Summon 1 Level (\d+) monster from your hand with a different Attribute than the monster "
      r"Special Summoned by this effect",
@@ -12207,6 +12387,8 @@ def did_of(effect: str) -> str:
         return "stripped"
     if effect.startswith(".graves ") and "to := .banish" in effect:
         return "banished"
+    if ".more (.either " in effect and "to := .call" not in effect:
+        return "drew"
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
                        ("landed", ("reborn", "summonCard", "fusion", "fromExtra")), ("returned", ("graves",)),
@@ -12236,7 +12418,8 @@ def lean_follow(half: tuple, effect: str) -> str:
     wait = more.get("wait", m[0].startswith((", then", ". Then")))
     return ("{ " + (f"did := .{did}, " if did != "always" else "") + ("wait := true, " if wait else "")
             + f"next := {nxt}" + "".join(f", {k} := {'some ' * (k in ('hand', 'seek'))}{more[k]}"
-                                         for k in ("deck", "ifs", "hand", "twin", "seek", "room", "mate") if k in more)
+                                         for k in ("deck", "ifs", "piles", "hand", "twin", "seek", "room", "mate")
+                                         if k in more)
             + " }")
 
 
@@ -12250,9 +12433,10 @@ def follow_field(x: dict) -> str:
     return f", follow := some {x['follow']}" if x.get("follow") else ""
 
 
-def with_follow(r, half: tuple):
+def with_follow(r, half: tuple, alone=None):
     """The classification `r` of a card (`classify_monster`, `classify_spell`, `classify_trap`) without the second half
-    of its effect, with that half. Of a monster only if it has exactly one effect, a trigger or an ignition effect."""
+    of its effect, with that half. Of a monster only if it has exactly one effect, a trigger or an ignition effect; if
+    it has both, the half goes with the one that the sentence of the half has (its classification `alone`)."""
     if r is None:
         return None
     try:
@@ -12266,9 +12450,14 @@ def with_follow(r, half: tuple):
         if trig and ign:
             # Naturia Marron: "then draw 1 card" goes with the only effect that returns cards to the Deck
             deck = [i for i, x in enumerate((trig, ign)) if ".graves " in x["effect"]]
-            if len(deck) != 1 or not lean_follow(half, (trig, ign)[deck[0]]["effect"]).startswith("{ did := .returned"):
-                return None
             two = [trig, ign]
+            if len(deck) != 1 or not lean_follow(half, two[deck[0]]["effect"]).startswith("{ did := .returned"):
+                # Thoroughbred Elf
+                if not isinstance(alone, tuple) or alone[0] or alone[1] or alone[4]:
+                    return None
+                deck = [i for i, x in enumerate(alone[2:4]) if x and x["effect"] == two[i]["effect"]]
+                if len(deck) != 1 or alone[3 - deck[0]] or two[deck[0]].get("follow"):
+                    return None
             two[deck[0]] = dict(two[deck[0]], follow=lean_follow(half, two[deck[0]]["effect"]))
             return (k, None, *two, None)
         x = trig or ign
@@ -12285,8 +12474,13 @@ def or_followed(classify):
     def f(c: dict):
         r = classify(c)
         if r is None:
-            rest, half = follow_of(c.get("text", {}).get("en", ""))
-            r = with_follow(classify(dict(c, text=dict(c["text"], en=rest))), half) if half else None
+            text = c.get("text", {}).get("en", "")
+            rest, half = follow_of(text)
+            if half and (s := classify(dict(c, text=dict(c["text"], en=rest)))):
+                one = follow_of(next((x for x in sentences(text.replace("\n", " ")) if half[0][0] in x), ""))[0]
+                one += f' You can only use this effect of "{c["name"]["en"]}" once per turn.'
+                r = with_follow(s, half, classify(dict(c, text=dict(c["text"], en=one)))
+                                if isinstance(s, tuple) and s[2] and s[3] else None)
         return r
     return f
 
@@ -12526,6 +12720,12 @@ def self_watches(c: dict, text: str):
     sents = sentences(text.removesuffix(each))
     for i, x in enumerate(sents):
         w = self_watch_match(x)
+        # Sky Striker Ace - Azalea: this effect has a second half (`Watch.follow`)
+        if w is None and (half := follow_of(x))[1] and (w := self_watch_match(half[0])):
+            try:
+                w["follow"] = lean_follow(half[1], w["effect"])
+            except Unsupported:
+                continue
         if w is None:
             continue
         after = sents[i + 1:]
@@ -12908,6 +13108,22 @@ def ends(g: dict) -> bool:
     return g["once"] or g["cost"] != ".none" or "me := true" in g["effect"] or ".more (.strip " in g["effect"]
 
 
+def once_special(classify):
+    """`classify`, without the sentence "You can only Special Summon "Sky Striker Ace - Kagari(s)" once per turn."
+    (`MonsterSpec.spOnce`: `Card.SetSPSummonOnce`, counted by the player and the name when the Summon succeeds)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        text = c.get("text", {}).get("en", "")
+        s = f'You can only Special Summon "{c["name"]["en"]}(s)" once per turn.'
+        if text.count(s) != 1:
+            return classify(c)
+        rest = " ".join(x for x in (y.strip() for y in text.split(s)) if x)
+        r = classify(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+        return (["spOnce"] + r[0], *r[1:]) if r else None
+    return f
+
+
+@once_special
 @hand_playable
 @or_needed
 @or_mated

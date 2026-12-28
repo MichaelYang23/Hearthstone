@@ -733,6 +733,9 @@ structure CardFilter where
   maxAtk : Option Nat := none
   /-- 守备力最多是多少 -/
   maxDef : Option Nat := none
+  /-- 守备力至少是多少，和 `maxDef` 一起写才看（「守备力 200 的怪兽」：`maxDef := some 200, minDef := 200`）。
+  炎狱妖猴、炎狱反击、岚龙 -/
+  minDef : Nat := 0
   /-- 攻击力至少是多少（后被称为龟的神「攻击力 1800 以下的怪兽不能特殊召唤」的例外是 `minAtk := some 1801`） -/
   minAtk : Option Nat := none
   /-- 攻击力是「?」的怪兽也算满足 `maxAtk`、`minAtk`。平时它在手卡、卡组、墓地里两样都不满足（ygopro 的 `IsAttackBelow`、
@@ -1072,6 +1075,19 @@ structure Control where
   mats : Bool := false
   deriving Repr, DecidableEq
 
+/-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`；后半句、处理的条件也用它：`Follow.piles`、
+`Way.piles`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡有 `least` 张以上，`most` 不是 `none` 的话最多那么多张 -/
+structure GraveCond where
+  opp : Bool := false
+  f : CardFilter := { sort := .any }
+  /-- 墓地墓地的怨恨（对方墓地 8 张以上） -/
+  least : Nat := 0
+  /-- 狡猾的落穴（自己墓地没有陷阱卡：`some 0`） -/
+  most : Option Nat := none
+  /-- 同名卡只算 1 张（「卡名不同的」）。红莲地带的飞鹰 -/
+  names : Bool := false
+  deriving Repr, DecidableEq
+
 /-! ### 融合召唤的素材从哪里来、到哪里去 -/
 
 /-- 融合召唤的素材在哪里（`Stock.srcs`）：自己的手卡，自己场上，对方场上（只有表侧表示的），自己、对方的墓地，自己除外的卡，
@@ -1179,6 +1195,8 @@ structure Call where
   /-- 算是用这个卡名的卡特殊召唤（`MonsterSpec.only`；这样特殊召唤的算正规召唤过）。假面变化、假面变化二型、
   形态变化（「假面变化」） -/
   calls : Option String := none
+  /-- 只能特殊召唤到额外怪兽区。闪刀姬-零衣（还没有导入） -/
+  emz : Bool := false
   deriving Repr, DecidableEq
 
 /-- 以自己场上的怪兽为对象的升阶 -/
@@ -1401,6 +1419,13 @@ structure TokenSpec where
   race : Race
   attr : Attribute
   noTribute : Bool := false
+  /-- 不能解放（`Monster.noRelease`：上级召唤、代价都不行）。闪刀机-大黄蜂浮游单元 -/
+  noRelease : Bool := false
+  /-- 结算时墓地满足这个条件的话，攻击力·守备力变成这个数值（`TokenSpec.now`）。闪刀机-大黄蜂浮游单元（自己墓地有
+  3 张以上的魔法卡：1500） -/
+  rise : Option (GraveCond × Nat) := none
+  /-- 属于哪些系列（卡名里有系列的名字）。闪刀姬衍生物（「闪刀姬」「闪刀」：可以作为闪刀姬-燎里的连接素材） -/
+  series : List String := []
   deriving Repr, DecidableEq
 
 /-- 诱发的效果对和这张卡战斗的对方怪兽做什么（`Effect.foeDo`；不取对象，发动时记住它，结算时它还在对方场上才有效） -/
@@ -1949,6 +1974,44 @@ structure Strip where
   of : Option Nat := none
   deriving Repr, DecidableEq
 
+/-- 结算时选好一张卡之后对它做什么（`Way`） -/
+inductive WayTo where
+  /-- 从卡组加入手卡；`grave` 为真的话墓地的卡也可以选 -/
+  | add (grave : Bool := false)
+  /-- 从卡组送去墓地 -/
+  | send
+  /-- 特殊召唤：从哪里（`SummonFrom`）、什么表示形式，和 `Effect.summonCard` 一样 -/
+  | call (src : SummonFrom := { fromDeck := true }) (pos : Option Position := none)
+  deriving Repr, DecidableEq
+
+/-- **结算时选一种处理**（`More.either`）的一种：选 1 张满足 `f` 的卡，按 `to` 处理。`ifs`、`piles` 是这一种处理的条件
+（`State.wayOpen`：「自己场上有……的场合，可以作为代替特殊召唤」），不满足的话不能选这一种 -/
+structure Way where
+  to : WayTo
+  f : CardFilter
+  ifs : List Control := []
+  piles : List GraveCond := []
+  deriving Repr, DecidableEq
+
+/-- 结算时会让局面「变大」吗（从墓地选的，`Effect.safe`） -/
+def Way.gains (w : Way) : Bool :=
+  match w.to with
+  | .add g => g
+  | .send => false
+  | .call src _ => src.fromGrave
+
+/-- 特殊召唤吗 -/
+def Way.calls (w : Way) : Bool :=
+  match w.to with
+  | .call .. => true
+  | _ => false
+
+/-- 从卡组选卡吗（灰流丽，`Effect.fetches`） -/
+def Way.digs (w : Way) : Bool :=
+  match w.to with
+  | .call src _ => src.fromDeck
+  | _ => true
+
 /-- 结算时再选卡、选做不做的效果（`Effect.more`、`State.more`） -/
 inductive More where
   /-- 自己从手卡选 1 张满足 `f` 的卡丢弃、送去墓地或者放回卡组最下面（`Toss`）。手卡没有这样的卡的话什么都不做。
@@ -1969,6 +2032,10 @@ inductive More where
   /-- 以场上 1 只满足 `f` 的表侧表示怪兽为对象，处理的时候对它什么都不做：后半句按那只怪兽选卡（`Kin.tie`）。
   `cap` 是 `some n` 的话现在的攻击力要在 `n` 以下（机械复制术：500）。机械复制术、急袭猛禽-呼唤、对手登场！ -/
   | aim (f : MonsterFilter) (cap : Option Nat := none)
+  /-- 选 1 张卡，在 `ws` 这几种处理里选一种（「加入手卡或者特殊召唤」）：选的是 `Target.altAt k t`，第 `k` 种处理选 `t`；选好之后
+  这一环换成那一种处理的效果（`Link.steer`、`Way.effect`）。魔妖回天（加入手卡或者送去墓地）、光翼之龙（加入手卡，自己场上有
+  「霸王龙 扎克」的话也可以特殊召唤） -/
+  | either (ws : List Way)
   deriving Repr, DecidableEq
 
 /-- 以怪兽为对象的（`Effect.aims`）：叠放、取除素材的对象 -/
@@ -1981,6 +2048,7 @@ def More.aims : More → Bool
 /-- 结算时会让局面「变大」吗（`Under.gains`） -/
 def More.gains : More → Bool
   | .stack k => k.what.gains
+  | .either ws => ws.any Way.gains
   | _ => false
 
 /-- 发动效果的怪兽自己可以多攻击的方法（`Effect.strikes`） -/
@@ -2428,6 +2496,7 @@ def Effect.growth (e : Effect) : Nat :=
   | .fusion _ m => 86 * maxSunk * m.sinks.toNat
   -- 每只怪兽最多 +8，每一方最多 7 只（`State.hideAll`）
   | .toFaceDown h => if h.who.single then 82 else 112
+  | .more m => 86 * m.gains.toNat
   | _ => 82 * (!e.safe).toNat
 
 /-- 怪兽的效果 `e` 发动一次用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；每次在预算里算 90，放得下结算时
@@ -2439,6 +2508,7 @@ def Effect.units (e : Effect) : Nat := (e.growth + 85) / 86
 （包括任意数量的 `swarm`）、融合召唤、从额外卡组特殊召唤（`fromExtra`）、仪式召唤、特殊召唤衍生物 -/
 def Effect.spSummons : Effect → Bool
   | .reborn .. | .summonCard .. | .fusion .. | .fromExtra .. | .ritual .. | .tokens .. | .swarm _ => true
+  | .more (.either ws) => ws.any Way.calls
   | _ => false
 
 /-- 怪兽在场上被用来召唤别的怪兽的方法（`TrigWhen.material`；ygopro 的 `EVENT_BE_MATERIAL` 的 `REASON_*`） -/
@@ -2693,6 +2763,9 @@ structure Follow where
   deck : Nat := 0
   /-- 场上满足这些条件（`Control.holds`）的话才处理后半句（处理后半句的时候看）。同调贪欲（场上有 3 只以上同调怪兽） -/
   ifs : List Control := []
+  /-- 墓地满足这些条件（`GraveCond.holds`）的话才处理后半句（处理后半句的时候看，发动的这张卡还不在墓地：`State.graveNow`）。
+  「闪刀」魔法卡（自己墓地有 3 张以上的魔法卡） -/
+  piles : List GraveCond := []
   /-- 发动时自己的手卡（不算发动的卡）要有满足它的卡。暗黑界之雷（1 张）、暗黑界的援军（恶魔族怪兽） -/
   hand : Option CardFilter := none
   /-- 发动时自己的卡组要有和对象同名的卡。世代交替 -/
@@ -2869,6 +2942,13 @@ inductive TrigEffect where
   | more (m : More)
   deriving Repr, DecidableEq
 
+/-- 选了这种处理的话是什么效果（`Link.steer`） -/
+def Way.trig (w : Way) : TrigEffect :=
+  match w.to with
+  | .add g => .search w.f false g
+  | .send => .dump w.f
+  | .call src pos => .summonCard src w.f pos
+
 def TrigEffect.toEffect : TrigEffect → Effect
   | .draw n => .draw n
   | .gainLP n => .gainLP n
@@ -2940,6 +3020,9 @@ def TrigEffect.safe (e : TrigEffect) : Bool := e.toEffect.safe
 
 /-- 发动一次用掉多少「会让局面变大的效果」的次数（`Effect.units`） -/
 def TrigEffect.units (e : TrigEffect) : Nat := e.toEffect.units
+
+/-- 选了这种处理的话是什么效果 -/
+def Way.effect (w : Way) : Effect := w.trig.toEffect
 
 /-- 诱发效果的发动条件（ygopro 脚本的 `SetCondition`）：发动的时候成立才能发动（`State.trigCond`）。
 自己、对方场上怪兽的只数都包括里侧表示的（ygopro 的 `GetFieldGroupCount`）；「有……怪兽」只看表侧表示的 -/
@@ -4117,19 +4200,6 @@ structure Burial where
 def Burial.units (b : Burial) : Nat :=
   1 + b.effect.units + b.rise.isSome.toNat + (b.follow.any Follow.picks).toNat + (!b.cost.free).toNat
 
-/-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡
-有 `least` 张以上，`most` 不是 `none` 的话最多那么多张 -/
-structure GraveCond where
-  opp : Bool := false
-  f : CardFilter := { sort := .any }
-  /-- 墓地墓地的怨恨（对方墓地 8 张以上） -/
-  least : Nat := 0
-  /-- 狡猾的落穴（自己墓地没有陷阱卡：`some 0`） -/
-  most : Option Nat := none
-  /-- 同名卡只算 1 张（「卡名不同的」）。红莲地带的飞鹰 -/
-  names : Bool := false
-  deriving Repr, DecidableEq
-
 /-- **「……的场合才能把这个效果发动和处理」**（`MonsterSpec.need`、`Card.need`，`Need.ok`）：发动时要满足（支付代价之前看），
 轮到这一环结算时再看一次，这时不满足的话效果不处理（`State.needOff`；发动没有被无效，代价照样付了）。
 只写在只有一个要发动的效果的卡上（怪兽看别的卡的持续效果不管） -/
@@ -4309,6 +4379,9 @@ structure MonsterSpec where
   「不能用别的方法特殊召唤」的还有 `noSpecial`（假面英雄、邪心英雄、狂暴死龙）；「首先必须用……特殊召唤」的没有：
   那样特殊召唤过一次之后，可以用别的效果特殊召唤（鹰身女郎三姐妹、墙壁之影，`nomi`、`Card.proper`） -/
   only : Option String := none
+  /-- 「自己对「这个卡名」1 回合只能有 1 次特殊召唤」：这回合已经特殊召唤过同名怪兽（`Player.specials`；召唤被无效的不算）的话
+  不能特殊召唤（`Player.spSpent`；ygopro 的 `SetSPSummonOnce`）。闪刀姬-燎里 -/
+  spOnce : Bool := false
   /-- 仪式怪兽：不能通常召唤、盖放；只能用仪式魔法的效果仪式召唤（`Effect.ritual`）。正规仪式召唤过、之后送去墓地或者
   除外的话（`Card.proper`）可以用别的效果特殊召唤。混沌战士、黑混沌之魔术师、假面魔兽 鬼面修道士 -/
   ritual : Bool := false
@@ -5941,6 +6014,12 @@ def Card.sole (c : Card) : Sole :=
   | .monster spec => spec.sole
   | _ => .any
 
+/-- 「1 回合只能特殊召唤 1 次」（`MonsterSpec.spOnce`） -/
+def Card.spOnce (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.spOnce
+  | _ => false
+
 /-- 卡名当作 `n` 使用的样子（`none`：不变） -/
 def Card.called (c : Card) (n : Option String) : Card :=
   match n, c.kind with
@@ -6023,13 +6102,14 @@ def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
   { level := t.level, atk := t.atk, dfn := t.dfn, race := t.race, attr := t.attr, normal := true }
 
 /-- 衍生物当作卡（特殊召唤的记录 `Player.specials`、`State.maySpecial` 用） -/
-def TokenSpec.card (t : TokenSpec) : Card := { name := t.name, kind := .monster t.spec }
+def TokenSpec.card (t : TokenSpec) : Card := { name := t.name, kind := .monster t.spec, series := t.series }
 
 /-- 特殊召唤的一只衍生物：表侧守备表示，编号 `id`；`foreign` 为真时持有者是控制者的对手（竹头木屑）。
 守备表示的衍生物这回合不能攻击，记作攻击次数用完了（见 `Basic.lean` 开头的「简化」） -/
 def TokenSpec.monster (t : TokenSpec) (id : Nat) (foreign : Bool) : Monster :=
   { id, name := t.name, spec := t.spec, pos := .defense, attacks := 2, summoned := true, foreign,
-    token := true, noTribute := t.noTribute, sp := some .other }
+    token := true, noTribute := t.noTribute || t.noRelease, noRelease := t.noRelease, sp := some .other,
+    series := t.series }
 
 /-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。
 二重怪兽是还没有再度召唤的样子（`Monster.doze`），要摆已经再度召唤的用 `Monster.wake` -/
