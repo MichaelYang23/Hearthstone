@@ -761,22 +761,68 @@ SPELL_TEMPLATES = [
      lambda m: (".sweep { monsters := true }", f".discard {m[1]}")),
     (r"Destroy all Spell and Trap Cards on your side of the field\. Increase your Life Points by the number of "
      r"destroyed cards x (\d+) points\.", lambda m: f".sweep {{ opp := false, gain := {m[1]} }}"),
-    # "Return all Set Spells and Traps on the field to the hand." (`Effect.bounceSets`): Hey, Trunade!. Giant Trunade
-    # (face-up ones too) is left out: a returned face-up card can be activated again, which the turn bound cannot pay.
+    # "Return all Set Spells and Traps on the field to the hand." (`Effect.bounceSets`): Hey, Trunade!. Face-up cards
+    # too (they can be activated again, `Effect.units`) or monsters: `Sweep.back`. Giant Trunade, Sound the
+    # Retreat!, Burst Return (`c:IsFaceup() and c:IsSetCard(0x3008) and not c:IsCode(58932615)`)
     (r"Return all Set Spells and Traps on the field to the hand\.", lambda m: ".bounceSets true true"),
+    (r"Return all Spell and Trap Cards on the field to the hand\.", lambda m: sweep_back()),
+    (r"Return all monsters you control to the hand\.", lambda m: sweep_back("opp := false", MONSTERS_ONLY)),
+    (r'Return all face-up "([^"]+)" monsters on the field to the hand, except "([^"]+)"\.',
+     lambda m: sweep_back("faceDown := false", MONSTERS_ONLY, f"mon := some {series_monsters(m[1])[:-2]}, notNames := "
+                          f"[{name_zh(m[2])}] }}")),
     (r"Target 1 Spell/Trap on the field; destroy that target\.",
      lambda m: ".removeSpellTrap false"),
     (r"Pay (\d+) LP, then target 1 Spell/Trap on the field; banish it\.",
      lambda m: (".removeSpellTrap true", f".payLP {m[1]}")),
 ]
 
+# `Sweep.back`: "return all ... to the hand", "shuffle all ... into the Deck"
+MONSTERS_ONLY = "monsters := true, f := {}"
+
+
+def sweep_back(*fields: str, deck: bool = False) -> str:
+    """The `Effect.sweep` (or `TrigEffect.sweep`) that returns the cards to the hand or the Deck."""
+    return ".sweep { " + ", ".join((*fields, f"back := some {'true' if deck else 'false'}")) + " }"
+
+
 # Normal and Counter Traps: the second item gives the `Trigger` and the `Effect`, and optionally
 # the `Cost`. As for spells, the whole English text must match.
 ATTACK = r"(?:When|If) an opponent's monster declares an attack: "
+FOE_ATTACKERS = "mon := some { defense := some false }"
 TRAP_TEMPLATES = [
     (ATTACK + TOP_DESTROY, lambda m: ("(.attack false)", top_effect(m))),
     (ATTACK + r"Destroy all your opponent's Attack Position monsters\.",
      lambda m: ("(.attack false)", ".massRemoval true false")),
+    # Storming Mirror Force, Drowning Mirror Force (a direct attack): `c:IsAttackPos()`, at least one
+    (ATTACK + r"Return all your opponent's Attack Position monsters to the hand\.",
+     lambda m: ("(.attack false)", sweep_back("mine := false", MONSTERS_ONLY, FOE_ATTACKERS))),
+    (r"When an opponent's monster declares a direct attack: Shuffle all your opponent's Attack Position monsters into "
+     r"the Deck\.", lambda m: ("(.attack true)", sweep_back("mine := false", MONSTERS_ONLY, FOE_ATTACKERS, deck=True))),
+    # A Major Upset: the Tributed monster is face-up and in Attack Position, the others are face-up with
+    # `IsSummonType(SUMMON_TYPE_SPECIAL)`, of either player
+    (r"Tribute 1 face-up Attack Position Level (\d+) or lower monster; return all Level (\d+) or higher Special "
+     r"Summoned monsters to the hand\.",
+     lambda m: (".free", sweep_back("faceDown := false", MONSTERS_ONLY,
+                                    f"mon := some {{ minLevel := {m[2]}, came := .special }}"),
+                f".tribute 1 {{ minLevel := 1, maxLevel := {m[1]}, defense := some false }}")),
+    # End of the Battle Phase (`Effect.noAttacks` with `over`: `Duel.SkipPhase`). D - Fortune
+    (r"When your opponent declares a direct attack: Banish 1 (\"[^\"]+\") monster from your (?:GY|Graveyard); end the "
+     r"Battle Phase\.",
+     lambda m: ("(.attack true)", ".noAttacks true", f".banishGY 1 {strict_filter(m[1])}")),
+    # Heraldry Change (the first half; `FOLLOWS`)
+    (ATTACK + r"Special Summon 1 (\"[^\"]+\") monster from your hand\.",
+     lambda m: ("(.attack false)", f".summonCard .hand {strict_filter(m[1])} none")),
+    # Kid Guard (the first half; `FOLLOWS`): any "Hero Kid" of yours, no target
+    (ATTACK + r"Tribute 1 (\"[^\"]+\"); negate the attack\.",
+     lambda m: ("(.attack false)", ".negateAttack false .none false", spell_tribute("1", m[1]))),
+    # "When a monster declares an attack" (`Trigger.attack` with no side): the turn player's own attack too. Jelly
+    # Cannon (a face-down target too), Orcustrated Attack
+    (r"When a monster declares an attack: Target 1 monster on the field; shuffle it into the Deck\.",
+     lambda m: ("(.attack false none)", ".bounceCards [{ spellTraps := false }] false true")),
+    (r'When a monster declares an attack: Tribute 1 "([^"]+)" or "([^"]+)" monster, then target 1 monster your '
+     r"opponent controls; banish it\.",
+     lambda m: ("(.attack false none)", destroy_target(None, "monster", "your opponent controls", verb="banish"),
+                f".tribute 1 {{ series := {series_one(m[1])}, orSeries := {series_one(m[2])}, faceDown := true }}")),
     # Quaking Mirror Force and Floodgate Trap Hole (`HideWho.fresh`: `Duel.SetTargetCard(eg)` without
     # EFFECT_FLAG_CARD_TARGET, the Summoned monsters still face-up): EFFECT_CANNOT_CHANGE_POSITION on the monsters
     # turned face-down (`Hide.stuck`)
@@ -2438,8 +2484,8 @@ SPELL_TEMPLATES += [(HAND_COST, hand_cost_spell)]
 # GY as the cost (the scripts: `SelectMatchingCard` from LOCATION_GRAVE, then `Remove(g,POS_FACEUP,REASON_COST)`), in
 # front of an effect that a spell without a cost can have (the rest of the text). Gagagadraw, Creeping Darkness, Deep
 # Sea Aria, Reptilianne Spawn. "If you have 7 or more DARK monsters in your GY: Banish 5 DARK monsters from your GY"
-# (a condition on the same kind of cards, `need`): The Beginning of the End. Only Normal Spells (`classify_spell`):
-# they are always Chain Link 1, so no link on the chain targets a card in the GY whose position the cost would change.
+# (a condition on the same kind of cards, `need`): The Beginning of the End. On a chain (Traps, Quick-Play Spells) the
+# links below keep their targets in the GY (`State.chainShift`).
 GY_COST = (r"(?:If you have (\d+) or more (.+?) in your (?:GY|Graveyard): )?"
            r"Banish (\d+) (.+?) from your (?:GY|Graveyard); (.+)")
 
@@ -2562,10 +2608,18 @@ def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
 
 
 SPELL_TEMPLATES += [
+    # Majespecter Storm (`Effect.bounceCards` with `deck`, a face-down target too)
+    (r"Tribute (\d+) (.+?), then target 1 monster your opponent controls; shuffle it into the Deck\.",
+     lambda m: (".bounceCards [{ spellTraps := false, side := some .opp }] false true", spell_tribute(m[1], m[2]))),
     (TRIBUTE_COST, tribute_cost_spell), (MILL_COST, mill_cost_spell),
     # Gemini Spark (a target chosen after the Tribute, not an Equip Card of the Tributed monster, which is gone then)
     (r"Tribute (\d+) (.+?), then target 1 " + DESTROY_DRAW_WHAT,
      lambda m: (destroy_target(m[3], m[4], m[5], draw=m[6]), spell_tribute(m[1], m[2]))),
+    # Get Out!: `IsSummonLocation(LOCATION_EXTRA)`, both targets on activation, on resolution the ones that are left
+    (r"Target 2 monsters your opponent controls that were Special Summoned from the Extra Deck; shuffle them into the "
+     r"Deck\.",
+     lambda m: ".bounceCards [" + ", ".join(["{ spellTraps := false, side := some .opp, came := .extra }"] * 2)
+     + "] false true"),
     # Unleash Your Power! (`Effect.rouse`): no target, but only the monsters that were there when it was activated (the
     # script uses `SetTargetCard` and `IsRelateToEffect`); the End Phase sentence is left out (`in_turn`)
     (r"All Gemini monsters that were on your side of the field when this card was activated are treated as Effect "
@@ -3284,6 +3338,11 @@ def immune_pump(by: str, f: str = "{}", *more: str) -> str:
     return ".pump { " + ", ".join(fields + list(more) + [f"immune := some {immune_rec(by)}"]) + " }"
 
 
+def series_one(name: str) -> str:
+    """`some "<archetype>"`."""
+    return series_monsters(name).removeprefix("{ series := ").removesuffix(" }")
+
+
 def series_mine(name: str) -> str:
     """The `MonsterFilter` of your own monsters of an archetype."""
     return series_monsters(name).removesuffix(" }") + ", side := some .mine }"
@@ -3367,6 +3426,13 @@ HAND_TRAP_TEMPLATES += [
      lambda m: ("(.foeTurn false)", ".pump { f := { side := some .opp, fx := true }, n := 0, negate := true }")),
 ]
 HAND_TRAP_CONDS += [
+    # Bujingi Crow: `Duel.NegateAttack()`, then half the ATK of the attacker (`math.floor`), no target; sent, not
+    # discarded (`Card.sendCost`)
+    (rf"When a ({RACE_RE})-Type (\"[^\"]+\") monster you control is targeted for an attack by an opponent's monster: "
+     r"You can send this card from your hand to the (?:GY|Graveyard); negate the attack, and if you do, inflict damage "
+     r"to your opponent equal to half the attacker's ATK\.",
+     lambda m: (f"(.targeted {lean_filter(m[1], series=series_one(m[2].strip(chr(34))))})",
+                ".negateAttack false .half false", ("", ", sendCost := true", ""))),
     # Rose Archer: `IsExistingMatchingCard` of a face-up Plant monster when it is activated
     (r"When your opponent activates a Trap Card while (you control an? [A-Z][a-z]+ monster) \(Quick Effect\): You can "
      r"send this card from your hand to the GY; negate the activation, and if you do, destroy it\.",
@@ -3502,6 +3568,9 @@ BATTLE_LOST_EFFECTS = [
      lambda m: f".summonCard .handOrDeck {spell_filter(m)} none"),
     (r'Special Summon 1 "([^"]+)" from your hand\.', lambda m: f".summonCard .hand {name_filter(m[1])} none"),
     (r"Gain Life Points equal to the original ATK of the destroyed monster\.", lambda m: ".lost (.atk false) true"),
+    # Liberty at Last!: still face-up on resolution (`c:IsFaceup() and c:IsRelateToEffect(e)`)
+    (r"Target 2 face-up monsters on the field; shuffle those targets into the Deck\.",
+     lambda m: ".bounceCards [" + ", ".join(["{ spellTraps := false, faceDown := false }"] * 2) + "] false true"),
     (TALLY_DAMAGE, lambda m: tally(m[1], m[2])),
 ]
 
@@ -3654,6 +3723,9 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", ".destroyMonster { side := some .opp, faceDown := true }")),
     (r"FLIP: Target 1 Spell/Trap(?: Card)? on the field; destroy (?:it|that target)\.",
      lambda m: trig(".flip", ".destroySpellTrap")),
+    # Evilswarm Azzathoth: `IsSummonType(SUMMON_TYPE_SPECIAL)`, a face-down one too (`FieldFilter.came`)
+    (r"FLIP: Target 1 Special Summoned monster on the field; shuffle that target into the Deck\.",
+     lambda m: trig(".flip", ".bounceCards [{ spellTraps := false, came := .special }] false true")),
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
     # "FLIP: Inflict 400 damage to your opponent for each card in their hand." (`TrigEffect.tally`, see TALLY_WHAT): the
@@ -4136,6 +4208,9 @@ MONSTER_TRIGGER_TEMPLATES += [
      lambda m: trig(".flipSummoned", ".destroyMonster { side := some .opp, faceDown := true }")),
     (FLIP_SUMMONED + r"Target 1 (Spell/Trap)(?: Card)? (your opponent controls); destroy (?:it|that target)\.",
      lambda m: trig(".flipSummoned", destroy_target(None, m[1], m[2], trigger=True))),
+    # Guardian Sphinx
+    (FLIP_SUMMONED + r"Return all monsters your opponent controls to the hand\.",
+     lambda m: trig(".flipSummoned", sweep_back("mine := false", MONSTERS_ONLY))),
 ]
 # Several targets in the GY banished together (GRAVES, `GraveTo.banish`): "target up to 2 cards in your opponent's GY;
 # banish them", "Target up to 5 cards in any GY(s); banish them." The scripts select 1 to N of them
@@ -4181,6 +4256,9 @@ TRIG_WHEN = [
     # looks for a match among the Tributes (`c:GetMaterial():IsExists(...)`, one is enough). Tiger Dragon, Genex Army,
     # Armoroid.
     (rf"(?P<wi>When|If) this card is Tribute Summoned by Tributing (?:a|at least 1) {MATERIAL_WHO} monster(?::|,) ",
+     lambda m: f"(.raised {strict_filter(m['mw'])})"),
+    # Swift Birdman Joe
+    (rf"(?P<wi>If) you Tribute Summon this card by Tributing an? {MATERIAL_WHO} monster, ",
      lambda m: f"(.raised {strict_filter(m['mw'])})"),
     (r"(?P<wi>When|If) this card is Normal (?:Summoned )?or Flip Summoned(?::|,) ", lambda m: "(.summoned true)"),
     # "When this card is Normal Summoned or flipped face-up:" (`TrigWhen.summonedOrFlip`): EVENT_SUMMON_SUCCESS and
@@ -4509,6 +4587,15 @@ TRIG_DOES = [
     (rf"(?P<opt>[Yy]ou can add) 1 Spirit monster from your Deck to your hand{EXCEPT}\.",
      lambda m: f".search {card_filter(only='some .spirit', **excepts(m))} false"),
     (r"(?P<opt>Return) all Set Spells/Traps on the field to the hand\.", lambda m: ".bounceSets true true"),
+    # Byser Shock (Set monsters too), Mist Valley Executor, Stinging Swordsman (`c:GetSequence()<5`: not a Field
+    # Spell), Swift Birdman Joe
+    (r"(?P<opt>Return) all Set cards on the field to the hand\.",
+     lambda m: sweep_back("monsters := true", "faceUp := false")),
+    (r"(?P<opt>Return) all face-up Spells and Traps from the field to the hand\.",
+     lambda m: sweep_back("faceDown := false")),
+    (r"(?P<opt>Return) all face-up cards in your opponent's Spell & Trap Card Zones to the hand\.",
+     lambda m: sweep_back("mine := false", "faceDown := false", "noField := true")),
+    (r"(?P<opt>[Rr]eturn) all Spell and Trap Cards on the field to the owners' hands\.", lambda m: sweep_back()),
     # Jurrac Meteor
     (r"(?P<opt>Destroy) all cards on the field\.", lambda m: ".sweep { monsters := true }"),
     # "Destroy all Spells and Traps on the field." (Gigantes), "... your opponent controls."
@@ -4694,6 +4781,9 @@ BIG_DOES = [
     # out: its script checks at resolution that the opponent still controls the target.
     (rf"[Tt]arget 1 {BIG_FIELD}; return (?:it|that target) {BIG_HAND}\.", lambda m: f".bounce {big_field(m)}"),
     (rf"[Ss]elect 1 {BIG_FIELD} and return it {BIG_HAND}\.", lambda m: f".bounce {big_field(m)}"),
+    # `Duel.SendtoDeck(tc,nil,SEQ_DECKSHUFFLE,REASON_EFFECT)`
+    (rf"[Tt]arget 1 {BIG_FIELD}; shuffle (?:it|that target) into the Deck\.",
+     lambda m: f".bounceCards [{big_field(m)}] false true"),
     # "target up to 2 monsters on the field; return those targets to the hand." (`TrigEffect.bounceCards`):
     # Penguin Soldier, Mist Wurm (up to 3 cards the opponent controls)
     (r"[Tt]arget up to (?P<bk>[23]) (?P<bm>cards|monsters|Spells/Traps) (?P<bw>on the field|your opponent controls); "
@@ -5403,6 +5493,11 @@ def ign_any(cost, does):
 
 
 IGNITION_TEMPLATES += [ign_any(c, d) for c in IGN_COSTS for d in BIG_DOES + IGN_MORE]
+IGNITION_TEMPLATES += [
+    # Lady Ninja Yae
+    (rf"By discarding (\d) ({ATTR_RE} monster) from your hand to the Graveyard, return all Spell and Trap Cards on "
+     r"your opponent's side of the field to the owner's hand\.",
+     lambda m: ign(f".trig ({sweep_back('mine := false')})", ign_discard(m[1], m[2])))]
 # A second attack for a target (`Pump.twice`, see TWICE_SOLO): the scripts' condition `Duel.IsAbleToEnterBP()`, a
 # face-up target you control without EFFECT_EXTRA_ATTACK. Daigusto Phoenix, Blade Armor Ninja, Melomelody the Brass
 # Djinn, Shark Fortress.
@@ -7068,6 +7163,11 @@ EQUIP_TEMPLATES = [
                                  "faceDown := true }")),
 ]
 FIELD_TEMPLATES = [
+    # Hexatellarknight: both fields (`c:GetOverlayCount()*200`)
+    (r'Each "([^"]+)" Xyz Monster gains (\d+) ATK and DEF for each Xyz Material attached to it\.',
+     lambda m: {"effect": ".nothing", "auras": [
+         f".flux {{ f := {series_monsters(m[1])[:-2]}, type := some .xyz }}, atkUp := {m[2]}, defUp := {m[2]}, "
+         "per := some { f := {}, me := true, sum := some (.mats { sort := .any }) } }"]}),
     (rf"All ({RACES_RE}|{ATTR_RE}) monsters on the field gain (\d+) ATK/DEF(?:, also all ({RACES_RE}) "
      r"monsters on the field lose (\d+) ATK/DEF)?\.",
      lambda m: field((m[1], int(m[2]), 0, int(m[2]), 0),
@@ -7212,6 +7312,7 @@ TRIGGER_ZH = {
     ".spellActivated": "魔法卡发动时", ".summonEffect": "通常召唤时发动的怪兽效果发动时",
     ".main": "自己的主要阶段（从手卡发动的起动效果）",
     "(.foeTurn false)": "对方的主要阶段", "(.foeTurn true)": "对方的战斗阶段",
+    "(.attack false none)": "怪兽宣言攻击时（自己的怪兽也算）",
 }
 
 
@@ -9506,9 +9607,11 @@ GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False)
               "During either player's turn": (".free", False),
               "When an opponent's monster declares an attack": ("(.attack false)", False),
               "During your opponent's turn": (".free", False)}
-GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".graves ", ".search ", ".dump ", ".reborn ",
-                 ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ", ".fusion ", ".fromExtra ",
-                 ".more ")
+GRAVE_EFFECTS = (".noAttacks ", ".relief ", ".jam ", ".destroyCard ", ".recover ", ".graves ", ".search ", ".dump ",
+                 ".reborn ", ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ", ".fusion ",
+                 ".fromExtra ", ".more ")
+# Quick effects in the GY at a time of the opponent's turn (`GraveFx.trigger`): Electromagnetic Turtle
+GRAVE_TIMES = {"During your opponent's Battle Phase (Quick Effect)": "(.foeTurn true)"}
 
 
 def gy_who(what: str, exc: str | None = None) -> str:
@@ -9531,6 +9634,7 @@ def gy_who(what: str, exc: str | None = None) -> str:
 # The effects of GY effects that no Normal Spell has: Phantom Beast Thunder-Pegasus (EVENT_ATTACK_ANNOUNCE, the attacker
 # controlled by the opponent; at resolution only `tc:IsRelateToEffect(e)`)
 GRAVE_TEMPLATES = [
+    (r"End the Battle Phase\.", lambda m: ".noAttacks true"),
     (r'Target 1 "([^"]+)" monster you control; that monster you control cannot be destroyed by battle this turn\.',
      lambda m: ".ward (.one " + series_monsters(m[1]).removesuffix(" }") + ", side := some .mine } false) "
      "[{ battle := true }]"),
@@ -9698,8 +9802,8 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
         if rest and end.startswith(" You can only use each effect"):
             rest += f' You can only use this effect of "{en}" once per turn.'
         return rest, fx
-    cond = None
-    if m["if"]:
+    cond, time = None, GRAVE_TIMES.get(m["if"])
+    if m["if"] and not time:
         for pat, make in GRAVE_IF:
             if x := re.fullmatch(pat, m["if"]):
                 cond = make(x)
@@ -9739,7 +9843,8 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
             return text, None
     # The scripts of the Traps register a quick effect (EVENT_FREE_CHAIN), but not after "During your Main Phase"
     quick = c["cardType"] == "Trap" and not (m["if"] or "").startswith("During")
-    fx = {"trigger": ".free" if quick else ".main", "effect": effect, "cost": cost, "notFresh": bool(m["fresh"]),
+    fx = {"trigger": time or (".free" if quick else ".main"), "effect": effect, "cost": cost,
+          "notFresh": bool(m["fresh"]),
           "once": False, "myTurn": False, "cond": cond} | more | fields
     if half:
         fx["follow"] = lean_follow(half, effect)
@@ -10007,6 +10112,10 @@ FIELD_TRIG_WHEN = [
     (r"(?P<pre>If) your opponent's monster attacks a monster you control: ", lambda m: ".foeAttack"),
     (rf"{WATCH_EACH} an opponent's monster declares an attack(?: while you control (?P<dn>\d+) or more face-up Defense "
      r"Position monsters)?: ", lambda m: ".foeAttack"),
+    # Insect Neglect; Hexatellarknight (EVENT_BE_BATTLE_TARGET)
+    (r"(?P<pre>When) your opponent's monster declares an attack: ", lambda m: ".foeAttack"),
+    (r'(?P<pre>When) an? (?P<who>"[^"]+") Xyz Monster you control is targeted for an attack: ',
+     lambda m: f".targeted {boost_filter(m['who'], type='some .xyz')} none"),
 ]
 FIELD_TRIG_DOES = [
     (r"[Ii]nflict (\d+) damage to your opponent\.", lambda m: f".damage {m[1]} 0"),
@@ -10023,6 +10132,21 @@ FIELD_TRIG_DOES = [
     # `Duel.ChangeAttackTarget(nil)`: Astral Barrier; a target and `Duel.NegateAttack()`: Double Defender
     (r"You can make the attack a direct attack instead\.", lambda m: ".redirect .direct"),
     (r"You can target the attacking monster; negate that attack\.", lambda m: ".negateAttack true"),
+    (r"You can negate (?:the|that) attack\.", lambda m: ".negateAttack"),
+]
+# The quick effects (EFFECT_TYPE_QUICK_O) that a face-up Continuous Trap has at an attack declaration: (trigger, cost,
+# effect, flags of `FieldFx`). Firewall (EVENT_ATTACK_ANNOUNCE, a direct attack, no target), Lightsworn Barrier
+# (EVENT_BE_BATTLE_TARGET, the attacking monster is the target; `EFFECT_COUNT_CODE_CHAIN`: once per Chain for each
+# copy). Firewall's condition is `not e:GetHandler():IsStatus(STATUS_CHAINING)`: once per Chain as well, and not while
+# the card itself is being activated.
+FIELD_QUICK = [
+    (r"When your opponent declares a direct attack: You can banish (\d) (.+?) in your (?:GY|Graveyard); negate the "
+     r"attack\.",
+     lambda m: ("(.attack true)", f".banishGY {m[1]} {cost_filter(m[2])}", ".negateAttack false .none false",
+                {"chainSelf", "apart"})),
+    (r'When an? "([^"]+)" monster you control is targeted for an attack: You can send the top (\d) cards of your Deck '
+     r"to the (?:GY|Graveyard), then target the attacking monster; negate the attack\.",
+     lambda m: (f"(.targeted {series_monsters(m[1])})", f".mill {m[2]}", ".negateAttack false .none", {"chainSelf"})),
 ]
 # Sargasso the D.D. Battlefield: `Duel.SetTargetPlayer(eg:GetFirst():GetSummonPlayer())`, written as two effects, one
 # for the Summons of each player
@@ -10047,7 +10171,19 @@ def watch_summon(how: str, f: str) -> str:
 
 def field_trig(x: str) -> list[dict]:
     """The trigger effects (`FieldTrig`, as dicts) of the sentence `x` of a Continuous or Field Spell or a Continuous
-    Trap (FIELD_TRIG_WHEN with FIELD_TRIG_DOES, or FIELD_TRIG_BOTH); none if it is something else."""
+    Trap, also with a cost ("When ...: You can <cost>; <effect>", `FieldTrig.cost`, as in `trig_pays`)."""
+    if out := field_trig_plain(x):
+        return out
+    for y, cost in trig_pays(x):
+        out = field_trig_plain(y)
+        if out and all("optional" in t["flags"] for t in out):
+            return [dict(t, cost=cost) for t in out]
+    return []
+
+
+def field_trig_plain(x: str) -> list[dict]:
+    """`field_trig` without a cost (FIELD_TRIG_WHEN with FIELD_TRIG_DOES, or FIELD_TRIG_BOTH); none if it is something
+    else."""
     if m := re.fullmatch(FIELD_TRIG_BOTH, x):
         return [{"when": f".summon {{ f := {{ side := some {side} }}, hows := [.xyz] }}", "effect": e, "flags": set()}
                 for side, e in ((".mine", f".damage 0 {m[1]}"), (".opp", f".damage {m[1]} 0"))]
@@ -10129,6 +10265,9 @@ def field_fx_of(c: dict, text: str) -> tuple[str, list[dict]]:
                 trigs = [dict(t, flags=t["flags"] | {"nameOnce"}) for t in trigs]
             out += trigs
             continue
+        if trap and (quick := match_template(FIELD_QUICK, x)):
+            out.append(dict(zip(("trigger", "cost", "effect", "flags"), quick), send=False))
+            continue
         m = re.fullmatch(FIELD_FX_RE, x)
         if trap and not m and re.search(r"\b[Ww]hen .+ activated\b", x):
             try:
@@ -10181,7 +10320,8 @@ def lean_field_trig(t: dict) -> str:
     return (f'{{ when := {t["when"]}, effect := {t["effect"]}'
             + "".join(f", {k} := true" for k in ("optional", "canMiss", "once", "nameOnce", "noHand", "damage")
                       if k in t["flags"])
-            + (t["ifControl"][0] if t.get("ifControl") else "") + " }")
+            + (t["ifControl"][0] if t.get("ifControl") else "")
+            + (f', cost := {t["cost"]}' if t.get("cost") else "") + " }")
 
 
 def lean_field(f: dict) -> str:
@@ -10191,7 +10331,8 @@ def lean_field(f: dict) -> str:
             + (f', cost := {f["cost"]}' if f["cost"] else "") + (", send := true" if f["send"] else "")
             + "".join(f", {k} := true" for k in ("noMonsters", "oppMonsters", "still") if k in f["flags"]) + ctl
             + (f', time := {f["time"]}' if f.get("time") else "")
-            + "".join(f", {k} := true" for k in ("once", "nameOnce", "chainOnce") if k in f["flags"]) + " }")
+            + "".join(f", {k} := true" for k in ("once", "nameOnce", "chainOnce", "chainSelf", "apart")
+                      if k in f["flags"]) + " }")
 
 
 def field_zh(f: dict) -> str:
@@ -10200,14 +10341,16 @@ def field_zh(f: dict) -> str:
         limits = [("optional", "可以不发动"), ("canMiss", "会错过时点"), ("noHand", "自己没有手卡"),
                   ("once", "1 回合 1 次"), ("nameOnce", "按卡名 1 回合 1 次"), ("damage", "伤害步骤也能发动")]
         return "、".join([f'诱发效果：`{f["when"]}`'] + ([f["ifControl"][1]] if f.get("ifControl") else [])
-                        + [z for k, z in limits if k in f["flags"]])
+                        + [z for k, z in limits if k in f["flags"]]
+                        + (["代价：" + ign_cost_zh(f["cost"])] if f.get("cost") else []))
     when = "自己的主要阶段（起动效果）" if f["trigger"] == ".main" else \
         {None: "双方的回合", ".main": "双方的主要阶段",
          ".mainOrFoeBattle": "自己的主要阶段、对方的战斗阶段"}[f.get("time")] + "（诱发即时效果）"
     if f["trigger"] not in (".main", ".free"):
         when = trigger_zh(f["trigger"]) + "（诱发即时效果）"
     conds = [("noMonsters", "自己场上没有怪兽"), ("oppMonsters", "对方场上有怪兽"), ("still", "效果处理时也要满足")]
-    limits = [("once", "1 回合 1 次"), ("nameOnce", "按卡名 1 回合 1 次"), ("chainOnce", "按卡名同一连锁上 1 次")]
+    limits = [("once", "1 回合 1 次"), ("nameOnce", "按卡名 1 回合 1 次"), ("chainOnce", "按卡名同一连锁上 1 次"),
+              ("chainSelf", "这张卡同一连锁上 1 次"), ("apart", "发动这张卡的同时不能用")]
     return "、".join([when] + [z for k, z in conds if k in f["flags"]]
                      + ([f["ifControl"][2]] if f.get("ifControl") else []) + [z for k, z in limits if k in f["flags"]])
 
@@ -10408,7 +10551,7 @@ RISE_IN = r"(?:hand or (?:GY|Graveyard)|hand|GY|Graveyard)"
 RISE_ON = (r"(?P<pre>When|If) (?P<what>.+?)(?:: |, )[Yy]ou can (?:pay (?P<lp>\d+) LP; )?[Ss]pecial Summon this card"
            rf"(?: from (?:your|the) (?P<from>{RISE_IN}))?"
            r"(?: in (?:face-up |(?P<down>face-down (?=Defense)))?(?P<pos>Attack|Defense) Position)?"
-           r"(?P<does>,? (?:and if you do|then), .+?)?"
+           r"(?P<does>,? (?:and if you do, |then,? ).+?)?"
            + RISE_END.removesuffix(r"\.") + r"(?<!\.)\."
            r"(?P<ban2> If Summoned this way, banish (?:this card|it) when it leaves the field\."
            r"| If you do, remove this card from play when it is removed from the field\.)?"
@@ -10460,6 +10603,8 @@ RISE_ON_WHEN = [
      lambda m: f".lost {{ f := {hide_series(m['nm'])}, how := .struck, grave := true, home := true }}"),
 ]
 RISE_ON_DOES = [
+    # Battle Fader, Tasuke Knight
+    (r"end the Battle Phase", lambda m, c: ".endBattle"),
     # Ghostrick Specter: `Duel.IsPlayerCanDraw(tp,1)` in the target function too
     (r"draw (\d) cards?", lambda m, c: f".draw {m[1]}"),
     (r"gain Life Points equal to the damage you took", lambda m, c: ".hurtGain"),
@@ -10519,10 +10664,18 @@ def rise_on_match(c: dict, sent: str) -> dict | None:
         if where and where != g[1]:
             return None
         where, what = g[1], what[:g.start()]
+    # Tasuke Knight: `Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)==0` in the condition only
+    bare = re.search(rf", while you have no cards in your hand and this card is in (?:your|the) ({GY_RE})$", what)
+    if bare:
+        if where and where != bare[1]:
+            return None
+        where, what = bare[1], what[:bare.start()]
     what = re.sub(r"to the Graveyard$", "to the GY", re.sub(r" \(except during the Damage Step\)$", "", what))
     if not where:
         return None
     r = {"hand": "hand" in where, "grave": where != "hand"}
+    if bare:
+        r["cond"] = count_cond("{ sort := .any }", "myHand", 0, 0)
     try:
         for pat, make in RISE_ON_WHEN:
             if w := template_re(pat).fullmatch(what):
@@ -10531,7 +10684,7 @@ def rise_on_match(c: dict, sent: str) -> dict | None:
         else:
             return None
         effect, lure = ".gainLP 0", None
-        does = re.sub(r"^,? (?:and if you do|then), ", "", m["does"] or "")
+        does = re.sub(r"^,? (?:and if you do, |then,? )", "", m["does"] or "")
         if does == RISE_LURE:
             lure = "{ now := true, safe := true }" if m["safe"] else LURE_NOW
         elif m["safe"]:
@@ -10783,6 +10936,23 @@ WATCH_WHEN = [
     # Ghost Gardna: another monster (`c~=bt`; its own effect wants itself not to be the target already)
     (r"(?P<pre>When) a face-up monster you control is selected as an attack target, ",
      lambda m: ".targeted {} (some false)"),
+    # The attack declaration (`Watch.cost`, ATTACK_DOES): Naturia Butterfly, Number 39: Utopia Roots (either player's
+    # attack), Bravedrive (your attacking monster, `FieldWhen.declares`)
+    (r"(?P<pre>Once per turn, when|When) your opponent's monster declares an attack: ", lambda m: ".foeAttack false"),
+    (r"(?P<pre>When) any player's monster declares an attack: ", lambda m: ".foeAttack false true"),
+    (rf"(?P<pre>Once per turn, when|When) your ({RACE_RE}) monster declares an attack: ",
+     lambda m: f".declares {boost_filter(m[2])}"),
+]
+# What an effect of an attack declaration does to that attack or to the attacking monster (`FieldWhen.foeAttack`,
+# `FieldWhen.declares`)
+ATTACK_DOES = [
+    (r"[Yy]ou can negate (?:the|that) attack\.", ".negateAttack"),
+    # `a:IsFaceup() and a:IsType(TYPE_XYZ)`: `a:GetRank()*500`, on this card (EFFECT_UPDATE_ATTACK without an end)
+    (r"[Yy]ou can negate the attack, and if you negated an Xyz Monster's attack, this card gains ATK equal to that "
+     r"monster's Rank x (\d+)\.", lambda m: f".negateAttack false false (.rank {m[1]})"),
+    # The attacking monster if it is still face-up and in battle (`tc:IsRelateToBattle()`), no target
+    (r"[Yy]ou can that attacking monster gains (\d+) ATK, until the end of this turn\.",
+     lambda m: f".setStat {{ who := .fight {{ gain := some (.flat {m[1]}) }}, val := .same }}"),
 ]
 # "When this face-up Attack Position card is targeted for an attack: ..." (`FieldWhen.targeted`): a mandatory
 # EVENT_BE_BATTLE_TARGET trigger (EFFECT_TYPE_SINGLE) unless the text says "You can". `Watch.ready`: the condition
@@ -10792,6 +10962,8 @@ AIMED = (r"(?P<once>Once per turn, )?(?:[Ww]hen|[Ii]f) this "
          r"(?P<pos>face-up Attack Position |Attack Position |face-up )?"
          r"card is (?:targeted for an attack: |selected as an attack target, )")
 AIMED_DOES = [
+    # Krebons (the cost: `Watch.cost`)
+    (r"[Nn]egate the attack\.", ".negateAttack"),
     (r"[Cc]hange (?:it|this card) to Defense Position\.", ".selfPos { atk := true }"),
     (r"[Cc]hange (?:its battle position|the battle position of this card)\.",
      ".selfPos { atk := true, dfn := true }"),
@@ -10852,7 +11024,28 @@ OWN_ONLY = (".hurtGain", ".foe ", ".foe(", ".later", ".foeDo ", ".destroyFoe", "
 
 
 def watch_match(c: dict, x: str) -> dict | None:
-    """The `Watch` (as a dict) of the sentence `x` of the monster `c`, or None."""
+    """The `Watch` (as a dict) of the sentence `x` of the monster `c`, or None: also with a cost ("When ...: You can
+    <cost>; <effect>", `Watch.cost`, as in `trig_pays`) or with a second half (FOLLOWS, `Watch.follow`)."""
+    if w := watch_plain(c, x):
+        return w
+    for y, cost in trig_pays(x):
+        w = watch_plain(c, y)
+        if w and "optional" in w["flags"] and not w.get("lure"):
+            return dict(w, cost=cost)
+    y, half = follow_of(x)
+    w = watch_plain(c, y) if half else None
+    if w is None or w.get("lure"):
+        return None
+    if "optional" in w["flags"] and re.fullmatch(r"\.mill \d \d", w["effect"]):
+        w["effect"] += " true"      # `Duel.IsPlayerCanDiscardDeck` in the target function
+    try:
+        return dict(w, follow=lean_follow(half, w["effect"]))
+    except Unsupported:
+        return None
+
+
+def watch_plain(c: dict, x: str) -> dict | None:
+    """`watch_match` without a cost and a second half."""
     WATCH_ATTR[0] = "." + ATTR_LEAN[c["attribute"]] if c.get("attribute") else ""
     if w := aimed_match(x):
         return w
@@ -10866,8 +11059,9 @@ def watch_match(c: dict, x: str) -> dict | None:
         opt = body[:7].lower() == "you can"
         try:
             when = make(m)
+            does = ATTACK_DOES + TRIG_DOES if when.startswith((".foeAttack ", ".declares ")) else TRIG_DOES
             effect = next((e for b in (body, body[0].lower() + body[1:], body[0].upper() + body[1:])
-                           if (e := match_template(TRIG_DOES, b))), None)
+                           if (e := match_template(does, b))), None)
         except Unsupported:
             continue
         if effect is None or any(k in effect for k in OWN_ONLY):
@@ -10936,7 +11130,8 @@ def lean_watch(w: dict) -> str:
     """The `Watch` as a Lean structure instance."""
     return (f'{{ when := {w["when"]}, effect := {w["effect"]}'
             + "".join(f", {k} := true" for k in WATCH_FLAGS if k in w["flags"])
-            + (f', lure := some {w["lure"]}' if w.get("lure") else "") + " }")
+            + (f', lure := some {w["lure"]}' if w.get("lure") else "")
+            + (f', cost := {w["cost"]}' if w.get("cost") else "") + follow_field(w) + " }")
 
 
 def watch_row(c: dict) -> dict | None:
@@ -10961,7 +11156,8 @@ def watch_zh(w: dict) -> str:
              ("me", "只看这张卡自己"), ("attack", "这张卡是攻击表示"), ("ready", "发动时这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
     lure = {None: [], LURE_HALF: ["攻击对象转移为那只怪兽，攻击怪兽的攻击力变成一半"]}.get(
         w.get("lure"), ["攻击对象转移为那只怪兽，马上进行伤害计算"])
-    return "、".join([f'`{w["when"]}`'] + [z for k, z in names if k in w["flags"]] + lure)
+    pay = ["代价：" + ign_cost_zh(w["cost"])] if w.get("cost") else []
+    return "、".join([f'`{w["when"]}`'] + [z for k, z in names if k in w["flags"]] + lure + pay)
 
 
 def rise_row(c: dict) -> dict | None:
@@ -11575,6 +11771,14 @@ FOLLOWS = [
     # Kurivolt: a free zone and the monster in the Deck on activation
     (r'(?<=detach 1 material from it), and if you do, Special Summon 1 "([^"]+)" from your Deck',
      lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", seek=name_filter(m[1]), room="true")),
+    # Heraldry Change
+    (r", then end the Battle Phase", lambda m: (".fx (.noAttacks true)", {})),
+    # Kid Guard: the monster must be in the Deck on activation too, and it is added only if the attack was negated
+    (r'(?<=negate the attack), then add 1 ("[^"]+") monster from your Deck to your hand',
+     lambda m: pick(f"(.search {strict_filter(m[1])} false false)", seek=strict_filter(m[1]))),
+    # Naturia Butterfly: `Duel.DiscardDeck(tp,1,REASON_EFFECT)~=0`, then the attack that was declared
+    (r"(?<=of your Deck to the GY), and if you do, negate that attack",
+     lambda m: (".fx (.negateAttack false .none false) .attacker", {})),
     # Nimble Sunfish
     (r'\. Then, you can Special Summon 1 "([^"]+)" from your Deck',
      lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", may=True)),
@@ -11596,8 +11800,8 @@ def did_of(effect: str) -> str:
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
                        ("landed", ("reborn", "summonCard", "fusion", "fromExtra")), ("returned", ("graves",)),
-                       ("drew", ("search", "draw")), ("picked", ("dump",)), ("turned", ("repos",)),
-                       ("buried", ("sendMonster",)),
+                       ("drew", ("search", "draw", "mill")), ("picked", ("dump",)), ("turned", ("repos",)),
+                       ("buried", ("sendMonster",)), ("halted", ("negateAttack",)),
                        ("always", ("negateActivation",))):
         if head and head[1] in heads:
             return did
@@ -12392,7 +12596,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         # A hand trap with a condition on the field (`Card.ifControl`): (trigger, effect, once, condition)
         hand = match_template(HAND_TRAP_CONDS, text)
         if hand:
-            return ([], (*hand[:2], False, hand[2]), None, None, None) if not hard else None
+            return [], (*hand[:2], hard, hand[2]), None, None, None
         # An ignition effect from the hand: "You can only use this effect of ... once per turn." is `Card.once` (the
         # card name is locked when the effect is activated, also if it is negated).
         hand = match_template(HAND_IGNITION_TEMPLATES, text)
@@ -13126,8 +13330,6 @@ def classify_spell(c: dict) -> dict | None:
         return dict(r, once=once, oath=oath, cond=cond or r.get("cond", ""))
     t = as_tuple(r)
     cost = t[1] if len(t) > 1 else None
-    if cost and cost.startswith(".banishGY") and c["property"] != "Normal":
-        return None     # GY_COST: only Normal Spells (always Chain Link 1)
     return {"effect": t[0], "cost": cost, "once": once, "oath": oath, "cond": cond, "send": send_cost(text, cost)}
 
 
@@ -13138,6 +13340,13 @@ COUNTER_DEFENSE = (r'Activate only if you control an? ("[^"]+") monster in face-
 # effect, and the condition (as `cond_of` gives it). Battle Instinct (`Duel.GetFieldGroupCount(tp,LOCATION_MZONE,0)` is
 # 0), Blackwing - Backlash, Koa'ki Meiru Shield
 ATTACK_CONDS = [
+    # Supercharge: `g:GetCount()>0 and not g:IsExists(<face-down or not a Machine "roid" monster>,1,nil)`
+    (rf"If an opponent's monster declares an attack while all monsters you control are ({RACE_RE}) (\"[^\"]+\") "
+     r"monsters \(min\. 1\): Draw (\d+) cards\.",
+     lambda m: ("(.attack false)", f".draw {m[3]}"),
+     lambda m: ("ctl", (lambda f: f", ifControl := [{{ filter := {f} }}, {{ filter := {f}, faceDown := true, "
+                                  "rest := true, no := true }]")(strict_filter(f"{m[1]} {m[2]}")),
+                f"自己场上的怪兽全部是表侧表示的{who_zh(m[1] + ' ' + m[2])}怪兽（1 只以上）")),
     (r"Activate only when your opponent declares a direct attack and you control no monsters\. Special Summon 1 Level "
      r"(\d+) or lower ([\w -]+?) monster from your hand, in face-up Attack Position\.",
      lambda m: ("(.attack true)", f".summonCard .hand {strict_filter(m[2], maxLevel=m[1])} (some .attack)"),
@@ -13236,8 +13445,6 @@ def classify_trap(c: dict) -> dict | None:
     if isinstance(r, dict):
         return dict(r, once=once, oath=oath, cond="")
     cost = r[2] if len(r) > 2 else None
-    if cost and cost.startswith(".banishGY"):
-        return None     # GY_COST: only Normal Spells (always Chain Link 1)
     return {"trigger": r[0], "effect": r[1], "cost": cost, "once": once, "oath": oath, "cond": cond,
             "send": send_cost(text, cost)} | ({"lure": r[3]} if len(r) > 3 else {})
 
@@ -13863,7 +14070,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
                 for k in r[0] if k.startswith("watch := ")]
     assert all(x for _, x in watchers), [c["name"]["en"] for c, x in watchers if not x]
     out += table(("卡名", "英文名", "时点和条件", "`TrigEffect`"), [
-        (zh_name(c), c["name"]["en"], watch_zh(x), f'`{x["effect"]}`') for c, x in watchers])
+        (zh_name(c), c["name"]["en"], watch_zh(x), f'`{x["effect"]}`' + follow_zh(x.get("follow")))
+        for c, x in watchers])
     out += ["", "### 怪兽被送去墓地时的效果", "",
             "怪兽自己被送去墓地（被破坏、被解放）时诱发的效果里，从手卡、卡组、超量怪兽下面送去的也算的，和别的诱发效果一起有的"
             "（`Burial`、`State.burialNotices`；只从场上送去、只有这一个效果的在上面的诱发效果怪兽里）。", ""]

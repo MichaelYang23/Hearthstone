@@ -421,7 +421,8 @@ inductive Birth where
   | hand | deck | grave | extra | banished | other
   deriving Repr, DecidableEq
 
-/-- 「特殊召唤的怪兽」这样的条件（`MonsterFilter.came`、`Control.came`、`MonsterSpec.sweeps`） -/
+/-- 「特殊召唤的怪兽」这样的条件（`MonsterFilter.came`、`FieldFilter.came`、`Control.came`、
+`MonsterSpec.sweeps`） -/
 inductive Came where
   /-- 不限 -/
   | any
@@ -929,8 +930,9 @@ structure Brawl where
 inductive Trigger where
   /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
   | free
-  /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人 -/
-  | attack (direct : Bool)
+  /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人。`whose`：谁的怪兽攻击（相对于发动的一方），
+  `none` 是哪一方的都可以。心太炮式、自奏圣乐的起音（`none`） -/
+  | attack (direct : Bool) (whose : Option Side := some .opp)
   /-- 自己的满足 `f` 的怪兽被对方怪兽选择为攻击对象时（攻击宣言时，重新选择了攻击对象时；ygopro 的
   `EVENT_BE_BATTLE_TARGET`）。D-反击（「命运英雄」怪兽）、棘之壁（植物族） -/
   | targeted (f : MonsterFilter)
@@ -1049,7 +1051,8 @@ structure Control where
   came : Came := .any
   /-- 不是自己场上的，是对方场上的。光波双颚机（对方场上有从额外卡组特殊召唤的怪兽） -/
   foe : Bool := false
-  /-- 数的是**不**满足 `filter` 的卡。妖仙兽的秘技（没有「妖仙兽」怪兽以外的表侧表示怪兽：和 `no` 一起用） -/
+  /-- 数的是**不**满足 `filter` 的卡。妖仙兽的秘技（没有「妖仙兽」怪兽以外的表侧表示怪兽：和 `no` 一起用）；加上 `faceDown`
+  的话里侧表示的怪兽一律算不满足。增压（自己场上的怪兽只有机械族「机人」怪兽，里侧表示的「机人」也不行） -/
   rest : Bool := false
   /-- 只数额外怪兽区（`some true`）、主要怪兽区（`some false`）的怪兽。电脑网融合（自己的额外怪兽区没有怪兽） -/
   emz : Option Bool := none
@@ -1176,6 +1179,9 @@ def Melt.near (m : Melt) : Bool := m.stocks.all fun k => k.srcs.all fun x => x =
 /-- 素材回到卡组的融合召唤最多用几只素材（`State.fusionOk`；预算按这么多算，`Effect.growth`）。
 现在的融合怪兽最多 5 只（五神龙） -/
 def maxSunk : Nat := 5
+
+/-- 「场上的……全部回到手卡（卡组）」（`Sweep.back`）一次最多几张：双方各 7 只怪兽、8 张魔法陷阱卡（场地区、灵摆区也算） -/
+def maxSwept : Nat := 30
 
 /-- 得到控制权的效果只能选什么样的怪兽（`Take.only`，除了 `MonsterFilter` 以外的条件；`State.takeIf`） -/
 inductive TakeIf where
@@ -1320,6 +1326,9 @@ structure FieldFilter where
   /-- 几张卡一起成为对象，结算时有一张不在场上了的话都不处理（`State.pairs`；只用在 `Effect.destroyCards`、
   `Effect.bounceCards` 里，每个条件都写）。食使徒虫、龙卷鸟（脚本检查还在的对象正好 2 张） -/
   whole : Bool := false
+  /-- 怪兽要是「特殊召唤的怪兽」（选对象时看，里侧表示的也可以；只用在 `Effect.destroyCards`、`Effect.bounceCards` 里，
+  `State.spotId`）。滚蛋！（从额外卡组特殊召唤的怪兽）、入魔浑沌 阿撒托斯 -/
+  came : Came := .any
   deriving Repr, DecidableEq
 
 /-- 不取对象、把场上符合条件的卡全部破坏的效果（`Effect.sweep`）的范围：自己（`mine`）、对方（`opp`）场上，
@@ -1335,7 +1344,12 @@ structure FieldFilter where
 `gain`：之后自己回复破坏的魔法与陷阱区的卡的张数 × `gain` 的基本分（狮鹫的羽毛扫，500）。
 `send`：不是破坏，是送去墓地（`Effect.sendMonster` 那样）。深渊激流（场上的魔法·陷阱卡全部）。
 `ban`：不是破坏，是除外。战甲机人 铠电合（场上的魔法·陷阱卡全部）。
-`others`：怪兽的效果，发动的怪兽自己除外（「场上的其他卡全部破坏」，`Sweep.strikes`）。裁决之龙、终焉之王 迪米斯 -/
+`others`：怪兽的效果，发动的怪兽自己除外（「场上的其他卡全部破坏」，`Sweep.strikes`）。裁决之龙、终焉之王 迪米斯
+`back`：不是破坏，是全部回到持有者的手卡（`some false`）、卡组（`some true`）（`State.sweepBack`）：
+飓风（场上的魔法·陷阱卡）、电击拷问机（场上盖放的卡）、撤收命令（自己场上的怪兽，`f` 是 `{}`：只有怪兽）、
+波纹防护罩 -波浪之力-（对方场上攻击表示的怪兽，卡组）。
+`mon`：怪兽还要满足的条件。大爆冷门（表侧表示的 7 星以上的特殊召唤的怪兽）、神风防护罩 -大气之力-（攻击表示）。
+`noField`：场地区的卡不算。针剑士 -/
 structure Sweep where
   mine : Bool := true
   opp : Bool := true
@@ -1347,6 +1361,9 @@ structure Sweep where
   send : Bool := false
   ban : Bool := false
   others : Bool := false
+  back : Option Bool := none
+  mon : Option MonsterFilter := none
+  noField : Bool := false
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -1788,6 +1805,11 @@ inductive Reward where
   /-- 给与对方 `n` × 张数的伤害（`Tally`，相对于发动的一方，结算时数：`State.tally`；`need` 不看，
   0 张的话不给与伤害）。波塞冬之浪（自己场上表侧表示的鱼族·海龙族·水族怪兽每只 800） -/
   | tally (n : Nat) (t : Tally)
+  /-- 给与对方那只怪兽攻击力一半（小数舍去）的伤害。武神器-八咫 -/
+  | half
+  /-- 那只怪兽是表侧表示的超量怪兽的话，发动的怪兽自己（表侧表示在场上才有）的攻击力上升那只怪兽的阶级 × `n`
+  （`State.rankUp`；它的效果无效时消失）。No.39 希望皇 霍普·源望 -/
+  | rank (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 「破坏攻击力（守备力）最高（最低）的 1 只怪兽（相同的话自己选）」的候选（`Effect.destroyTop`）：
@@ -2055,8 +2077,9 @@ inductive Effect where
   /-- 以召唤的怪兽（灵摆召唤的话是召唤的全部怪兽）为对象，其中结算时还表侧表示在场上、攻击力 `minAtk` 以上的破坏
   （`banish` 为真时破坏之后除外）。发动时其中要有一只满足条件。落穴；`aim` 为假时不取对象（`Effect.aims`）。奈落的落穴 -/
   | destroySummoned (minAtk : Nat := 0) (banish : Bool := false) (aim : Bool := true)
-  /-- 这回合对方不能宣言攻击。威吓之咆哮 -/
-  | noAttacks
+  /-- 这回合对方不能宣言攻击。威吓之咆哮。`over` 为真的话是战斗阶段结束（`State.endBattle`；不在战斗阶段的话什么都不做）：
+  D-幸运、超电磁龟、纹章变换 -/
+  | noAttacks (over : Bool := false)
   /-- 这回合自己不受战斗伤害，自己的怪兽不会被战斗破坏。和睦的使者 -/
   | waboku
   /-- 这次战斗自己不受战斗伤害。栗子球：自己要受到这次战斗的伤害时才能发动（`State.takesBattleDamage`） -/
@@ -2153,7 +2176,7 @@ inductive Effect where
   第 `k` 个条件，`upTo` 为真时是「最多 `fs.length` 张」）。结算时还在场上、还是对象的条件里的表示形式的回到手卡，不在了的
   对象不管（`State.bounceAll`）。每张最多让预算增加 86（`Effect.growth`），所以只有怪兽的效果能用（用掉
   `Player.effectsLeft`）。企鹅士兵（场上最多 2 只怪兽）、XX-剑士 雷吉格拉（对方场上最多 2 张魔法·陷阱卡） -/
-  | bounceCards (fs : List FieldFilter) (upTo : Bool := false)
+  | bounceCards (fs : List FieldFilter) (upTo : Bool := false) (deck : Bool := false)
   /-- 以对方场上 1 只满足 `f`、`h.only` 的怪兽为对象（`Take`；`h.how` 是 `give` 的话以自己场上的怪兽为对象，交给对方），
   得到它的控制权，放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，其他怪兽是
   `.main`）。「控制权不能变更」的怪兽（`MonsterSpec.steady`）不能选。
@@ -2340,7 +2363,8 @@ def Effect.aims : Effect → Bool
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）、
 召唤、发动被无效的卡回到手卡或者卡组（`Negation.gives`）以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是；
-素材回到卡组的融合召唤（`Melt.sinks`）、把墓地的卡变成超量素材（`More.gains`）也不是。
+素材回到卡组的融合召唤（`Melt.sinks`）、把墓地的卡变成超量素材（`More.gains`）、场上的卡全部回到手卡或者卡组
+（`Sweep.back`）也不是。
 双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
@@ -2352,6 +2376,7 @@ def Effect.safe : Effect → Bool
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
   | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
+  | .sweep w => w.back.isNone
   | .graves g => g.to == .banish
   | .fusion _ m => !m.sinks
   | .more m => !m.gains
@@ -2360,12 +2385,14 @@ def Effect.safe : Effect → Bool
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
 可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
 能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组
-（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`）也是 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
+（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`）、场上的卡全部回到手卡或者卡组（`Sweep.back`，`maxSwept`）也是
+`86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
   | .recover f _ | .search f _ true => if f.sort == .monster then 82 else 86
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
-  | .bounceCards fs _ => 86 * fs.length
+  | .bounceCards fs .. => 86 * fs.length
+  | .sweep w => if w.back.isSome then 86 * maxSwept else 0
   | .graves g => if g.to == .banish then 0 else 86 * g.most
   | .negateSummon _ .deck => 82 * 7
   | .negateActivation z => 86 * z.gives.toNat
@@ -2503,6 +2530,8 @@ inductive Did where
   | crushed
   /-- 取除了超量素材：场上的超量素材变少了。超量礼物、电击栗子 -/
   | stripped
+  /-- 那次攻击无效了（战斗没有了；ygopro 的 `Duel.NegateAttack` 的返回值）。小子防御、纹理转换蛙 -/
+  | halted
   deriving Repr, DecidableEq
 
 /-- 后面的效果对哪只怪兽处理（`Next.fx`、`FollowOn.ref`） -/
@@ -2516,6 +2545,8 @@ inductive FollowOn where
   | same
   /-- 发动（效果）被无效的那只怪兽（连锁上的前一环，`Link.mon`）。健忘 -/
   | prior
+  /-- 攻击的怪兽（「把卡组最上面 1 张送去墓地，那次攻击无效」）。自然蝴蝶 -/
+  | attacker
   deriving Repr, DecidableEq
 
 /-- 后半句要再选的卡和前半句的卡有什么关系（`Kin.fit`） -/
@@ -2665,8 +2696,9 @@ inductive TrigEffect where
       (pile : Pile := .grave) (wake : Bool := false) (down : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（`Effect.bounce`）。守墓的番兵、爆风蜥蜴、哈尼哈尼 -/
   | bounce (f : FieldFilter)
-  /-- 以场上最多 `fs.length` 张卡为对象，回到持有者的手卡（`up` 为假时正好这么多张；`Effect.bounceCards`）。企鹅士兵 -/
-  | bounceCards (fs : List FieldFilter) (up : Bool)
+  /-- 以场上最多 `fs.length` 张卡为对象，回到持有者的手卡（`up` 为假时正好这么多张；`Effect.bounceCards`），`deck` 为真时
+  洗回卡组。企鹅士兵；入魔浑沌 阿撒托斯（1 只特殊召唤的怪兽，回到卡组） -/
+  | bounceCards (fs : List FieldFilter) (up : Bool) (deck : Bool := false)
   /-- 表侧表示的怪兽变成里侧守备表示（`Effect.toFaceDown`）。沙貘（以 1 只为对象）、法尔科异虫（全部） -/
   | toFaceDown (h : Hide := {})
   /-- 特殊召唤 `n` 只衍生物（`Effect.tokens`；`opp` 为真时在对方场上）。极星兽 坦格里斯尼尔 -/
@@ -2697,8 +2729,11 @@ inductive TrigEffect where
   | turnSet (again : Bool := false)
   /-- 这张卡按 `p` 改变表示形式（`Effect.selfPos`）。暗黑剑龙、机巧忍者 九一九、娱乐伙伴 小艇水黾（`stop`） -/
   | selfPos (p : PosMap) (stop : Bool := false)
-  /-- 那次攻击无效（`Effect.negateAttack`；`aim` 为真的话以攻击的怪兽为对象）。发条骑士；二重防御者（`aim`） -/
-  | negateAttack (aim : Bool := false)
+  /-- 那次攻击无效（`Effect.negateAttack`；`aim` 为真的话以攻击的怪兽为对象，`over` 为真的话战斗阶段也结束）。发条骑士；
+  二重防御者（`aim`）、花札卫-桐-（`over`）、No.39 希望皇 霍普·源望（`reward`） -/
+  | negateAttack (aim : Bool := false) (over : Bool := false) (reward : Reward := .none)
+  /-- 战斗阶段结束（`Effect.noAttacks`）。消战者、帮一把骑士 -/
+  | endBattle
   /-- 改变攻击对象（`Effect.redirect`）。死体守卫者、星光体障壁 -/
   | redirect (r : Redirect)
   /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（`Effect.mill`；`need` 为假时卡组不够也能发动）。
@@ -2779,7 +2814,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .recover f p => .recover f p
   | .reborn f d n l o p w x => .reborn o f d n p l w x
   | .bounce f => .bounce f
-  | .bounceCards fs up => .bounceCards fs up
+  | .bounceCards fs up deck => .bounceCards fs up deck
   | .toFaceDown h => .toFaceDown h
   | .tokens t n o => .tokens t n o
   | .fromExtra f m => .fromExtra f m
@@ -2793,7 +2828,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .foeDiscard => .foeDiscard
   | .turnSet a => .turnSet a
   | .selfPos p s => .selfPos p s
-  | .negateAttack aim => .negateAttack false .none aim
+  | .negateAttack aim over reward => .negateAttack over reward aim
+  | .endBattle => .noAttacks true
   | .redirect r => .redirect r
   | .mill a b n => .mill a b n
   | .swarm w => .swarm w
@@ -3809,8 +3845,11 @@ inductive FieldWhen where
   /-- 自己的满足 `f` 的怪兽攻击宣言，或者被选为攻击对象（`both` 为真的话，直接攻击不算：「自己的怪兽和对方怪兽之间的
   攻击宣言时」）。增援部队（战士族）；V形蛇T301（`both`） -/
   | attack (f : MonsterFilter) (both : Bool := false)
-  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击）。拦截恶魔、美西螈绅士 -/
-  | foeAttack (direct : Bool := false)
+  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算）。拦截恶魔、美西螈绅士；
+  No.39 希望皇 霍普·源望（`any`） -/
+  | foeAttack (direct : Bool := false) (any : Bool := false)
+  /-- 自己的满足 `f` 的怪兽攻击宣言（被攻击的不算）。驱动勇士（电子界族） -/
+  | declares (f : MonsterFilter)
   /-- 「这张卡攻击宣言时」（`direct`：`some true` 只看直接攻击，`some false` 只看对怪兽的攻击）：只看这只怪兽自己
   （`FieldWhen.own`）。勇气机关车 勇敢噗噗 -/
   | attacks (direct : Option Bool := none)
@@ -3855,10 +3894,16 @@ structure Watch where
   /-- 只看这张卡自己的召唤、战斗（`Happening.about`）；不是的话看不到自己的召唤（「这张卡以外的怪兽」，`Happening.fresh`）。
   忍者头领 半藏（「这张卡反转召唤·特殊召唤成功时」）、红莲共鸣者、神影依·拿非利 -/
   me : Bool := false
+  /-- 发动的代价（`Pend.cost`）。天眼通（支付 800 基本分）、驱动勇士（丢弃 1 只怪兽）、连接栗子球（解放这张卡）、
+  No.39 希望皇 霍普·源望（取除 1 个超量素材） -/
+  cost : IgnCost := .none
+  /-- 接着处理的效果（`Pend.follow`）。自然蝴蝶、花札卫-桐- -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
-/-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动 `TrigEffect.units` 次 -/
-def Watch.units (w : Watch) : Nat := 1 + w.effect.units
+/-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动和 `Pend.units` 一样：`TrigEffect.units` 次，
+后半句要再选一次卡的、有代价的各再加 1 次 -/
+def Watch.units (w : Watch) : Nat := 1 + (w.effect.units + (w.follow.any Follow.picks).toNat + (!w.cost.free).toNat)
 
 /-- **把自己特殊召唤的效果**：回合玩家在自己的主要阶段、开放状态下发动手卡（`hand`）或者墓地（`grave`）的这张卡，
 速度 1（`Action.rise`、`State.rise`）。是怪兽的效果的发动，不是召唤规则的特殊召唤（`Proc`）：组成连锁，可以被响应、
@@ -3878,7 +3923,7 @@ def Watch.units (w : Watch) : Nat := 1 + w.effect.units
 `on` 不是 `none` 的是诱发效果：场上发生了 `on.when` 的事时，手卡（`hand`）、墓地（`grave`）的这张卡诱发（`State.riseNotices`），
 可以发动（`Action.trigger`），不能在主要阶段自己发动。另外的效果是 `on.effect`（特殊召唤之后处理；没有的话是 `.gainLP 0`），
 `on.canMiss`、`on.damage` 和 `Watch` 的一样（别的几栏不用，都是选发效果）；代价只能是没有选择的（支付基本分）；
-`cond`、`effect`、`first` 不用。「这张卡不能通常召唤，用自己的效果才能特殊召唤」的怪兽（影蜥蜴，`MonsterSpec.nomi`）
+`cond` 诱发的时候、发动的时候都要成立（帮一把骑士：自己手卡 0 张）；`effect`、`first` 不用。「这张卡不能通常召唤，用自己的效果才能特殊召唤」的怪兽（影蜥蜴，`MonsterSpec.nomi`）
 也可以，这样特殊召唤过就算正规召唤过。电子恐龙（对方从手卡特殊召唤怪兽时）、异界的棘紫龙（自己的怪兽被破坏送去墓地时） -/
 structure Rise where
   hand : Bool := false
@@ -4449,6 +4494,11 @@ structure FieldFx where
   nameOnce : Bool := false
   /-- 「这个卡名的这个效果在同一连锁上只能发动 1 次」。长眠不醒的噩梦 -/
   chainOnce : Bool := false
+  /-- 这张卡的这个效果在同一连锁上只能发动 1 次，另一张同名卡可以再发动（ygopro 的 `EFFECT_COUNT_CODE_CHAIN`、
+  `STATUS_CHAINING`）。光道防护罩、火焰壁 -/
+  chainSelf : Bool := false
+  /-- 盖放的这张卡发动的同时不能用这个效果（脚本的条件是 `not e:GetHandler():IsStatus(STATUS_CHAINING)`）。火焰壁 -/
+  apart : Bool := false
   /-- 「自己手卡是 0 张的场合」（和 `noMonsters` 一样，结算时看不看由 `still` 决定）。弱者的意志 -/
   noHand : Bool := false
   /-- 是诱发效果（`FieldTrig.fx`）：时点。表侧表示在场上的话到了时点诱发（`State.notice`），不能自己发动；盖放的永续陷阱在这个
@@ -4480,6 +4530,9 @@ structure FieldTrig where
   damage : Bool := false
   /-- 「自己场上有……存在的场合」（`Control`；只在诱发时看）。二重防御者（表侧守备表示怪兽 2 只以上） -/
   ifControl : List Control := []
+  /-- 发动的代价（`Pend.cost`；永续魔法、场地魔法才有：盖放的永续陷阱发动的同时用的话不看它，`FieldTrig.fx`）。
+  无视加护（墓地 1 只昆虫族怪兽除外）、星守之结界（手卡 1 张「星骑士」卡送去墓地） -/
+  cost : IgnCost := .none
   deriving Repr, DecidableEq
 
 /-- 诱发效果当作场上的魔法陷阱卡自己的效果（`FieldFx`）的样子：连锁上记着的（`Base.fx`），盖放的永续陷阱发动的同时用的 -/
@@ -4487,8 +4540,9 @@ def FieldTrig.fx (t : FieldTrig) : FieldFx :=
   { trigger := .free, effect := t.effect.toEffect, once := t.once, nameOnce := t.nameOnce, noHand := t.noHand,
     still := t.noHand, ifControl := t.ifControl, on := some t.when }
 
-/-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动和 `FieldFx.units` 一样 -/
-def FieldTrig.units (t : FieldTrig) : Nat := 1 + t.fx.units
+/-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动和 `FieldFx.units` 一样，
+有代价的再加 1 次（`Pend.units`） -/
+def FieldTrig.units (t : FieldTrig) : Nat := 1 + t.fx.units + (!t.cost.free).toNat
 
 /-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where

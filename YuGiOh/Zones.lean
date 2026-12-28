@@ -593,20 +593,21 @@ theorem State.ZonesOk.bounceSets {s : State} {side : Side} (h : s.ZonesOk) : (s.
   State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.filter_sublist) h
 
 /-- 复数的卡一起回到手卡（`State.bounceAll`） -/
-theorem State.ZonesOk.bounceAll {s : State} {src : Option Source} {xs : List (FieldFilter × Nat)} (h : s.ZonesOk) :
-    (s.bounceAll src xs).ZonesOk := by
+theorem State.ZonesOk.bounceAll {s : State} {src : Option Source} {xs : List (FieldFilter × Nat)} {d : Bool}
+    (h : s.ZonesOk) : (s.bounceAll src xs d).ZonesOk := by
   have h1 : ∀ (cs : List (Side × SetCard)) (u : State), u.ZonesOk →
       (cs.foldl (fun t (y : Side × SetCard) =>
         t.modifyPlayer y.1 fun p =>
-          { p with spellTraps := p.spellTraps.erase y.2 }.takeBack [y.2.card]) u).ZonesOk := by
+          { p with spellTraps := p.spellTraps.erase y.2 }.back d [y.2.card]) u).ZonesOk := by
     intro cs
     induction cs with
     | nil => intro u hu; exact hu
     | cons y cs ih =>
       intro u hu
-      exact ih _ (State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.erase_sublist) hu)
+      exact ih _ (State.ZonesOk.modifyPlayer' (fun _ => by cases d <;> rfl)
+        (fun _ => by cases d <;> exact List.erase_sublist) hu)
   have h2 : ∀ (ys : List (FieldFilter × Nat)) (u : State), u.ZonesOk →
-      (ys.foldl (fun u x => s.bounceOf src u x) u).ZonesOk := by
+      (ys.foldl (fun u x => s.bounceOf src u x d) u).ZonesOk := by
     intro ys
     induction ys with
     | nil => intro u hu; exact hu
@@ -782,6 +783,26 @@ theorem State.ZonesOk.endAttack {s : State} {b : Attack} {endBattle : Bool} (h :
   cases endBattle
   · exact h1
   · exact h1.endBattlePhase
+
+/-- 战斗阶段结束（`State.endBattle`）：场上的卡不变 -/
+theorem State.ZonesOk.endBattle {s : State} (h : s.ZonesOk) : s.endBattle.ZonesOk := by
+  unfold State.endBattle
+  split
+  · exact State.ZonesOk.endBattlePhase (State.ZonesOk.players h rfl rfl)
+  · exact h
+
+/-- 上升攻击怪兽的阶级 × `n`（`State.rankUp`）：场上的卡不变 -/
+theorem State.ZonesOk.rankUp {s : State} {who : Side} {self : Option Nat} {id n : Nat} (h : s.ZonesOk) :
+    (s.rankUp who self id n).ZonesOk := by
+  unfold State.rankUp
+  split
+  · split
+    · refine State.ZonesOk.updateMonster (fun m => ?_) h
+      split
+      · unfold Monster.grown; dsimp only; split <;> rfl
+      · rfl
+    · exact h
+  · exact h
 
 theorem State.ZonesOk.finishLink {s : State} {l : Link} (h : s.ZonesOk) : (s.finishLink l).ZonesOk := by
   unfold State.finishLink
@@ -1437,8 +1458,17 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> zones_tac
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
-  | sweep w => simp only [State.resolve]; split <;> zones_tac
+  | sweep w =>
+    simp only [State.resolve]
+    split
+    · exact State.ZonesOk.bounceAll h
+    · split <;> zones_tac
   | sendMonster g => exact h.sendMonster
+  | noAttacks over =>
+    simp only [State.resolve]
+    split
+    · exact h.endBattle
+    · zones_tac
   | grow g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.monster =>
@@ -1558,7 +1588,10 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     generalize (if ((s.player who.other).monster? id).isSome = true then who.other else who) = w
     split
     · split
-      · cases reward <;> simp only <;> zones_tac <;> exact State.ZonesOk.endAttack h
+      · cases reward <;> simp only <;>
+          first
+          | exact State.ZonesOk.rankUp (State.ZonesOk.endAttack h)
+          | (zones_tac <;> exact State.ZonesOk.endAttack h)
       · zones_tac
     · zones_tac
   | noBattleDamage =>
@@ -1701,7 +1734,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       | with_reducible exact State.ZonesOk.bounceMonster h
       | with_reducible exact State.ZonesOk.bounceSpellTrap h
       | with_reducible exact h
-  | bounceCards fs u =>
+  | bounceCards fs u deck =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact h | exact State.ZonesOk.bounceAll h
   | tokens t n opp =>

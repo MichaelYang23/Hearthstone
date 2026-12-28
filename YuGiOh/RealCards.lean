@@ -13,21 +13,21 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：553 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 灵魂怪兽（`MonsterSpec.spirit`）：18 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；
 * 二重怪兽（`MonsterSpec.gemini`）：22 张，也算在上面和下面的效果怪兽里：开头两句（场上·墓地当作通常怪兽，可以再度召唤）去掉之后，再度召唤得到的效果照上面和下面的条件判断；
-* 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：37 张；
+* 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：38 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：20 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：640 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：248 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：646 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：250 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：47 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：240 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：507 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：304 张（通常、反击、永续陷阱）；
-* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：77 张（银河旋风、马头鬼……）；
-* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：100 张（银河战士、僵尸带菌者……；其中 44 张是诱发效果：电子恐龙、异界的棘紫龙……）；
-* 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）的：43 张（科技属 超图书馆员、斯巴达咒术师……），另外有一个自己召唤·特殊召唤成功时的第二个诱发效果（`Watch.me`）的：6 张（忍者头领 半藏、神影依·拿非利……）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：241 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：512 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：318 张（通常、反击、永续陷阱）；
+* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：78 张（银河旋风、马头鬼……）；
+* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：102 张（银河战士、僵尸带菌者……；其中 46 张是诱发效果：电子恐龙、异界的棘紫龙……）；
+* 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）的：47 张（科技属 超图书馆员、斯巴达咒术师……），另外有一个自己召唤·特殊召唤成功时的第二个诱发效果（`Watch.me`）的：6 张（忍者头领 半藏、神影依·拿非利……）；
 * 上面的怪兽里，有句子只起限制作用（不能作为……的素材 `matBans`、……不能攻击 `lockAttack`·`atkNeed`、不能通常召唤 `sumBars`、场上只能有 1 张 `sole`）或者换一个卡名（`fieldName`、`callName`）的：44 张（救世龙、筮龟、巨龙、秩序守护者、原始电子龙……）；
-* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：29 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：24 张（生还的宝札、银河波动……）；
+* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：31 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：26 张（生还的宝札、银河波动……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：6 张（黑项链、风魔手里剑……）；
-* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：191 张（其中 47 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
+* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：192 张（其中 47 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -4136,6 +4136,14 @@ During either player's turn: You can banish this card; Special Summon 1 Level 3 
 def kozmoStrawman : Card :=
   { name := "星际仙踪-稻草人", kind := .monster { level := 2, atk := 500, dfn := 1800, race := .psychic, attr := .light, ignition := some { effect := .trig (.reborn { series := some "Kozmo" } false (neg := true) (pile := .banished)), cost := .payLP 500, once := true }, quick := some { trigger := .free, effect := .summonCard .hand { series := some "Kozmo", minLevel := 3 } none, cost := .self false true, nameOnce := true } }, series := ["Kozmo"] }
 
+/-- 女忍者 八重（Lady Ninja Yae）· 风属性 · 战士族 · 3 星 · 攻 1100 / 守 200 · 效果怪兽 · 密码 82005435 · 起动效果
+
+从手卡将1张风属性怪兽卡弃到墓地。将对方场上存在的所有魔法·陷阱卡全部弹回其持有者手卡。
+
+By discarding 1 WIND monster from your hand to the Graveyard, return all Spell and Trap Cards on your opponent's side of the field to the owner's hand. -/
+def ladyNinjaYae : Card :=
+  { name := "女忍者 八重", kind := .monster { level := 3, atk := 1100, dfn := 200, race := .warrior, attr := .wind, ignition := some { effect := .trig (.sweep { mine := false, back := some false }), cost := .discard 1 { attrs := [.wind] } } }, series := ["Ninja"] }
+
 /-- 熔岩裁决王（Laval Judgment Lord）· 炎属性 · 战士族 · 7 星 · 攻 2700 / 守 1800 · 效果怪兽 · 密码 14047624 · 起动效果
 
 1回合1次，把自己墓地存在的1只名字带有「熔岩」的怪兽从游戏中除外才能发动。给与对方基本分1000分伤害。这个效果发动的回合，「熔岩裁决王」不能攻击宣言。
@@ -4992,6 +5000,14 @@ FLIP: You can Special Summon 1 "Bubonic Vermin" from your Deck in face-down Defe
 def bubonicVermin : Card :=
   { name := "死亡仓鼠", kind := .monster { level := 3, atk := 900, dfn := 600, race := .beast, attr := .earth, trigger := some { when := .flip, effect := .summonCard { fromDeck := true, down := true } { name := some "死亡仓鼠" } (some .defense), optional := true } } }
 
+/-- 电击拷问机（Byser Shock）· 暗属性 · 恶魔族 · 5 星 · 攻 800 / 守 600 · 效果怪兽 · 密码 17597059 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这张卡召唤·反转召唤·特殊召唤成功时，将场上的所有盖放的卡回到持有者的手卡。
+
+If this card is Summoned: Return all Set cards on the field to the hand. -/
+def byserShock : Card :=
+  { name := "电击拷问机", kind := .monster { level := 5, atk := 800, dfn := 600, race := .fiend, attr := .dark, trigger := some { when := (.spSummoned true true), effect := .sweep { monsters := true, faceUp := false, back := some false } } } }
+
 /-- 小仙人掌斗士（Cactus Fighter）· 地属性 · 植物族 · 4 星 · 攻 1900 / 守 400 · 效果怪兽 · 密码 74440055 · 诱发效果（战斗破坏对方怪兽时）
 
 这张卡战斗破坏对方怪兽的场合，在对方场上把1只「针衍生物」（植物族·地·1星·攻/守500）守备表示特殊召唤。
@@ -5504,6 +5520,14 @@ def elephun : Card :=
 FLIP: Target 1 WATER monster your opponent controls; take control of that monster while this card is face-up on the field. -/
 def eriaTheWaterCharmer : Card :=
   { name := "水灵使 艾莉娅", kind := .monster { level := 3, atk := 500, dfn := 1500, race := .spellcaster, attr := .water, trigger := some { when := .flip, effect := .control { attrs := [.water] } { how := .hold } } }, series := ["Charmer"] }
+
+/-- 入魔浑沌 阿撒托斯（Evilswarm Azzathoth）· 暗属性 · 爬虫类族 · 4 星 · 攻 750 / 守 1950 · 效果怪兽 · 密码 42679662 · 诱发效果（反转）
+
+反转：选择场上1只特殊召唤的怪兽回到持有者卡组。
+
+FLIP: Target 1 Special Summoned monster on the field; shuffle that target into the Deck. -/
+def evilswarmAzzathoth : Card :=
+  { name := "入魔浑沌 阿撒托斯", kind := .monster { level := 4, atk := 750, dfn := 1950, race := .reptile, attr := .dark, trigger := some { when := .flip, effect := .bounceCards [{ spellTraps := false, came := .special }] false true } }, series := ["lswarm"] }
 
 /-- 入魔巨鹰 赫拉斯（Evilswarm Hraesvelg）· 暗属性 · 鸟兽族 · 4 星 · 攻 1150 / 守 1850 · 效果怪兽 · 密码 35209994 · 诱发效果（反转）
 
@@ -6566,6 +6590,14 @@ When this card is destroyed by battle and sent to the Graveyard, inflict 500 dam
 def mineGolem : Card :=
   { name := "地雷石人", kind := .monster { level := 3, atk := 1000, dfn := 1900, race := .rock, attr := .earth, trigger := some { when := .battleDestroyed, effect := .damage 500 0 } } }
 
+/-- 霞之谷的执行者（Mist Valley Executor）· 风属性 · 雷族 · 5 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 41978142 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，场上表侧表示存在的魔法·陷阱卡全部回到持有者手卡。
+
+If this card is Normal Summoned: Return all face-up Spells and Traps from the field to the hand. -/
+def mistValleyExecutor : Card :=
+  { name := "霞之谷的执行者", kind := .monster { level := 5, atk := 2100, dfn := 1600, race := .thunder, attr := .wind, trigger := some { when := (.summoned false), effect := .sweep { faceDown := false, back := some false } } }, series := ["Mist Valley"] }
+
 /-- 冰帝 美比乌斯（Mobius the Frost Monarch）· 水属性 · 水族 · 6 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 4929256 · 诱发效果（通常召唤成功时）
 
 ①：这张卡上级召唤成功时，以场上最多2张魔法·陷阱卡为对象才能发动。那些卡破坏。
@@ -7404,6 +7436,14 @@ When this card is Tribute Summoned by Tributing a "Steelswarm" monster: You can 
 def steelswarmMoth : Card :=
   { name := "侵入魔鬼·飞蛾", kind := .monster { level := 6, atk := 2400, dfn := 0, race := .fiend, attr := .dark, trigger := some { when := (.raised { series := some "Steelswarm" }), effect := .bounceCards [{ side := some .opp }, { side := some .opp }] true, optional := true, canMiss := true, cost := .payLP 1000 } }, series := ["lswarm", "Steelswarm"] }
 
+/-- 针剑士（Stinging Swordsman）· 风属性 · 战士族 · 1 星 · 攻 300 / 守 600 · 效果怪兽 · 密码 68167124 · 诱发效果（给与对方战斗伤害时）
+
+这张卡给与对方基本分战斗伤害时，对方的魔法与陷阱卡区域表侧表示存在的卡全部回到持有者手卡。
+
+When this card inflicts Battle Damage to your opponent: Return all face-up cards in your opponent's Spell & Trap Card Zones to the hand. -/
+def stingingSwordsman : Card :=
+  { name := "针剑士", kind := .monster { level := 1, atk := 300, dfn := 600, race := .warrior, attr := .wind, trigger := some { when := (.battleDamage false), effect := .sweep { mine := false, faceDown := false, noField := true, back := some false } } } }
+
 /-- 地狱治安警察（Stygian Security）· 暗属性 · 恶魔族 · 1 星 · 攻 100 / 守 600 · 调整 · 效果怪兽 · 密码 50732780 · 诱发效果（被战斗破坏送去墓地时）
 
 ①：这张卡被战斗破坏送去墓地的场合发动。从卡组把1只恶魔族·1星怪兽特殊召唤。
@@ -7454,6 +7494,14 @@ def supremeSeaMare : Card :=
 When this card is Normal Summoned: You can target 1 "Nordic" monster in your GY; add that target to your hand. -/
 def svartalfOfTheNordicAlfar : Card :=
   { name := "极星灵 暗精灵", kind := .monster { level := 5, atk := 1400, dfn := 1600, race := .spellcaster, attr := .dark, tuner := true, trigger := some { when := (.summoned false), effect := .recover { series := some "Nordic" }, optional := true, canMiss := true } }, series := ["Nordic", "Nordic Alfar"] }
+
+/-- 疾风鸟人 乔（Swift Birdman Joe）· 风属性 · 鸟兽族 · 6 星 · 攻 2300 / 守 1400 · 效果怪兽 · 密码 81896370 · 诱发效果（把 `{ attrs := [.wind] }` 怪兽解放作上级召唤成功时）
+
+用风属性怪兽为祭品作祭品召唤成功的场合，场上的魔法·陷阱卡全部回到持有者手卡。
+
+If you Tribute Summon this card by Tributing a WIND monster, return all Spell and Trap Cards on the field to the owners' hands. -/
+def swiftBirdmanJoe : Card :=
+  { name := "疾风鸟人 乔", kind := .monster { level := 6, atk := 2300, dfn := 1400, race := .wingedBeast, attr := .wind, trigger := some { when := (.raised { attrs := [.wind] }), effect := .sweep { back := some false } } } }
 
 /-- 同调融合者（Synchro Fusionist）· 暗属性 · 魔法师族 · 2 星 · 攻 800 / 守 600 · 效果怪兽 · 密码 15839054 · 诱发效果（作为同调素材送去墓地时）
 
@@ -8012,6 +8060,14 @@ Once per turn, during your Main Phase, you can flip this card into face-down Def
 def greatSpirit : Card :=
   { name := "伟大的神灵", kind := .monster { level := 4, atk := 500, dfn := 1500, race := .rock, attr := .earth, trigger := some { when := .flipSummoned, effect := .setStat { who := (.one { attrs := [.earth] }), val := .swapOrig, dfn := true }, optional := true, canMiss := true }, ignition := some { effect := .trig .turnSet, once := true } } }
 
+/-- 守护者斯芬克斯（Guardian Sphinx）· 地属性 · 岩石族 · 5 星 · 攻 1700 / 守 2400 · 效果怪兽 · 密码 40659562 · 诱发效果（反转召唤成功时） · 起动效果
+
+这张卡1个回合可以有1次变回里侧守备表示。这张卡反转召唤成功时，对方场上的全部怪兽回到持有者手卡。
+
+Once per turn: You can change this card to face-down Defense Position. If this card is Flip Summoned: Return all monsters your opponent controls to the hand. -/
+def guardianSphinx : Card :=
+  { name := "守护者斯芬克斯", kind := .monster { level := 5, atk := 1700, dfn := 2400, race := .rock, attr := .earth, trigger := some { when := .flipSummoned, effect := .sweep { mine := false, monsters := true, f := {}, back := some false } }, ignition := some { effect := .trig .turnSet, once := true } }, series := ["Guardian", "sphinx"] }
+
 /-- 守护者雕像（Guardian Statue）· 地属性 · 岩石族 · 4 星 · 攻 800 / 守 1400 · 效果怪兽 · 密码 75209824 · 诱发效果（反转召唤成功时） · 起动效果
 
 这张卡1个回合1次可以变成里侧守备表示。这张卡反转召唤成功时，对方场上1只怪兽回到持有者的手卡。
@@ -8245,6 +8301,14 @@ def blackwingKalutTheMoonShadow : Card :=
 During damage calculation (in either player's turn), if a Beast-Warrior-Type "Bujin" monster you control battles an opponent's monster: You can send this card from your hand to the Graveyard; the ATK of your monster becomes double its original ATK, during that damage calculation only. -/
 def bujingiCrane : Card :=
   { name := "武神器-羽羽斩", kind := .monster { level := 4, atk := 1600, dfn := 300, race := .wingedBeast, attr := .light, handTrap := some ((.brawl { f := some { races := [.beastWarrior], series := some "Bujin" } }), (.setStat { who := .fight { brief := true }, val := (.orig 2) })) }, series := ["Bujin"] }
+
+/-- 武神器-八咫（Bujingi Crow）· 光属性 · 鸟兽族 · 4 星 · 攻 1700 / 守 800 · 效果怪兽 · 密码 89662736 · 手坑
+
+自己场上的名字带有「武神」的兽战士族怪兽被选择作为对方怪兽的攻击对象时，把这张卡从手卡送去墓地才能发动。攻击怪兽的攻击无效，给与对方基本分那只怪兽的攻击力一半数值的伤害。「武神器-八咫」的效果1回合只能使用1次。
+
+When a Beast-Warrior-Type "Bujin" monster you control is targeted for an attack by an opponent's monster: You can send this card from your hand to the Graveyard; negate the attack, and if you do, inflict damage to your opponent equal to half the attacker's ATK. You can only use the effect of "Bujingi Crow" once per turn. -/
+def bujingiCrow : Card :=
+  { name := "武神器-八咫", kind := .monster { level := 4, atk := 1700, dfn := 800, race := .wingedBeast, attr := .light, handTrap := some ((.targeted { races := [.beastWarrior], series := some "Bujin" }), (.negateAttack false .half false)) }, series := ["Bujin"], once := true, sendCost := true }
 
 /-- 武神器-八握（Bujingi Swallow）· 光属性 · 鸟兽族 · 4 星 · 攻 1700 / 守 800 · 效果怪兽 · 密码 86868952 · 从手卡发动的起动效果
 
@@ -8921,6 +8985,14 @@ If all "Batteryman C"(s) you control are in Attack Position, all Machine-Type mo
 def batterymanC : Card :=
   { name := "电池人-单二型", kind := .monster { level := 2, atk := 0, dfn := 0, race := .thunder, attr := .light, fluxes := [{ f := { races := [.machine], side := some .mine }, atkUp := 500, whens := [.count { f := { name := some "电池人-单二型" }, myField := true, stance := some true } 0 (some 0)], fixed := true }, { f := { races := [.machine], side := some .mine }, defUp := 500, whens := [.count { f := { name := some "电池人-单二型" }, myField := true, stance := some false } 0 (some 0)], fixed := true }] }, series := ["Batteryman"] }
 
+/-- 消战者（Battle Fader）· 暗属性 · 恶魔族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 19665973 · 把自己特殊召唤的效果
+
+①：对方怪兽的直接攻击宣言时才能发动。这张卡从手卡特殊召唤。那之后，战斗阶段结束。这个效果特殊召唤的这张卡从场上离开的场合除外。
+
+When an opponent's monster declares a direct attack: You can Special Summon this card from your hand, then end the Battle Phase. If Summoned this way, banish it when it leaves the field. -/
+def battleFader : Card :=
+  { name := "消战者", kind := .monster { level := 1, atk := 0, dfn := 0, race := .fiend, attr := .dark, rise := some { hand := true, ban := true, on := some { when := (.foeAttack true), effect := .endBattle, canMiss := true } } } }
+
 /-- 蜂军-连击之双弩蜂（Battlewasp - Twinbow the Attacker）· 风属性 · 昆虫族 · 3 星 · 攻 1000 / 守 500 · 效果怪兽 · 密码 54772065 · 两次攻击、把自己特殊召唤的效果
 
 这个卡名的①的效果1回合只能使用1次。
@@ -9176,6 +9248,14 @@ def bootUpSoldierDreadDynamo : Card :=
 This card gains 300 ATK for each Plant-Type monster you control. Control of this face-up card on the field cannot switch. -/
 def botanicalLion : Card :=
   { name := "植物狮子", kind := .monster { level := 4, atk := 1600, dfn := 2000, race := .plant, attr := .earth, atkPer := some { f := { races := [.plant] }, n := 300, myField := true }, steady := true } }
+
+/-- 驱动勇士（Bravedrive）· 炎属性 · 电子界族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 78161361 · 看别的卡的诱发效果
+
+①：1回合1次，自己的电子界族怪兽的攻击宣言时，从手卡丢弃1只怪兽才能发动。那只攻击怪兽的攻击力直到回合结束时上升600。
+
+Once per turn, when your Cyberse monster declares an attack: You can discard 1 monster; that attacking monster gains 600 ATK, until the end of this turn. -/
+def bravedrive : Card :=
+  { name := "驱动勇士", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .cyberse, attr := .fire, watch := some { when := .declares { races := [.cyberse] }, effect := .setStat { who := .fight { gain := some (.flat 600) }, val := .same }, optional := true, canMiss := true, once := true, cost := .discard 1 {} } } }
 
 /-- 杀炎星-牛逵（Brotherhood of the Fire Fist - Buffalo）· 炎属性 · 兽战士族 · 4 星 · 攻 1700 / 守 1000 · 效果怪兽 · 密码 92572371 · 把自己特殊召唤的效果
 
@@ -9813,6 +9893,15 @@ def edgeImpSabres : Card :=
 If your opponent controls a monster and you control no monsters, you can Special Summon this card (from your hand). -/
 def elderOfTheSixSamurai : Card :=
   { name := "六武众的隐退者", kind := .monster { level := 3, atk := 400, dfn := 0, race := .warrior, attr := .earth, proc := some { cond := .noMonsters true } }, series := ["Six Samurai"] }
+
+/-- 超电磁龟（Electromagnetic Turtle）· 光属性 · 机械族 · 4 星 · 攻 0 / 守 1800 · 效果怪兽 · 密码 34710660 · 墓地发动的效果
+
+这个卡名的效果在决斗中只能使用1次。
+①：对方战斗阶段把墓地的这张卡除外才能发动。那次战斗阶段结束。
+
+During your opponent's Battle Phase (Quick Effect): You can banish this card from your GY; end the Battle Phase. You can only use this effect of "Electromagnetic Turtle" once per Duel. -/
+def electromagneticTurtle : Card :=
+  { name := "超电磁龟", kind := .monster { level := 4, atk := 0, dfn := 1800, race := .machine, attr := .light, graveFx := some { trigger := (.foeTurn true), effect := .noAttacks true, once := true } } }
 
 /-- 幻奏的音女 埃勒姬（Elegy the Melodious Diva）· 光属性 · 天使族 · 5 星 · 攻 2000 / 守 1200 · 效果怪兽 · 密码 79514956 · 自己场上特殊召唤的表侧表示的 `{ series := some "Melodious", side := some .mine, came := .special }` 怪兽不会被效果破坏、这张卡是特殊召唤的场合，自己场上表侧表示的 `{ races := [.fairy], side := some .mine }` 怪兽攻击力上升 300
 
@@ -10920,6 +11009,14 @@ During each of your End Phases, destroy this card unless you send 1 "Iron Core o
 def koakiMeiruValafar : Card :=
   { name := "核成魔神 华拉法", kind := .monster { level := 8, atk := 3000, dfn := 2100, race := .fiend, attr := .fire, shields := [{ me := true, ward := { destroy := true, kinds := [.trap] } }], oneTribute := some { f := { series := some "Koa'ki Meiru" } }, piercing := true }, series := ["Koa'ki Meiru"] }
 
+/-- 天眼通（Krebons）· 暗属性 · 念动力族 · 2 星 · 攻 1200 / 守 400 · 调整 · 效果怪兽 · 密码 59575539 · 看别的卡的诱发效果
+
+这张卡被选择作为攻击对象时，支付800基本分才能发动。那次攻击无效。
+
+When this card is targeted for an attack: You can pay 800 LP; negate the attack. -/
+def krebons : Card :=
+  { name := "天眼通", kind := .monster { level := 2, atk := 1200, dfn := 400, race := .psychic, attr := .dark, watch := some { when := .targeted, effect := .negateAttack, optional := true, canMiss := true, cost := .payLP 800 }, tuner := true } }
+
 /-- 九蛇孔雀（Kujakujaku）· 风属性 · 鸟兽族 · 3 星 · 攻 1200 / 守 900 · 效果怪兽 · 密码 24384095 · 被送去墓地时的效果
 
 场上的这张卡被解放送去墓地的场合，可以从自己的卡组·墓地选「九蛇孔雀」以外的1只4星以下的风属性怪兽加入手卡。「九蛇孔雀」的效果1回合只能使用1次。
@@ -11469,6 +11566,14 @@ def naturiaBambooShoot : Card :=
 Once per turn, this card cannot be destroyed by battle. When this face-up card is selected as an attack target, inflict 500 damage to your opponent. -/
 def naturiaBeans : Card :=
   { name := "自然豆一族", kind := .monster { level := 2, atk := 100, dfn := 1200, race := .plant, attr := .earth, battleProof := some { times := some 1 }, watch := some { when := .targeted, effect := .damage 500 0 } }, series := ["Naturia"] }
+
+/-- 自然蝴蝶（Naturia Butterfly）· 地属性 · 昆虫族 · 3 星 · 攻 500 / 守 1200 · 调整 · 效果怪兽 · 密码 42110434 · 看别的卡的诱发效果
+
+1回合1次，对方怪兽的攻击宣言时才能发动。把自己卡组最上面1张卡送去墓地，那次攻击无效。
+
+Once per turn, when your opponent's monster declares an attack: You can send the top card of your Deck to the GY, and if you do, negate that attack. -/
+def naturiaButterfly : Card :=
+  { name := "自然蝴蝶", kind := .monster { level := 3, atk := 500, dfn := 1200, race := .insect, attr := .earth, watch := some { when := .foeAttack false, effect := .mill 1 0 true, optional := true, canMiss := true, once := true, follow := some { did := .drew, next := .fx (.negateAttack false .none false) .attacker } }, tuner := true }, series := ["Naturia"] }
 
 /-- 自然甜菜菊（Naturia Cosmobeet）· 地属性 · 植物族 · 2 星 · 攻 1000 / 守 700 · 调整 · 效果怪兽 · 密码 98437424 · 把自己特殊召唤的效果
 
@@ -12408,6 +12513,14 @@ def talayaPrincessOfCherryBlossoms : Card :=
 This card cannot attack the turn it is Normal Summoned. -/
 def tardyOrc : Card :=
   { name := "过迟的兽人", kind := .monster { level := 4, atk := 2200, dfn := 0, race := .fiend, attr := .dark, lateAttack := true } }
+
+/-- 帮一把骑士（Tasuke Knight）· 光属性 · 战士族 · 4 星 · 攻 1700 / 守 100 · 效果怪兽 · 密码 86039057 · 把自己特殊召唤的效果
+
+这张卡在墓地存在，自己手卡是0张的场合，对方怪兽的攻击宣言时才能发动。这张卡从墓地特殊召唤，战斗阶段结束。「帮一把骑士」的效果在决斗中只能使用1次。
+
+When an opponent's monster declares an attack, while you have no cards in your hand and this card is in your Graveyard: You can Special Summon this card from your Graveyard, then end the Battle Phase. You can only use this effect of "Tasuke Knight" once per Duel. -/
+def tasukeKnight : Card :=
+  { name := "帮一把骑士", kind := .monster { level := 4, atk := 1700, dfn := 100, race := .warrior, attr := .light, rise := some { grave := true, cond := .count { f := { sort := .any }, myHand := true } 0 (some 0), once := true, on := some { when := .foeAttack, effect := .endBattle, canMiss := true } } } }
 
 /-- 天下人 紫炎（Tenkabito Shien）· 炎属性 · 炎族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 41589166 · 这张卡不受陷阱卡的效果影响
 
@@ -17530,6 +17643,16 @@ Once per turn: You can detach 1 Xyz Material from this card to target 1 Level 4 
 def number34TerrorByte : Card :=
   { name := "No.34 电算机兽 太字节", kind := .monster { level := 0, atk := 0, dfn := 2900, race := .machine, attr := .dark, ignition := some { effect := .trig (.control { maxLevel := 4, minLevel := 1, defense := some false } { loose := true }), cost := .detach 1, once := true }, extra := some (.xyz 3 3 3 false {}) }, series := ["Number", "Number"] }
 
+/-- No.39 希望皇 霍普·源望（Number 39: Utopia Roots）· 光属性 · 战士族 · 1 阶 · 攻 500 / 守 100 · 超量怪兽 · 效果怪兽 · 密码 84124261 · 看别的卡的诱发效果
+
+1星怪兽×2
+①：自己或者对方怪兽的攻击宣言时，把这张卡1个超量素材取除才能发动。那次攻击无效，那只怪兽是超量怪兽的场合，这张卡的攻击力上升那只怪兽的阶级×500。
+
+2 Level 1 monsters
+When any player's monster declares an attack: You can detach 1 Xyz Material from this card; negate the attack, and if you negated an Xyz Monster's attack, this card gains ATK equal to that monster's Rank x 500. -/
+def number39UtopiaRoots : Card :=
+  { name := "No.39 希望皇 霍普·源望", kind := .monster { level := 0, atk := 500, dfn := 100, race := .warrior, attr := .light, watch := some { when := .foeAttack false true, effect := .negateAttack false false (.rank 500), optional := true, canMiss := true, cost := .detach 1 }, extra := some (.xyz 1 1 2 false {}) }, series := ["Number", "Number", "Utopia", "Utopic"] }
+
 /-- No.50 黑玉米号（Number 50: Blackship of Corn）· 暗属性 · 植物族 · 4 阶 · 攻 2100 / 守 1500 · 超量怪兽 · 效果怪兽 · 密码 51735257 · 起动效果
 
 4星怪兽×2
@@ -18339,6 +18462,14 @@ def burdenOfTheMighty : Card :=
 A FIRE monster equipped with this card increases its ATK by 400 points and decreases its DEF by 200 points. -/
 def burningSpear : Card :=
   { name := "灼热之枪", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 爆热归还（Burst Return）· 通常魔法 · 密码 27191436
+
+「元素英雄 爆热女郎」在自己场上表侧表示存在时才能发动。场上的「元素英雄 爆热女郎」以外的名字带有「元素英雄」的怪兽全部回到持有者的手卡。
+
+If you control a face-up "Elemental HERO Burstinatrix": Return all face-up "Elemental HERO" monsters on the field to the hand, except "Elemental HERO Burstinatrix". -/
+def burstReturn : Card :=
+  { name := "爆热归还", kind := .spell .normal (.sweep { faceDown := false, monsters := true, f := {}, mon := some { series := some "Elemental HERO", notNames := ["元素英雄 爆热女郎"] }, back := some false }), ifControl := [{ filter := { name := some "元素英雄 爆热女郎" } }] }
 
 /-- 毁灭之爆裂疾风弹（Burst Stream of Destruction）· 通常魔法 · 密码 17655904
 
@@ -19580,6 +19711,14 @@ Fusion Summon 1 Fusion Monster from your Extra Deck, using only Zombie monsters 
 def ghostFusion : Card :=
   { name := "幽合-幽鬼融合", kind := .spell .normal (.fusion {} { stocks := [{ srcs := [.field], f := { races := [.zombie] } }, { srcs := [.hand, .deck, .grave], to := .banish, f := { races := [.zombie] }, most := 1, behind := true }] }), series := ["Fusion"], once := true }
 
+/-- 飓风（Giant Trunade）· 通常魔法 · 密码 42703248
+
+场上的魔法·陷阱卡全部回到持有者手卡。
+
+Return all Spell and Trap Cards on the field to the hand. -/
+def giantTrunade : Card :=
+  { name := "飓风", kind := .spell .normal (.sweep { back := some false }), series := ["Cyclone"] }
+
 /-- 继承之力（Gift of the Martyr）· 通常魔法 · 密码 98792570
 
 把自己场上1只怪兽送去墓地。选择自己场上1只怪兽。选择的那只怪兽的攻击力，在发动回合的结束阶段前上升送去墓地的那张卡的攻击力的数值。
@@ -19805,6 +19944,15 @@ Add 1 "Heroic" monster from your Deck to your hand. If your LP are 500 or less: 
 def heroicEnvoy : Card :=
   { name := "英豪使者", kind := .spell .normal (.search { series := some "Heroic" } false false), series := ["Heroic"], once := true, graveFx := some { effect := .recover { series := some "Heroic", sort := .any }, cond := .lpAtMost 500, once := true, apart := true } }
 
+/-- 星守之结界（Hexatellarknight）· 场地魔法 · 密码 70422863
+
+①：场上的「星骑士」超量怪兽的攻击力·守备力上升那超量素材数量×200。
+②：自己场上的「星骑士」超量怪兽被选择作为攻击对象时，把手卡1张「星骑士」卡送去墓地才能发动。那次攻击无效。
+
+Each "tellarknight" Xyz Monster gains 200 ATK and DEF for each Xyz Material attached to it. When a "tellarknight" Xyz Monster you control is targeted for an attack: You can send 1 "tellarknight" card from your hand to the Graveyard; negate that attack. -/
+def hexatellarknight : Card :=
+  { name := "星守之结界", kind := .spell .field .nothing (auras := [.flux { f := { series := some "tellarknight", type := some .xyz }, atkUp := 200, defUp := 200, per := some { f := {}, me := true, sum := some (.mats { sort := .any }) } }]), series := ["tellarknight"], fieldTrig := [{ when := .targeted { series := some "tellarknight", type := some .xyz } none, effect := .negateAttack, optional := true, canMiss := true, cost := .pick { f := { series := some "tellarknight", sort := .any }, hand := true } }] }
+
 /-- 局部性飓风（Hey, Trunade!）· 通常魔法 · 密码 64697431
 
 ①：场上盖放的魔法·陷阱卡全部回到持有者手卡。
@@ -19889,6 +20037,14 @@ def insectArmorWithLaserCannon : Card :=
 Insect monsters your opponent controls cannot declare an attack. -/
 def insectBarrier : Card :=
   { name := "除虫网", kind := .spell .continuous .nothing (auras := [.noAttack { races := [.insect], side := some .opp }]) }
+
+/-- 无视加护（Insect Neglect）· 永续魔法 · 密码 22991179
+
+对方怪兽的攻击宣言时，可以把自己墓地存在的1只昆虫族怪兽从游戏中除外，那次攻击无效。
+
+When your opponent's monster declares an attack: You can banish 1 Insect monster from your GY; negate the attack. -/
+def insectNeglect : Card :=
+  { name := "无视加护", kind := .spell .continuous .nothing, fieldTrig := [{ when := .foeAttack, effect := .negateAttack, optional := true, canMiss := true, cost := .banish 1 { races := [.insect] } }] }
 
 /-- 检阅（Inspection）· 永续魔法 · 密码 16227556 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -20168,6 +20324,14 @@ def magnetCircleLV2 : Card :=
 Tribute 1 WIND Spellcaster monster, then target 1 monster your opponent controls; destroy it. -/
 def majespecterCyclone : Card :=
   { name := "威风妖怪旋风", kind := .spell .quick (.destroyMonster { side := some .opp, faceDown := true }) (cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }), series := ["Majespecter"] }
+
+/-- 威风妖怪风暴（Majespecter Storm）· 通常魔法 · 密码 13972452
+
+①：把自己场上1只魔法师族·风属性怪兽解放，以对方场上1只怪兽为对象才能发动。那只怪兽回到持有者卡组。
+
+Tribute 1 WIND Spellcaster-Type monster, then target 1 monster your opponent controls; shuffle it into the Deck. -/
+def majespecterStorm : Card :=
+  { name := "威风妖怪风暴", kind := .spell .normal (.bounceCards [{ spellTraps := false, side := some .opp }] false true) (cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }), series := ["Majespecter"] }
 
 /-- 威风阵·飞马（Majesty's Pegasus）· 场地魔法 · 密码 76473843
 
@@ -22157,6 +22321,14 @@ def zeraRitual : Card :=
 
 /-! ## 陷阱 -/
 
+/-- 大爆冷门（A Major Upset）· 通常陷阱 · 密码 32207100
+
+把自己场上表侧攻击表示存在的1只2星以下的怪兽解放发动。场上表侧表示存在的7星以上的特殊召唤的怪兽全部回到持有者手卡。
+
+Tribute 1 face-up Attack Position Level 2 or lower monster; return all Level 7 or higher Special Summoned monsters to the hand. -/
+def aMajorUpset : Card :=
+  { name := "大爆冷门", kind := .trap .normal .free (.sweep { faceDown := false, monsters := true, f := {}, mon := some { minLevel := 7, came := .special }, back := some false }) (cost := .tribute 1 { minLevel := 1, maxLevel := 2, defense := some false }) }
+
 /-- 深渊激流（Abyss-strom）· 通常陷阱 · 密码 97697447
 
 把自己场上表侧表示存在的「海」送去墓地才能发动。场上的魔法·陷阱卡全部送去墓地。
@@ -22597,6 +22769,14 @@ When a face-up "Destiny HERO" monster you control is targeted for an attack: Des
 def dCounter : Card :=
   { name := "D-反击", kind := .trap .normal (.targeted { series := some "Destiny HERO" }) (.removeAttacker false 0), series := ["Counter"] }
 
+/-- D-幸运（D - Fortune）· 通常陷阱 · 密码 9201964
+
+对方宣言直接攻击时才能发动。把自己墓地存在的1只名字带有「命运英雄」的怪兽从游戏中除外，战斗阶段结束。
+
+When your opponent declares a direct attack: Banish 1 "Destiny HERO" monster from your Graveyard; end the Battle Phase. -/
+def dFortune : Card :=
+  { name := "D-幸运", kind := .trap .normal (.attack true) (.noAttacks true) (cost := .banishGY 1 { series := some "Destiny HERO" }) }
+
 /-- D-融合（D-Fusion）· 通常陷阱 · 密码 26841274
 
 这张卡的效果融合召唤的场合，不是「命运英雄」怪兽不能作为融合素材。
@@ -22796,6 +22976,14 @@ If an opponent's monster declares an attack: Target the attacking monster; negat
 def drainingShield : Card :=
   { name := "吸收盾", kind := .trap .normal (.attack false) (.negateAttack false .heal) }
 
+/-- 波纹防护罩 -波浪之力-（Drowning Mirror Force）· 通常陷阱 · 密码 47475363
+
+①：对方怪兽的直接攻击宣言时才能发动。对方场上的攻击表示怪兽全部回到持有者卡组。
+
+When an opponent's monster declares a direct attack: Shuffle all your opponent's Attack Position monsters into the Deck. -/
+def drowningMirrorForce : Card :=
+  { name := "波纹防护罩 -波浪之力-", kind := .trap .normal (.attack true) (.sweep { mine := false, monsters := true, f := {}, mon := some { defense := some false }, back := some true }), series := ["Mirror Trap"] }
+
 /-- 龙辉巧流星群（Drytron Meteor Shower）· 反击陷阱 · 密码 84965420
 
 这个卡名的卡在1回合只能发动1张。
@@ -22910,6 +23098,14 @@ Send 2 face-up "Burning Abyss" monsters you control to the Graveyard, then targe
 def fireLakeOfTheBurningAbyss : Card :=
   { name := "彼岸的沉溺", kind := .trap .normal .free (.destroyCards [{}, {}, {}] true) (cost := .tribute 2 { series := some "Burning Abyss" } false true), series := ["Burning Abyss"] }
 
+/-- 火焰壁（Firewall）· 永续陷阱 · 密码 94804055 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+对方直接攻击宣言时，可以把自己墓地存在的1只炎族怪兽从游戏中除外，使那只怪兽的攻击无效。每次自己的准备阶段支付500基本分。若没有支付，这张卡破坏。
+
+When your opponent declares a direct attack: You can banish 1 Pyro monster in your GY; negate the attack. Once per turn, during your Standby Phase, pay 500 LP or destroy this card. -/
+def firewall : Card :=
+  { name := "火焰壁", kind := .trap .continuous .free .nothing, fieldFx := [{ trigger := (.attack true), effect := .negateAttack false .none false, cost := .banishGY 1 { races := [.pyro] }, chainSelf := true, apart := true }] }
+
 /-- 鱼弹突击（Fish Depth Charge）· 通常陷阱 · 密码 58873391
 
 把自己场上存在的1只鱼族怪兽解放发动。场上1张卡破坏，从自己卡组抽1张卡。
@@ -22965,6 +23161,15 @@ def gemFlashEnergy : Card :=
 Target 1 face-up monster you control; destroy that target, then add 1 card with the same name as the destroyed card from your Deck to your hand. -/
 def generationShift : Card :=
   { name := "世代交替", kind := .trap .normal .free (.destroyCard { spellTraps := false, side := some .mine, faceDown := false }), series := ["Change"], follow := some { did := .gone, wait := true, next := .pick (.search {} false false) false .same, twin := true } }
+
+/-- 滚蛋！（Get Out!）· 通常陷阱 · 密码 22373487
+
+这个卡名的卡在1回合只能发动1张。
+①：以从额外卡组特殊召唤的对方场上2只怪兽为对象才能发动。那些怪兽回到持有者卡组。
+
+Target 2 monsters your opponent controls that were Special Summoned from the Extra Deck; shuffle them into the Deck. You can only activate 1 "Get Out!" per turn. -/
+def getOut : Card :=
+  { name := "滚蛋！", kind := .trap .normal .free (.bounceCards [{ spellTraps := false, side := some .opp, came := .extra }, { spellTraps := false, side := some .opp, came := .extra }] false true), once := true }
 
 /-- 墓地墓地的怨恨（Ghost of a Grudge）· 通常陷阱 · 密码 67113830
 
@@ -23098,6 +23303,14 @@ def hauntedShrine : Card :=
 Target up to 2 Spells/Traps on the field; destroy them. You cannot conduct your Battle Phase the turn you activate this card. -/
 def heavyStormDuster : Card :=
   { name := "沙尘之大风暴", kind := .trap .normal .free (.destroyCards [{ monsters := false }, { monsters := false }] true), series := ["Cyclone"], oath := { noBattle := true } }
+
+/-- 纹章变换（Heraldry Change）· 通常陷阱 · 密码 17536995
+
+对方怪兽的攻击宣言时才能发动。从手卡把1只名字带有「纹章兽」的怪兽特殊召唤，战斗阶段结束。
+
+When an opponent's monster declares an attack: Special Summon 1 "Heraldic Beast" monster from your hand, then end the Battle Phase. -/
+def heraldryChange : Card :=
+  { name := "纹章变换", kind := .trap .normal (.attack false) (.summonCard .hand { series := some "Heraldic Beast" } none), series := ["Heraldry", "Change"], follow := some { did := .landed, wait := true, next := .fx (.noAttacks true) } }
 
 /-- 英雄标记（Hero Signal）· 通常陷阱 · 密码 22020907
 
@@ -23244,6 +23457,14 @@ Draw 1 card. -/
 def jarOfGreed : Card :=
   { name := "强欲之瓶", kind := .trap .normal .free (.draw 1), series := ["Greed"] }
 
+/-- 心太炮式（Jelly Cannon）· 通常陷阱 · 密码 41440817
+
+①：自己或者对方的怪兽的攻击宣言时，以场上1只怪兽为对象才能发动。那只怪兽回到持有者卡组。
+
+When a monster declares an attack: Target 1 monster on the field; shuffle it into the Deck. -/
+def jellyCannon : Card :=
+  { name := "心太炮式", kind := .trap .normal (.attack false none) (.bounceCards [{ spellTraps := false }] false true) }
+
 /-- 猛力反击（Jolt Counter）· 反击陷阱 · 密码 8316565
 
 自己场上有名字带有「燃烧拳击手」的怪兽存在的场合才能发动。战斗阶段中发动的效果怪兽的效果·魔法·陷阱卡的发动无效并破坏。
@@ -23310,6 +23531,14 @@ Discard 1 card, then target 1 face-up monster your opponent controls; banish tha
 def karmaCut : Card :=
   { name := "因果切断", kind := .trap .normal .free (.destroyCard { spellTraps := false, side := some .opp, faceDown := false } true) (cost := .discard 1), follow := some { did := .gone, wait := true, next := .twins } }
 
+/-- 小子防御（Kid Guard）· 通常陷阱 · 密码 10759529
+
+把自己场上存在的1只「英雄小子」作为祭品。对方怪兽的攻击无效，从自己卡组把1只名字带有「元素英雄」的怪兽加入手卡。
+
+When an opponent's monster declares an attack: Tribute 1 "Hero Kid"; negate the attack, then add 1 "Elemental HERO" monster from your Deck to your hand. -/
+def kidGuard : Card :=
+  { name := "小子防御", kind := .trap .normal (.attack false) (.negateAttack false .none false) (cost := .tribute 1 { names := ["英雄小子"], faceDown := true }), follow := some { did := .halted, wait := true, next := .pick (.search { series := some "Elemental HERO" } false false), seek := some { series := some "Elemental HERO" } } }
+
 /-- 核成兽的障壁（Koa'ki Meiru Shield）· 通常陷阱 · 密码 12216615
 
 自己墓地有「核成兽的钢核」2张以上存在的场合，对方怪兽的攻击宣言时才能发动。对方场上表侧攻击表示存在的怪兽全部破坏。
@@ -23326,6 +23555,14 @@ Once per turn, during the End Phase: Change the battle positions of all face-up 
 def labyrinthOfNightmare : Card :=
   { name := "噩梦之迷宫", kind := .trap .continuous .free .nothing }
 
+/-- 自由解放（Liberty at Last!）· 通常陷阱 · 密码 72022087
+
+①：自己怪兽被战斗破坏送去墓地时，以场上2只表侧表示怪兽为对象才能发动。那些表侧表示怪兽回到持有者卡组。
+
+When a monster you control is destroyed by battle and sent to the GY: Target 2 face-up monsters on the field; shuffle those targets into the Deck. -/
+def libertyAtLast : Card :=
+  { name := "自由解放", kind := .trap .normal (.battleDestroyed {} true) (.bounceCards [{ spellTraps := false, faceDown := false }, { spellTraps := false, faceDown := false }] false true) }
+
 /-- 生命吸收装置（Life Absorbing Machine）· 永续陷阱 · 密码 14318794 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 每次自己的准备阶段，回复之前的那个自己的回合支付的基本分的一半。
@@ -23341,6 +23578,14 @@ def lifeAbsorbingMachine : Card :=
 Activate only when the difference between both players' Life Points is 8000 or more. Both players' Life Points become 3000. -/
 def lifeEqualizer : Card :=
   { name := "生命转换", kind := .trap .normal .free (.lp (.both 3000)), series := ["Change"], ifLP := some (.gap 8000) }
+
+/-- 光道防护罩（Lightsworn Barrier）· 永续陷阱 · 密码 22201234
+
+自己场上表侧表示存在的名字带有「光道」的怪兽成为攻击对象时，可以从自己卡组上面把2张卡送去墓地让1只对方怪兽的攻击无效。
+
+When a "Lightsworn" monster you control is targeted for an attack: You can send the top 2 cards of your Deck to the Graveyard, then target the attacking monster; negate the attack. -/
+def lightswornBarrier : Card :=
+  { name := "光道防护罩", kind := .trap .continuous .free .nothing, series := ["Lightsworn"], fieldFx := [{ trigger := (.targeted { series := some "Lightsworn" }), effect := .negateAttack false .none, cost := .mill 2, chainSelf := true }] }
 
 /-- 伤停补时（Loss Time）· 通常陷阱 · 密码 72453068
 
@@ -23653,6 +23898,14 @@ def optionHunter : Card :=
 Send 1 "Alien" monster from your side of the field to the Graveyard to activate this card. Destroy 1 Spell or Trap Card on the field. -/
 def orbitalBombardment : Card :=
   { name := "大气圈外射击", kind := .trap .normal .free (.removeSpellTrap false) (cost := .tribute 1 { series := some "Alien" } false true) }
+
+/-- 自奏圣乐的起音（Orcustrated Attack）· 通常陷阱 · 密码 29666221
+
+①：自己或者对方的怪兽的攻击宣言时，把自己场上1只「自奏圣乐」怪兽或者「星遗物」怪兽解放，以对方场上1只怪兽为对象才能发动。那只怪兽除外。
+
+When a monster declares an attack: Tribute 1 "Orcust" or "World Legacy" monster, then target 1 monster your opponent controls; banish it. -/
+def orcustratedAttack : Card :=
+  { name := "自奏圣乐的起音", kind := .trap .normal (.attack false none) (.destroyCard { spellTraps := false, side := some .opp } true) (cost := .tribute 1 { series := some "Orcust", orSeries := some "World Legacy", faceDown := true }), series := ["Orcust"] }
 
 /-- 过度猛拧（Overwind）· 通常陷阱 · 密码 24920410
 
@@ -24116,6 +24369,14 @@ Activate this card by targeting 1 Normal Monster in your Graveyard; Special Summ
 def soulResurrection : Card :=
   { name := "苏生之魂", kind := .trap .continuous .free (.reborn true { normal := true } true), bond := { always := true } }
 
+/-- 撤收命令（Sound the Retreat!）· 通常陷阱 · 密码 81665333
+
+自己场上存在的怪兽全部回到持有者手卡。
+
+Return all monsters you control to the hand. -/
+def soundTheRetreat : Card :=
+  { name := "撤收命令", kind := .trap .normal .free (.sweep { opp := false, monsters := true, f := {}, back := some false }) }
+
 /-- 魔力净化（Spell Purification）· 通常陷阱 · 密码 1669772
 
 丢弃1张手卡。场上表侧表示存在的永续魔法全部破坏。
@@ -24196,6 +24457,22 @@ def stellarnovaWave : Card :=
 Target 1 banished monster; Special Summon it to your field, but return it to the hand during the End Phase. You can only activate 1 "Storm Dragon's Return" per turn. -/
 def stormDragonsReturn : Card :=
   { name := "龙岚还归", kind := .trap .normal .free (.reborn false (pile := .banished)), once := true }
+
+/-- 神风防护罩 -大气之力-（Storming Mirror Force）· 通常陷阱 · 密码 5650082
+
+①：对方怪兽的攻击宣言时才能发动。对方场上的攻击表示怪兽全部回到持有者手卡。
+
+When an opponent's monster declares an attack: Return all your opponent's Attack Position monsters to the hand. -/
+def stormingMirrorForce : Card :=
+  { name := "神风防护罩 -大气之力-", kind := .trap .normal (.attack false) (.sweep { mine := false, monsters := true, f := {}, mon := some { defense := some false }, back := some false }), series := ["Mirror Trap"] }
+
+/-- 增压（Supercharge）· 通常陷阱 · 密码 97705809
+
+①：自己场上的怪兽只有机械族「机人」怪兽的场合，对方怪兽的攻击宣言时才能发动。自己从卡组抽2张。
+
+If an opponent's monster declares an attack while all monsters you control are Machine "roid" monsters (min. 1): Draw 2 cards. -/
+def supercharge : Card :=
+  { name := "增压", kind := .trap .normal (.attack false) (.draw 2), ifControl := [{ filter := { races := [.machine], series := some "roid" } }, { filter := { races := [.machine], series := some "roid" }, faceDown := true, rest := true, no := true }] }
 
 /-- 超越天翔（Supersoaring）· 通常陷阱 · 密码 93918159
 
@@ -25502,6 +25779,7 @@ def monsters : List Card := [
   kozmoGoodwitch,
   kozmoSoartroopers,
   kozmoStrawman,
+  ladyNinjaYae,
   lavalJudgmentLord,
   leviaDragonDaedalus,
   lonefireBlossom,
@@ -25606,6 +25884,7 @@ def monsters : List Card := [
   brightStarDragon,
   brohunder,
   bubonicVermin,
+  byserShock,
   cactusFighter,
   caiusTheShadowMonarch,
   chainResonator,
@@ -25669,6 +25948,7 @@ def monsters : List Card := [
   elementalHEROVoltic,
   elephun,
   eriaTheWaterCharmer,
+  evilswarmAzzathoth,
   evilswarmHraesvelg,
   evilswarmObliviwisp,
   evoltileGephyro,
@@ -25799,6 +26079,7 @@ def monsters : List Card := [
   millenniumScorpion,
   minar,
   mineGolem,
+  mistValleyExecutor,
   mobiusTheFrostMonarch,
   moja,
   moltenZombie,
@@ -25902,12 +26183,14 @@ def monsters : List Card := [
   steelswarmCaller,
   steelswarmMantis,
   steelswarmMoth,
+  stingingSwordsman,
   stygianSecurity,
   sunnyPixie,
   superNimbleMegaHamster,
   superheavySamuraiDrum,
   supremeSeaMare,
   svartalfOfTheNordicAlfar,
+  swiftBirdmanJoe,
   synchroFusionist,
   synchronExplorer,
   tGJetFalcon,
@@ -25976,6 +26259,7 @@ def monsters : List Card := [
   geargiarmor,
   golemSentry,
   greatSpirit,
+  guardianSphinx,
   guardianStatue,
   horseOfTheFloralKnights,
   humptyGrumpty,
@@ -26002,6 +26286,7 @@ def monsters : List Card := [
   blackwingJetstreamTheBlueSky,
   blackwingKalutTheMoonShadow,
   bujingiCrane,
+  bujingiCrow,
   bujingiSwallow,
   chronomalyCrystalSkull,
   dDCrow,
@@ -26081,6 +26366,7 @@ def monsters : List Card := [
   barrierStatueOfTheTorrent,
   batterymanAA,
   batterymanC,
+  battleFader,
   battlewaspTwinbowTheAttacker,
   battlinBoxerShadow,
   battlinBoxerSparrer,
@@ -26111,6 +26397,7 @@ def monsters : List Card := [
   boostWarrior,
   bootUpSoldierDreadDynamo,
   botanicalLion,
+  bravedrive,
   brotherhoodOfTheFireFistBuffalo,
   brotherhoodOfTheFireFistCoyote,
   bujinYamato,
@@ -26188,6 +26475,7 @@ def monsters : List Card := [
   earthEffigy,
   edgeImpSabres,
   elderOfTheSixSamurai,
+  electromagneticTurtle,
   elegyTheMelodiousDiva,
   elementSaurus,
   elementalHEROBladedge,
@@ -26320,6 +26608,7 @@ def monsters : List Card := [
   kayennTheMasterMagmaBlacksmith,
   koakiMeiruDrago,
   koakiMeiruValafar,
+  krebons,
   kujakujaku,
   lancerDragonute,
   lancerLindwurm,
@@ -26386,6 +26675,7 @@ def monsters : List Card := [
   naturiaAntjaw,
   naturiaBambooShoot,
   naturiaBeans,
+  naturiaButterfly,
   naturiaCosmobeet,
   naturiaDragonfly,
   naturiaGuardian,
@@ -26499,6 +26789,7 @@ def monsters : List Card := [
   tacticalEspionageExpert,
   talayaPrincessOfCherryBlossoms,
   tardyOrc,
+  tasukeKnight,
   tenkabitoShien,
   tenshin,
   testudoEratNumen,
@@ -27051,6 +27342,7 @@ def extraMonsters : List Card := [
   number20GigaBrilliant,
   number25ForceFocus,
   number34TerrorByte,
+  number39UtopiaRoots,
   number50BlackshipOfCorn,
   number55GogogoGoliath,
   number65DjinnBuster,
@@ -27140,6 +27432,7 @@ def spells : List Card := [
   bugSignal,
   burdenOfTheMighty,
   burningSpear,
+  burstReturn,
   burstStreamOfDestruction,
   callOfTheMummy,
   cardDestruction,
@@ -27288,6 +27581,7 @@ def spells : List Card := [
   geminiSpark,
   generationForce,
   ghostFusion,
+  giantTrunade,
   giftOfTheMartyr,
   gladiatorProvingGround,
   gladiatorTaming,
@@ -27315,6 +27609,7 @@ def spells : List Card := [
   heroHeart,
   heroicChance,
   heroicEnvoy,
+  hexatellarknight,
   heyTrunade,
   hiddenArmory,
   hieraticSealOfConvocation,
@@ -27325,6 +27620,7 @@ def spells : List Card := [
   infestationPandemic,
   insectArmorWithLaserCannon,
   insectBarrier,
+  insectNeglect,
   inspection,
   instantFusion,
   invigoration,
@@ -27358,6 +27654,7 @@ def spells : List Card := [
   magicalizedFusion,
   magnetCircleLV2,
   majespecterCyclone,
+  majespecterStorm,
   majestysPegasus,
   maliceDispersion,
   marchTowardsRagnarok,
@@ -27598,6 +27895,7 @@ def spells : List Card := [
 
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
+  aMajorUpset,
   abyssStrom,
   adamancipatorResonance,
   aegisOfTheOceanDragonLord,
@@ -27652,6 +27950,7 @@ def traps : List Card := [
   cyberneticRevolution,
   cynetConflict,
   dCounter,
+  dFortune,
   dFusion,
   dDDynamite,
   d2Shield,
@@ -27676,6 +27975,7 @@ def traps : List Card := [
   doblePasse,
   dragoncarnation,
   drainingShield,
+  drowningMirrorForce,
   drytronMeteorShower,
   earthboundWave,
   edgeHammer,
@@ -27690,6 +27990,7 @@ def traps : List Card := [
   featherWind,
   fiendGriefing,
   fireLakeOfTheBurningAbyss,
+  firewall,
   fishDepthCharge,
   floodgateTrapHole,
   forcedBack,
@@ -27697,6 +27998,7 @@ def traps : List Card := [
   gagagaguard,
   gemFlashEnergy,
   generationShift,
+  getOut,
   ghostOfAGrudge,
   giftOfTheMysticalElf,
   gladiatorBeastWarChariot,
@@ -27713,6 +28015,7 @@ def traps : List Card := [
   hateBuster,
   hauntedShrine,
   heavyStormDuster,
+  heraldryChange,
   heroSignal,
   herosRule2,
   heroicGift,
@@ -27731,6 +28034,7 @@ def traps : List Card := [
   interdimensionalMatterTransporter,
   jarOfAvarice,
   jarOfGreed,
+  jellyCannon,
   joltCounter,
   judgmentOfAnubis,
   junkSleep,
@@ -27739,10 +28043,13 @@ def traps : List Card := [
   karakuriCashShed,
   karakuriKlock,
   karmaCut,
+  kidGuard,
   koakiMeiruShield,
   labyrinthOfNightmare,
+  libertyAtLast,
   lifeAbsorbingMachine,
   lifeEqualizer,
+  lightswornBarrier,
   lossTime,
   madolcheTeaBreak,
   madolcheWaltz,
@@ -27781,6 +28088,7 @@ def traps : List Card := [
   oops,
   optionHunter,
   orbitalBombardment,
+  orcustratedAttack,
   overwind,
   pastImage,
   penaltyGame,
@@ -27837,6 +28145,7 @@ def traps : List Card := [
   solemnStrike,
   solemnWarning,
   soulResurrection,
+  soundTheRetreat,
   spellPurification,
   spellStoppingStatute,
   spellbindingCircle,
@@ -27847,6 +28156,8 @@ def traps : List Card := [
   stellarnovaAlpha,
   stellarnovaWave,
   stormDragonsReturn,
+  stormingMirrorForce,
+  supercharge,
   supersoaring,
   swiftstrikeArmor,
   switcheroroo,

@@ -196,7 +196,7 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 「if your opponent controls a monster」是 `oppMonsters := true`；
 「Tribute 1 monster」「discard 1 card」「pay 800 Life Points」「banish 3 Wyrm-Type monsters from your Graveyard」是代价 `cost`；
 「Once per turn」是 `once := true`（按场上的那张卡算），「You can only use this effect of "…" once per turn」是 `nameOnce := true`（按卡名算），
-「You can only activate this effect of "…" once per Chain」是 `chainOnce := true`。
+「You can only activate this effect of "…" once per Chain」是 `chainOnce := true`（按卡名算）。
 要把这张卡自己送去墓地的、放指示物的，以及特殊召唤的衍生物可以选表示形式的（空中补给）还没有收录。
 烙印之兽要自己场上有「深渊之兽」怪兽，地狱门的契约书要卡组有「DD」怪兽，核心传送装置和超越核心界限要核成兽的钢核，召魔装着的第 2 个效果要「以太神兵龙」怪兽：
 这些卡都还没有收录，所以在模型里不能发动。
@@ -450,6 +450,14 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 「Special Summon it, and if you do, attach this card to it as material.」（超量苏生；升阶魔法-幻影骑士团的出击也是这一类）里的「attach this card」不是效果的一部分，是卡的 `hangs := true`：处理完以后这张卡不去墓地，变成那只怪兽的素材。
 「Detach 1 Xyz Material from a monster.」（太空旋风；叠光猫头鹰也是这一类）是 `.more (.strip { … })`；「Detach 1 material from a monster you control; …」这样写在分号前面的时候（皇之波动）是代价 `cost := .detach 1`；超量能量的「Detach 1 Xyz Material you control to target …」也一样。
 叠光吞噬者的脚本不检查接受素材的怪兽是不是不受影响，模型里检查；时间潜行者·恒动上链员在准备阶段的效果没有写进模型。
+
+「return all … to the hand」「shuffle all … into the Deck」记为 `.sweep { back := some false, … }`、`back := some true`（`Sweep`）：哪些怪兽是 `mon`，不算场地魔法是 `noField`。
+「end the Battle Phase」是 `.noAttacks true`，诱发效果里是 `.endBattle`；「negate the attack, then …」的后半句是 `did := .halted`。
+「When a monster declares an attack」（没写 opponent's）是 `Trigger.attack` 的 `whose := none`，双方的攻击都算；「When a "X" monster you control declares an attack」是 `.declares`。
+场上的怪兽、永续魔法、场地魔法看攻击宣言的效果可以有代价（`Watch.cost`、`FieldTrig.cost`）和后半句（`Watch.follow`）。
+「target 2 Special Summoned monsters」「1 monster Special Summoned from the Extra Deck」是对象的条件 `came`。
+永续陷阱在攻击宣言时发动的诱发即时效果由 `FIELD_QUICK` 读：光道防护罩的脚本是 `EFFECT_COUNT_CODE_CHAIN`，记为 `chainSelf := true`（这张卡同一连锁上 1 次）；
+火焰壁的条件有 `STATUS_CHAINING`，另外记 `apart := true`（盖放的卡发动的同时不能用）。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，
