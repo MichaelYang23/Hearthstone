@@ -4046,7 +4046,24 @@ theorem Player.fromGrave_le (p : Player) (i : Nat) (c : Card) (g : GraveFx) (d :
 
 theorem State.gravePaid_frame (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
     s.Frame (s.gravePaid i c g d) :=
-  State.Frame.modifyPlayer (fun p => Player.fromGrave_le p i c g d) (State.Frame.refl s)
+  State.Frame.modifyPlayer (fun p => Player.graveAgain_le p c g)
+    ((State.payTributes_frame _ _ _ _).trans' (State.Frame.modifyPlayer (fun p =>
+      have h := Cost.pay_le g.cost d (p.fromGrave i c g)
+      ⟨h.normalSummoned, fun hc => h.cannotAttack hc, h.monsters⟩) (State.Frame.refl s)))
+
+/-- 不让场上的卡离场的代价（不是 `Cost.pick`）的话，墓地的效果的代价只动发动的一方的手卡、卡组、墓地、除外状态的卡 -/
+theorem State.gravePaid_eq (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) (hg : g.cost.graveOk = true)
+    (hp : ∀ k, g.cost ≠ .pick k) :
+    s.gravePaid i c g d = s.modifyPlayer s.priority fun p => (g.cost.pay d (p.fromGrave i c g)).graveAgain c g := by
+  have h : ∀ t : State, t.payTributes s.priority g.cost d = t := by
+    intro t
+    cases hc : g.cost with
+    | tribute | sendST | detach => simp [hc, Cost.graveOk] at hg
+    | pick k => exact absurd hc (hp k)
+    | _ => rfl
+  unfold State.gravePaid
+  rw [h]
+  cases s.priority <;> rfl
 
 /-- **发动墓地的效果**（`Action.activateGrave`）：有响应窗口时，或者自己在开放状态下才能发动；
 之后对方得到优先权，窗口开着，没有待处理的诱发效果；连锁上加了一环发动的卡不在场上（`card` 是 `none`）、
@@ -5147,11 +5164,14 @@ theorem State.mem_watchNotices {s : State} {who : Side} {h : Happening} {p : Pen
     refine ⟨m, hm, ?_⟩
     simp [hw, hok, hp]
 
-/-- 手卡（`g` 为假）、墓地（`g` 为真）里把自己特殊召唤的诱发效果：诱发的就是满足 `State.riseOn` 的卡的 -/
+/-- 手卡（`g` 为假）、墓地（`g` 为真）里把自己特殊召唤的诱发效果：诱发的就是满足 `State.riseOn` 的卡的；
+在墓地诱发的效果（`GraveFx.on`）：诱发的就是满足 `State.graveOn` 的卡的 -/
 theorem State.mem_riseNotices {s : State} {who : Side} {h : Happening} {p : Pend} :
-    p ∈ s.riseNotices who h ↔ ∃ g : Bool, ∃ c ∈ (if g then (s.player who).grave else (s.player who).hand),
+    p ∈ s.riseNotices who h ↔ (∃ g : Bool, ∃ c ∈ (if g then (s.player who).grave else (s.player who).hand),
       ∃ spec r w, c.kind = .monster spec ∧ spec.rise = some r ∧ r.on = some w ∧ s.riseOn who g h c r w = true ∧
-        r.pend w who g h c = p := by
+        r.pend w who g h c = p) ∨
+      ∃ c ∈ (s.player who).grave, ∃ g w, c.tomb = some g ∧ g.on = some w ∧ s.graveOn who h c g w = true ∧
+        g.pend w who h c = p := by
   have key : ∀ (g : Bool) (c : Card), s.riseNotice who g h c = some p ↔
       ∃ spec r w, c.kind = .monster spec ∧ spec.rise = some r ∧ r.on = some w ∧ s.riseOn who g h c r w = true ∧
         r.pend w who g h c = p := by
@@ -5172,9 +5192,25 @@ theorem State.mem_riseNotices {s : State} {who : Side} {h : Happening} {p : Pend
       · contradiction
     · rintro ⟨spec, r, w, hk, hr, hw, hok, hp⟩
       simp [hk, hr, hw, hok, hp]
+  have key' : ∀ (c : Card), s.graveNotice who h c = some p ↔
+      ∃ g w, c.tomb = some g ∧ g.on = some w ∧ s.graveOn who h c g w = true ∧ g.pend w who h c = p := by
+    intro c
+    unfold State.graveNotice
+    constructor
+    · intro hp
+      split at hp
+      · rename_i g hg
+        obtain ⟨w, hw, hp⟩ := Option.bind_eq_some_iff.1 hp
+        split at hp
+        · rename_i hok
+          exact ⟨g, w, hg, hw, hok, Option.some.inj hp⟩
+        · contradiction
+      · contradiction
+    · rintro ⟨g, w, hg, hw, hok, hp⟩
+      simp [hg, hw, hok, hp]
   unfold State.riseNotices
-  simp only [List.mem_append, List.mem_eraseDups, List.mem_filterMap, key, Bool.exists_bool, Bool.false_eq_true,
-    ↓reduceIte]
+  simp only [List.mem_append, List.mem_eraseDups, List.mem_filterMap, key, key', Bool.exists_bool, Bool.false_eq_true,
+    ↓reduceIte, or_assoc]
 
 /-- 一件事 `h` 诱发的效果 `p` 是谁的：魔法与陷阱区的卡的，怪兽的，手卡、墓地的卡的，或者刚送去墓地的卡自己的 -/
 theorem State.mem_notices {s : State} {h : Happening} {p : Pend} :
@@ -5203,10 +5239,13 @@ theorem State.notices_misses {s : State} {side : Option Side} {xs : List Fell} {
     simp only [State.watchOk, hh, Bool.and_eq_true, Bool.and_true, Bool.not_eq_true'] at hok
     have h1 : (w.pend who m (.fell side xs)).misses = (w.optional && w.canMiss) := rfl
     rw [h1, hok.1.1.1.2.2, Bool.and_false]
-  · obtain ⟨g, c, -, spec, r, w, -, -, -, hok, rfl⟩ := State.mem_riseNotices.1 hp
-    simp only [State.riseOn, hh, Bool.and_eq_true, Bool.and_true, Bool.not_eq_true'] at hok
-    have h1 : (r.pend w who g (.fell side xs) c).misses = (true && w.canMiss) := rfl
-    rw [h1, hok.1.1.1.2.2, Bool.and_false]
+  · obtain ⟨g, c, -, spec, r, w, -, -, -, hok, rfl⟩ | ⟨c, -, g, w, -, -, hok, rfl⟩ := State.mem_riseNotices.1 hp
+    · simp only [State.riseOn, hh, Bool.and_eq_true, Bool.and_true, Bool.not_eq_true'] at hok
+      have h1 : (r.pend w who g (.fell side xs) c).misses = (true && w.canMiss) := rfl
+      rw [h1, hok.1.1.1.2.2, Bool.and_false]
+    · simp only [State.graveOn, hh, Bool.and_eq_true, Bool.and_true, Bool.not_eq_true'] at hok
+      have h1 : (g.pend w who (.fell side xs) c).misses = (true && w.canMiss) := rfl
+      rw [h1, hok.1.1.1.2, Bool.and_false]
   · refine State.burialNotices_misses hp ?_
     rintro b ys h x hx
     obtain ⟨-, rfl⟩ := Happening.fell.inj h
@@ -7405,6 +7444,33 @@ theorem State.payAct_effectsLeft (s : State) (who : Side) (i n : Nat) (use : Mon
     (Nat.le_trans (State.payCost_effectsLeft _ _ _ _ _ _) (Nat.le_of_eq ?_))
   rw [State.detachMats_effectsLeft]
   cases who <;> exact Cost.pay_effectsLeft _ _ _
+
+/-- 作为代价的卡离场（`State.payTributes`）不增加还能发动的次数 -/
+theorem State.payTributes_effectsLeft (s : State) (who : Side) (c : Cost) (d : List Nat) (side : Side) :
+    ((s.payTributes who c d).player side).effectsLeft ≤ (s.player side).effectsLeft := by
+  have key : ∀ (u : State) (pred : SetCard → Bool) (b : Bool),
+      ((u.removeSpellTraps who pred b true).mourn.player side).effectsLeft ≤ (u.player side).effectsLeft := by
+    intro u pred b
+    have h1 := State.mourn_effectsLeft (u.removeSpellTraps who pred b true) side
+    rwa [State.removeSpellTraps_effectsLeft] at h1
+  cases c with
+  | tribute n f a b => exact State.payCost_effectsLeft s who 0 id d side
+  | sendST n f u m => exact key s _ false
+  | pick k =>
+    simp only [State.payTributes, State.payPick]
+    split
+    · exact (State.payBack_quiet s who side _).2.2.2
+    · have h1 : ((if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone).player
+          side).effectsLeft ≤ (s.player side).effectsLeft := by
+        split
+        · exact Nat.le_refl _
+        · exact State.payCost_effectsLeft s who 0 id (picksIn 0 d) side
+      generalize (if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone) = s1 at h1
+      split
+      · exact h1
+      · exact Nat.le_trans (key s1 _ _) h1
+  | detach n => exact Nat.le_of_eq (State.stripMats_effectsLeft s who d side)
+  | _ => exact Nat.le_refl _
 
 /-- 发动起动效果、支付代价：至少用掉 `IgnAbility.units` 次 -/
 theorem State.payIgn_effectsLeft (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) :
@@ -10432,14 +10498,26 @@ theorem Rise.pend_facts (r : Rise) (w : Watch) (who : Side) (g : Bool) (h : Happ
   unfold Rise.pend
   cases h <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- 手卡、墓地里没有有把自己特殊召唤的诱发效果的（`Rise.on`）卡 -/
+/-- 在墓地诱发的效果（`GraveFx.on`）：是选发效果，不是场上的哪只怪兽、哪张魔法陷阱卡的；魔法陷阱卡的是魔法陷阱卡的效果；
+「1 回合只能使用 1 次」和墓地发动的效果一样记（`GraveFx.share` 的话和别的效果记在一起） -/
+theorem GraveFx.pend_facts (g : GraveFx) (w : Watch) (who : Side) (h : Happening) (c : Card) :
+    (g.pend w who h c).who = who ∧ (g.pend w who h c).name = c.name ∧
+      (g.pend w who h c).optional = true ∧ (g.pend w who h c).once = g.once ∧
+      (g.pend w who h c).canMiss = w.canMiss ∧ (g.pend w who h c).mon = none ∧
+      (g.pend w who h c).base = none ∧ (g.pend w who h c).watch = none ∧ (g.pend w who h c).rise = none ∧
+      (g.pend w who h c).spellFx = !c.isMonster ∧ (g.pend w who h c).cost = w.cost ∧
+      (g.pend w who h c).mark = (who, c.name, if g.share then .trigger else .grave) := by
+  unfold GraveFx.pend
+  cases h <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 手卡、墓地里没有有把自己特殊召唤的诱发效果的（`Rise.on`）、有在墓地诱发的效果的（`GraveFx.on`）卡 -/
 def Card.quiet (c : Card) : Bool :=
-  match c.kind with
+  (match c.kind with
   | .monster spec => spec.rise.all (·.on.isNone)
-  | _ => true
+  | _ => true) && c.graveTrig.isNone
 
 /-- 双方场上没有有诱发效果的（`Card.fieldTrig`）表侧表示的魔法陷阱卡、有看别的卡的诱发效果的（`MonsterSpec.watch`）
-表侧表示的怪兽，手卡和墓地里没有把自己特殊召唤的诱发效果（`Card.quiet`），没有有「这张卡被送去墓地的场合」
+表侧表示的怪兽，手卡和墓地里没有把自己特殊召唤的、在墓地诱发的效果（`Card.quiet`），没有有「这张卡被送去墓地的场合」
 「被除外的场合」的效果的卡（`State.unburied`） -/
 def State.unwatched (s : State) : Bool :=
   ((s.me.spellTraps ++ s.opp.spellTraps).all fun c => !c.faceUp || c.card.fieldTrig.isEmpty) &&
@@ -10473,11 +10551,15 @@ theorem State.notices_unwatched {s : State} (h : s.unwatched = true) (x : Happen
     cases hu : m.faceUp with
     | false => simp [State.watchOk, hu] at hok
     | true => simp [hu, hw] at h1
-  · obtain ⟨g, c, hc, spec, r, w, hk, hr, hw, -, -⟩ := State.mem_riseNotices.1 hp
-    have hc' : c ∈ (s.me.hand ++ s.me.grave) ++ (s.opp.hand ++ s.opp.grave) := by
-      cases who <;> cases g <;> simp only [Bool.false_eq_true, ↓reduceIte, State.player] at hc <;> simp [hc]
-    have h1 := List.all_eq_true.1 h3 c hc'
-    simp [Card.quiet, hk, hr, hw] at h1
+  · obtain ⟨g, c, hc, spec, r, w, hk, hr, hw, -, -⟩ | ⟨c, hc, g, w, hg, hw, -, -⟩ := State.mem_riseNotices.1 hp
+    · have hc' : c ∈ (s.me.hand ++ s.me.grave) ++ (s.opp.hand ++ s.opp.grave) := by
+        cases who <;> cases g <;> simp only [Bool.false_eq_true, ↓reduceIte, State.player] at hc <;> simp [hc]
+      have h1 := List.all_eq_true.1 h3 c hc'
+      simp [Card.quiet, hk, hr, hw] at h1
+    · have hc' : c ∈ (s.me.hand ++ s.me.grave) ++ (s.opp.hand ++ s.opp.grave) := by
+        cases who <;> simp only [State.player] at hc <;> simp [hc]
+      have h1 := List.all_eq_true.1 h3 c hc'
+      simp [Card.quiet, Card.graveTrig, hg, hw] at h1
   · rw [(State.mem_burialNotices.1 hp).1] at h4
     contradiction
 
@@ -18793,8 +18875,8 @@ theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.b
 /-- **发动墓地的效果**：墓地的第 `i` 张卡 `c` 有墓地的效果 `g`；「这张卡送去墓地的回合不能发动」的话 `c` 是一开始就在墓地的卡，
 只在自己的回合的话现在是自己的回合，「1 回合 1 次」的话这回合还没用过（用了之后记下），这张卡名没有被限制
 （`GraveFx.apart` 的不看），主要阶段发动的只能在自己的主要阶段、开放状态下发动；用掉还能发动的次数（至少 1 次，把几张卡
-拿回来的多用几次，`GraveFx.units`），`c` 除外了
-（`GraveFx.stay` 的话 `c` 还在墓地，是最后一张）；
+拿回来的多用几次，`GraveFx.units`；作为代价离场的卡诱发的效果再用掉的不算在里面），
+`GraveFx.stay` 的话 `c` 还在墓地，是最后一张，不是的话 `c` 除外了（代价是从手卡、场上选的话这里没有写）；
 连锁上加了一环：没有发动的卡，是发动的一方的，魔法·陷阱卡的效果记成 `spellFx`，要用到对象的效果写上了对象
 （`Effect.bound`：圣剑 断钢湖中剑的升阶），把这张卡自己变成超量素材的写上这张卡的卡名 -/
 theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
@@ -18805,8 +18887,9 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
       (g.apart = false → c.name ∉ (s.player s.priority).locked) ∧
       (g.trigger = .main → s.priority = .mine ∧ s.isOpen = true ∧ s.isMain = true) ∧
       0 < g.units ∧ g.units ≤ (s.player s.priority).effectsLeft ∧
-      (x.player s.priority).effectsLeft = (s.player s.priority).effectsLeft - g.units ∧
-      (if g.stay then (x.player s.priority).grave.getLast? = some c else c ∈ (x.player s.priority).banished) ∧
+      (x.player s.priority).effectsLeft ≤ (s.player s.priority).effectsLeft - g.units ∧
+      (g.stay = true → (x.player s.priority).grave.getLast? = some c) ∧
+      (g.stay = false → (∀ k, g.cost ≠ .pick k) → c ∈ (x.player s.priority).banished) ∧
       ∃ l ls, x.chain = l :: ls ∧ l.card = none ∧ l.who = s.priority ∧ l.spellFx = !c.isMonster ∧
         l.effect = g.effect.bound l.ref c.name := by
   unfold State.activateGrave at h
@@ -18821,35 +18904,39 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
       · rename_i hok
         simp only [State.graveOk, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
           Bool.not_eq_eq_eq_not, Bool.not_true] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3, -⟩, -⟩, ⟨h5, -⟩, -⟩, h6⟩, h7⟩, -⟩, h8⟩, h9⟩, -⟩, -⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3, -⟩, -⟩, ⟨h5, -⟩, -⟩, h6⟩, h7⟩, -⟩, h8⟩, h9⟩, h10⟩, -⟩ := hok
         split at h
         · contradiction
         · split at h
           · simp only [Option.some.injEq] at h
             subst h
-            refine ⟨c, g, hc, hg, ?_, ?_, ?_, ?_, ?_, Nat.le_max_left _ _, h9, ?_, ?_, _, _, rfl, rfl, rfl, rfl, rfl⟩
-            · exact fun hn => h6.resolve_left (by simp [hn])
+            refine ⟨c, g, hc, hg, ?_, ?_, ?_, ?_, ?_, Nat.le_max_left _ _, h9, ?_, ?_, ?_, _, _,
+              rfl, rfl, rfl, rfl, rfl⟩
+            · exact fun hn => by
+                simp only [GraveFx.timely, hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h6
+                exact h6.1
             · exact fun hn => h5.resolve_left (by simp [hn])
             · intro ho
               simp only [ho, Bool.true_and, List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at h7
-              exact ⟨fun hm => h7 _ hm rfl, by simp [ho]⟩
+              exact ⟨fun hm => h7 _ hm rfl, by simp [GraveFx.marks, ho]⟩
             · exact fun ha => (show c.name ∉ (s.player s.priority).locked ∧
                 (g.share = true → s.anyUsed s.priority c.name = false) by simpa [ha] using h8).1
             · intro hm
               rw [hm] at h3
               simpa [State.triggerOk, and_assoc] using h3
-            · change ((s.gravePaid i c g d).player s.priority).effectsLeft = _
-              simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte, Player.graveAgain_effectsLeft,
-                Cost.pay_effectsLeft]
-              rfl
-            · change if g.stay then ((s.gravePaid i c g d).player s.priority).grave.getLast? = some c else
-                c ∈ ((s.gravePaid i c g d).player s.priority).banished
+            · change ((s.gravePaid i c g d).player s.priority).effectsLeft ≤ _
+              simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte, Player.graveAgain_effectsLeft]
+              refine Nat.le_trans (State.payTributes_effectsLeft _ _ _ _ _) ?_
+              simp only [State.player_modifyPlayer, ↓reduceIte, Cost.pay_effectsLeft]
+              exact Nat.le_refl _
+            · intro hs
+              change ((s.gravePaid i c g d).player s.priority).grave.getLast? = some c
               simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte]
-              split
-              · rename_i hs
-                simp [Player.graveAgain, hs]
-              rename_i hs
-              simp only [Player.graveAgain, hs]
+              simp [Player.graveAgain, hs]
+            · intro hs hp
+              change c ∈ ((s.gravePaid i c g d).player s.priority).banished
+              rw [State.gravePaid_eq s i c g d h10 hp]
+              simp only [State.player_modifyPlayer, ↓reduceIte, Player.graveAgain, hs, Bool.false_eq_true]
               exact Cost.pay_banished _ _ _ _ (by simp [Player.fromGrave, hs])
           · contradiction
       · contradiction
@@ -18860,7 +18947,7 @@ theorem State.activateGrave_monsterEffect {s x : State} {i : Nat} {t : Option Ta
     (h : s.activateGrave i t d = some x) (w : Side) (opp : Bool) :
     x.triggerOk w (.monsterEffect opp) = true ↔
       (∃ c, (s.player s.priority).grave[i]? = some c ∧ c.isMonster = true) ∧ (opp = true → s.priority ≠ w) := by
-  obtain ⟨c, g, hc, -, -, -, -, -, -, -, -, -, -, l, ls, hch, hcard, hwho, hsf, -⟩ := State.activateGrave_facts h
+  obtain ⟨c, g, hc, -, -, -, -, -, -, -, -, -, -, -, l, ls, hch, hcard, hwho, hsf, -⟩ := State.activateGrave_facts h
   rw [State.triggerOk_monsterEffect]
   constructor
   · rintro ⟨l', ls', hch', -, hsf', hw⟩
@@ -21442,9 +21529,11 @@ theorem State.notices_sum {s : State} {h : Happening} {p : Pend} (hp : p ∈ s.n
   · obtain ⟨m, -, w, -, -, rfl⟩ := State.mem_watchNotices.1 hp
     unfold Watch.pend
     split <;> rfl
-  · obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
-    unfold Rise.pend
-    cases h <;> rfl
+  · obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ | ⟨c, -, g, w, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
+    · unfold Rise.pend
+      cases h <;> rfl
+    · unfold GraveFx.pend
+      cases h <;> rfl
   · obtain ⟨-, -, -, -, x, -, b, -, -, -, rfl⟩ := State.mem_burialNotices.1 hp
     rfl
 
@@ -23996,11 +24085,15 @@ theorem length_eraseDups_le {α : Type} [BEq α] : ∀ (n : Nat) (l : List α), 
     omega
 
 theorem State.riseNotices_length (s : State) (who : Side) (h : Happening) :
-    (s.riseNotices who h).length ≤ (s.player who).hand.length + (s.player who).grave.length := by
+    (s.riseNotices who h).length ≤ (s.player who).hand.length + 2 * (s.player who).grave.length := by
+  have h1 : ∀ (f : Card → Option Pend) (cs : List Card), ((cs.filterMap f).eraseDups).length ≤ cs.length :=
+    fun f cs => Nat.le_trans (length_eraseDups_le _ _ (Nat.le_refl _)) (List.length_filterMap_le _ _)
+  have h2 := h1 (s.riseNotice who false h) (s.player who).hand
+  have h3 := h1 (s.riseNotice who true h) (s.player who).grave
+  have h4 := h1 (s.graveNotice who h) (s.player who).grave
   unfold State.riseNotices
-  rw [List.length_append]
-  exact Nat.add_le_add (Nat.le_trans (length_eraseDups_le _ _ (Nat.le_refl _)) (List.length_filterMap_le _ _))
-    (Nat.le_trans (length_eraseDups_le _ _ (Nat.le_refl _)) (List.length_filterMap_le _ _))
+  rw [List.length_append, List.length_append]
+  omega
 
 theorem State.burialNotices_length (s : State) (h : Happening) :
     (s.burialNotices .mine h).length + (s.burialNotices .opp h).length ≤
@@ -24030,14 +24123,15 @@ theorem State.burialNotices_length (s : State) (h : Happening) :
   | _ => exact Nat.le_refl _
 
 /-- **一件事只诱发一次**：一次召唤、一起离场几只怪兽（超量召唤的灵摆怪兽、替罪羊的 4 只衍生物、黑洞……），
-魔法与陷阱区每张卡的每个效果、每只怪兽、手卡和墓地的每张卡最多诱发 1 次，离开原来的地方的每张卡自己的最多 2 个效果
+魔法与陷阱区每张卡的每个效果、每只怪兽、手卡的每张卡最多诱发 1 次，墓地的每张卡最多 2 次（把自己特殊召唤的，别的：
+`GraveFx.on`），离开原来的地方的每张卡自己的最多 2 个效果
 （`Card.burials`）各诱发 1 次（ygopro：每次 `Duel.RaiseEvent` 每个效果最多
 1 次） -/
 theorem State.notices_length (s : State) (h : Happening) :
     (s.notices h).length ≤
       ((s.me.spellTraps ++ s.opp.spellTraps).map fun c => c.card.fieldTrig.length).sum +
         (s.me.monsters ++ s.opp.monsters).length +
-        ((s.me.hand ++ s.me.grave).length + (s.opp.hand ++ s.opp.grave).length) +
+        ((s.me.hand ++ s.opp.hand).length + 2 * (s.me.grave ++ s.opp.grave).length) +
         match h with
         | .fell _ xs => 2 * xs.length
         | _ => 0 := by
@@ -24065,8 +24159,9 @@ theorem State.notices_order (s : State) (h : Happening) :
       exact (FieldTrig.pend_facts _ _ _ _ _).1
     · obtain ⟨m, -, w, -, -, rfl⟩ := State.mem_watchNotices.1 hp
       exact (Watch.pend_facts _ _ _ _).1
-    · obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
-      exact (Rise.pend_facts _ _ _ _ _ _).1
+    · obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ | ⟨c, -, g, w, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
+      · exact (Rise.pend_facts _ _ _ _ _ _).1
+      · exact (GraveFx.pend_facts _ _ _ _ _).1
     · obtain ⟨-, -, -, -, x, -, b, -, hw, -, rfl⟩ := State.mem_burialNotices.1 hp
       exact hw
   have h2 : ∀ who, (l who).filter (·.who == who) = l who := fun who =>
@@ -24550,11 +24645,14 @@ theorem State.riseOn_late (s : State) (who : Side) («by» : Option Side) {xs : 
     exact h
   simp [State.riseOn, h1]
 
-/-- **都是选发效果**：手卡、墓地里诱发的把自己特殊召唤的效果都可以不发动，记着那张卡（`Pend.rise`）是谁的、在哪里 -/
+/-- **都是选发效果**：手卡、墓地里诱发的效果都可以不发动；把自己特殊召唤的记着那张卡（`Pend.rise`）是谁的、在哪里，
+在墓地诱发的（`GraveFx.on`）记着用过了怎么记（`Pend.key`） -/
 theorem State.riseNotices_optional {s : State} {who : Side} {h : Happening} {p : Pend}
-    (hp : p ∈ s.riseNotices who h) : p.optional = true ∧ p.who = who ∧ p.rise.isSome = true := by
-  obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
-  cases h <;> exact ⟨rfl, rfl, rfl⟩
+    (hp : p ∈ s.riseNotices who h) :
+    p.optional = true ∧ p.who = who ∧ (p.rise.isSome = true ∨ p.key.isSome = true) := by
+  obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ | ⟨c, -, g, w, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
+  · cases h <;> exact ⟨rfl, rfl, .inl rfl⟩
+  · cases h <;> exact ⟨rfl, rfl, .inr rfl⟩
 
 /-- **诱发效果不能在主要阶段自己发动**（`Action.rise` 只有起动效果） -/
 theorem State.riseOk_on (s : State) (g : Bool) (i : Nat) (c : Card) {r : Rise} (d : List Nat)
@@ -28748,5 +28846,163 @@ theorem Link.told_late {l : Link} {src : Option Card} (hl : l.effect.late = true
 /-- **有别的卡看着的话，没有自己的效果的卡也记**（`State.watched`）：场上有魂吸收这样的卡时 `State.unburied` 是假的 -/
 theorem State.unburied_watched {s : State} (h : s.watched = true) : s.unburied = false := by
   simp [State.unburied, h]
+
+/-! ## 第 152 轮：在墓地诱发的效果，和别的效果一共 1 回合 1 次的墓地的效果 -/
+
+/-- 在墓地**诱发**的效果（`GraveFx.on`；祭司 莉娃莉、电子灯塔）不能像
+墓地的起动效果、诱发即时效果那样随时发动（`Action.activateGrave`） -/
+theorem Card.graveAbility_trig {c : Card} {w : Watch} (h : c.graveTrig = some w) : c.graveAbility = none := by
+  unfold Card.graveTrig at h
+  unfold Card.graveAbility
+  cases ht : c.tomb with
+  | none => rfl
+  | some g =>
+    simp only [ht, Option.bind_some] at h
+    simp [Option.filter, h]
+
+/-- **在墓地诱发的效果要时点对**（`FieldWhen.sees`） -/
+theorem State.graveOn_sees {s : State} {who : Side} {h : Happening} {c : Card} {g : GraveFx} {w : Watch}
+    (hw : s.graveOn who h c g w = true) : w.when.sees s who h = true := by
+  simp only [State.graveOn, Bool.and_eq_true] at hw
+  exact hw.1.1.1.1.1
+
+/-- **刚送去墓地的卡看不到一起发生的事**：墓地里这样的卡都是这次送去的话不诱发 -/
+theorem State.graveOn_together (s : State) (who : Side) («by» : Option Side) {xs : List Fell} (c : Card) (g : GraveFx)
+    (w : Watch) (h : (s.player who).grave.countP (· == c) ≤ xs.countP fun x =>
+      x.grave && x.who == who && x.card == c) : s.graveOn who (.fell «by» xs) c g w = false := by
+  have h1 : (Happening.fell «by» xs).earlier who (s.player who).grave c = false := by
+    simp only [Happening.earlier, decide_eq_false_iff_not, Nat.not_lt]
+    exact h
+  simp [State.graveOn, h1]
+
+/-- **「……时，……才能发动」错过时点**（`Watch.canMiss`） -/
+theorem State.graveOn_missed (s : State) (who : Side) {h : Happening} (c : Card) (g : GraveFx) {w : Watch}
+    (hw : w.canMiss = true) (hm : h.missed = true) : s.graveOn who h c g w = false := by
+  simp [State.graveOn, hw, hm]
+
+/-- **伤害步骤里不能发动**（`Watch.damage`；写着「伤害步骤也能发动」的除外） -/
+theorem State.graveOn_damage {s : State} (who : Side) (h : Happening) (c : Card) (g : GraveFx) {w : Watch}
+    (hw : w.damage = false) (hs : s.inDamage = true) : s.graveOn who h c g w = false := by
+  simp [State.graveOn, hw, hs]
+
+/-- **「这个卡名的效果 1 回合只能使用 1 次」**（`GraveFx.once`）：用过的话第 2 张也不诱发 -/
+theorem State.graveOn_once {s : State} {who : Side} (h : Happening) {c : Card} {g : GraveFx} (w : Watch)
+    (ho : g.once = true) (hs : g.share = false) (hu : (who, c.name, Ability.grave) ∈ s.used) :
+    s.graveOn who h c g w = false := by
+  have h1 : s.used.contains (who, c.name, Ability.grave) = true := by simpa using hu
+  simp only [State.graveOn, ho, hs, h1, Bool.false_eq_true, ↓reduceIte, Bool.and_self, Bool.not_true, Bool.and_false,
+    Bool.false_and]
+
+/-- **「这个卡名的①②的效果 1 回合只能有 1 次使用其中任意 1 个」**（`GraveFx.share`）：用过别的效果的话，
+在墓地也不诱发 -/
+theorem State.graveOn_shared {s : State} {who : Side} (h : Happening) {c : Card} {g : GraveFx} (w : Watch)
+    (ho : g.once = true) (hs : g.share = true) (hu : s.anyUsed who c.name = true) :
+    s.graveOn who h c g w = false := by
+  simp only [State.graveOn, ho, hs, hu, ↓reduceIte, Bool.and_self, Bool.not_true, Bool.and_false, Bool.false_and]
+
+/-- **「这张卡送去墓地的回合不能发动」「被送去墓地的回合才能发动」**（`GraveFx.timely`）：在墓地诱发的也一样 -/
+theorem State.graveOn_timely {s : State} (who : Side) (h : Happening) {c : Card} {g : GraveFx} (w : Watch)
+    (ht : g.timely c.old = false) : s.graveOn who h c g w = false := by
+  simp [State.graveOn, ht]
+
+/-- **「自己墓地有别的……存在的场合」**（`GraveFx.ifGrave`）：不算这张卡自己 -/
+theorem State.graveOn_ifGrave {s : State} {who : Side} (h : Happening) {c : Card} {g : GraveFx} {f : CardFilter}
+    (w : Watch) (hg : g.ifGrave = some f) (hn : ∀ x ∈ (s.player who).grave.erase c, f.matches x.lying = false) :
+    s.graveOn who h c g w = false := by
+  have : (((s.player who).grave.erase c).any (f.matches ·.lying)) = false := by
+    rw [List.any_eq_false]
+    exact fun x hx => by rw [hn x hx]; exact Bool.false_ne_true
+  simp [State.graveOn, hg, this]
+
+/-- **急袭猛禽-模拟伯劳「这个效果在这张卡送去墓地的回合才能发动」**（`GraveFx.fresh`）：回合开始时就在墓地的
+（`Card.old`）不行 -/
+theorem State.graveOk_fresh {s : State} {g : GraveFx} {c : Card} (hg : g.fresh = true) (hc : c.old = true) (i : Nat)
+    (d : List Nat) : s.graveOk i c g d = false := by
+  simp [State.graveOk, GraveFx.timely, hg, hc]
+
+/-- 没有这两种限制的话，什么时候送去墓地的都一样 -/
+theorem GraveFx.timely_free {g : GraveFx} (h1 : g.notFresh = false) (h2 : g.fresh = false) (b : Bool) :
+    g.timely b = true := by
+  simp [GraveFx.timely, h1, h2]
+
+/-- **「和别的效果一共 1 回合 1 次」**（`GraveFx.share`；电子龙核、蔷薇占术师、不知火流 才华之阵）：发动墓地的效果之后，
+这个卡名的诱发效果、起动效果、诱发即时效果都当作用过了 -/
+theorem State.activateGrave_share {s x : State} {i : Nat} {t : Option Target} {d : List Nat} {c : Card} {g : GraveFx}
+    (h : s.activateGrave i t d = some x) (hc : (s.player s.priority).grave[i]? = some c)
+    (hg : c.graveAbility = some g) (ho : g.once = true) (hs : g.share = true) {a : Ability}
+    (ha : a ∈ [Ability.grave, .trigger, .ignition, .quick]) : (s.priority, c.name, a) ∈ x.used := by
+  unfold State.activateGrave at h
+  simp only [hc, hg] at h
+  split at h
+  · split at h
+    · contradiction
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        simp only [GraveFx.marks, ho, hs, Bool.true_or, ↓reduceIte, List.mem_append]
+        refine .inr ?_
+        simpa using ha
+      · contradiction
+  · contradiction
+
+/-- **「把墓地的这张卡除外才能发动」**（`Pend.leaves`）：代价是这张卡自己的话，发动之后它不在墓地里了（`Body.here`） -/
+theorem State.bodyOf_leaves {s : State} {q : Pend} {b : Body} (hl : q.leaves = true) (h : s.bodyOf q = some b)
+    (hp : b.place = .grave) : b.here = false := by
+  unfold State.bodyOf at h
+  split at h
+  · contradiction
+  · split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      contradiction
+    · simp only [Option.some.injEq] at h
+      subst h
+      simp [hl]
+    · rw [Option.map_eq_some_iff] at h
+      obtain ⟨c, -, rfl⟩ := h
+      contradiction
+
+/-- 墓地里已经没有这张卡了的话（被 D.D.乌鸦除外了）支付不了这个代价，不能发动 -/
+theorem State.trigRef_leftGrave {s : State} {q : Pend} {f : CardFilter} (hq : q.cost = .banish 1 f)
+    (h : ∀ c ∈ (s.player q.who).grave, f.matches c.lying = false) (t : Option Target) (cs : List Nat) :
+    s.trigRef q t cs = none := by
+  refine State.trigRef_noFee ?_ t
+  unfold State.feeOk
+  rw [hq]
+  simp only [State.ignTributesOk, Cost.ok, Bool.and_true]
+  match cs with
+  | [] => simp
+  | [j] =>
+    cases hj : (s.player q.who).grave[j]? with
+    | none =>
+      have h1 : ¬ j < (s.player q.who).grave.length := by simpa using hj
+      simp [h1]
+    | some c =>
+      have h2 := pickIdxs_singleton (s.player q.who).grave 0 j c hj
+      rw [Nat.zero_add] at h2
+      simp [h2, h c (List.mem_of_getElem? hj)]
+  | _ :: _ :: _ => simp
+
+/-- **机巧蛤蟆 四六二四「以自己场上 1 只「机巧」怪兽为对象」**（`PosMap.series`）：别的怪兽不能变更表示形式 -/
+theorem PosMap.moves_series {p : PosMap} {n : String} {m : Monster} (hp : p.series = some n)
+    (hm : m.series.contains n = false) : p.moves m = false := by
+  have h1 : p.series.all m.series.contains = false := by rw [hp]; exact hm
+  simp only [PosMap.moves, h1, Bool.and_false]
+
+/-- **蔷薇占术师「那之后」**（`Did.added`）：手卡里那样的卡没有变多的话，后半句不处理 -/
+theorem Did.ok_added {f : CardFilter} {s t : State} {l : Link} :
+    (Did.added f).ok s t l = true ↔ (s.player l.who).hand.countP (f.matches ·.lying) <
+      (t.player l.who).hand.countP (f.matches ·.lying) := by
+  simp [Did.ok]
+
+/-- **星杯的妖精 莉丝、扑天之叛逆「从手卡、场上选……」的代价**（`GraveFx.cost`、`Cost.pick`）：选场上的怪兽的话，它们和作为代价
+送去墓地、除外的怪兽一样离场（`State.payCost`：连着的卡一起离场，「从场上送去墓地时」的效果诱发），这之后留在墓地的
+这张卡才放到墓地的最后（`Player.graveAgain`），效果处理的是它，不是作为代价送去墓地的怪兽 -/
+theorem State.gravePaid_pick (s : State) (i : Nat) (c : Card) (g : GraveFx) (k : PickCost) (d : List Nat)
+    (hc : g.cost = .pick k) (h0 : picksIn 0 d ≠ []) (h1 : picksIn 1 d = []) (hh : k.how ≠ .hand) :
+    s.gravePaid i c g d = ((s.modifyPlayer s.priority fun p => (Cost.pick k).pay d (p.fromGrave i c g)).payCost
+      s.priority 0 id (picksIn 0 d) k.how.gone).modifyPlayer s.priority (·.graveAgain c g) := by
+  unfold State.gravePaid
+  rw [hc, State.payTributes_pick _ _ _ _ h0 h1 hh]
 
 end YuGiOh

@@ -261,11 +261,12 @@ def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : Lis
     (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD [] ++ ts.altChoices c).map fun t => (d, t)
 
 /-- 墓地的效果另外的代价的所有选法（`n` 是手卡的张数，`g` 是墓地别的卡的张数）：丢弃（除外）`k` 张手卡、
-除外 `k` 张墓地的卡的话每一组 `k` 张（编号从小到大），否则不选 -/
+除外 `k` 张墓地的卡的话每一组 `k` 张（编号从小到大），否则不选（从手卡、场上选的见 `Cost.picks`） -/
 def Cost.graveChoices (c : Cost) (n g : Nat) : List (List Nat) :=
   match c with
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
   | .banishGY k .. => combos k (List.range g)
+  | .pick _ => []
   | _ => [[]]
 
 /-- 有优先权的一方所有「形式良好」的墓地的效果的发动：墓地里有墓地的效果的每一张卡，代价的每一种选法，
@@ -277,7 +278,7 @@ def State.graveActs (s : State) : List Action :=
     | some c =>
       match c.graveAbility with
       | some g =>
-        (g.cost.graveChoices p.hand.length p.grave.length).flatMap fun d =>
+        (g.cost.graveChoices p.hand.length p.grave.length ++ g.cost.picks (p.fromGrave i c g)).flatMap fun d =>
           ((s.gravePaid i c g d).targetChoices ++ (s.gravePaid i c g d).multiChoices g.effect).map fun t =>
             Action.activateGrave i t d
       | none => []
@@ -2191,24 +2192,25 @@ theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
     · contradiction
 
 theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n g : Nat} (hg : c.graveOk = true)
-    (h : c.ok p d = true) (hn : p.hand.length ≤ n) (hm : p.grave.length ≤ g) : d ∈ c.graveChoices n g := by
-  unfold Cost.graveChoices
+    (h : c.ok p d = true) (hn : p.hand.length ≤ n) (hm : p.grave.length ≤ g) :
+    d ∈ c.graveChoices n g ∨ d ∈ c.picks p := by
+  unfold Cost.graveChoices Cost.picks
   cases c with
   | discard k f | banish k f | bottom k f _ =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
-    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    refine Or.inl (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
     omega
   | tribute k f a b => simp [Cost.graveOk] at hg
   | sendST k f u m => simp [Cost.graveOk] at hg
-  | pick k => simp [Cost.graveOk] at hg
+  | pick k => exact Or.inr (PickCost.mem_choices h)
   | detach k => simp [Cost.graveOk] at hg
   | banishGY k f need =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ := h
-    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    refine Or.inl (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
     omega
@@ -2259,8 +2261,8 @@ theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d :
             unfold State.graveActs
             refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
             simp only [hc, hg]
-            refine List.mem_flatMap.2 ⟨d, Cost.mem_graveChoices (p := (s.player s.priority).fromGrave i c g)
-              hok.1.2 hok.2 (Nat.le_refl _) (List.length_eraseIdx_le _ _),
+            refine List.mem_flatMap.2 ⟨d, List.mem_append.2 (Cost.mem_graveChoices
+              (p := (s.player s.priority).fromGrave i c g) hok.1.2 hok.2 (Nat.le_refl _) (List.length_eraseIdx_le _ _)),
               List.mem_map.2 ⟨t, State.graveRef_mem_choices hrange hr, rfl⟩⟩
           · contradiction
       · contradiction

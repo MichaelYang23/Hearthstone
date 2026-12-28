@@ -2789,7 +2789,7 @@ theorem Player.graveAgain_spellTraps (p : Player) (c : Card) (g : GraveFx) :
   unfold Player.graveAgain
   split <;> rfl
 
-/-- 发动墓地的效果：墓地的卡除外（或者留在墓地）、支付代价（丢弃手卡之类），场上不变 -/
+/-- 发动墓地的效果：墓地的卡除外（或者留在墓地）、支付代价（丢弃手卡之类），场上只会有作为代价的卡离开 -/
 theorem State.ZonesOk.activateGrave {s x : State} {i : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
     (hx : s.activateGrave i t d = some x) : x.ZonesOk := by
   unfold State.activateGrave at hx
@@ -2801,9 +2801,10 @@ theorem State.ZonesOk.activateGrave {s x : State} {i : Nat} {t : Option Target} 
     · contradiction
     · rename_i g _
       have h1 : (s.gravePaid i c g d).ZonesOk :=
-        State.ZonesOk.modifyPlayer
-          (fun p => (Player.graveAgain_monsters _ c g).trans (Cost.pay_monsters g.cost d (p.fromGrave i c g)))
-          (fun p => (Player.graveAgain_spellTraps _ c g).trans (Cost.pay_spellTraps g.cost d (p.fromGrave i c g))) h
+        State.ZonesOk.modifyPlayer (fun p => Player.graveAgain_monsters p c g)
+          (fun p => Player.graveAgain_spellTraps p c g) (State.ZonesOk.payTributes (State.ZonesOk.modifyPlayer
+            (fun p => Cost.pay_monsters g.cost d (p.fromGrave i c g))
+            (fun p => Cost.pay_spellTraps g.cost d (p.fromGrave i c g)) h))
       split at hx
       · split at hx
         · contradiction

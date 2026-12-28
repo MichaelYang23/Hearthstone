@@ -536,6 +536,8 @@ structure PosMap where
   atk : Bool := false
   dfn : Bool := false
   down : Option Bool := none
+  /-- 只对这个系列的怪兽（选对象时看）。机巧蛤蟆 四六二四（「机巧」怪兽） -/
+  series : Option String := none
   deriving Repr, DecidableEq
 
 /-- 现在是 `pos` 的怪兽按 `p` 变成什么表示形式（`none`：不变）；不会是里侧表示 -/
@@ -2654,6 +2656,8 @@ inductive Did where
   | banished
   /-- 自己的手卡变多了（从墓地加入手卡；ygopro 的 `tc:IsLocation(LOCATION_HAND)`）。岩带的美技-磷钇矿吉他手 -/
   | gained
+  /-- 自己的手卡里满足 `f` 的卡变多了（等级看卡上写的）。蔷薇占术师（原本等级是 7 星以上的植物族怪兽加入手卡的场合） -/
+  | added (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 前半句做到了的话，对象已经不在场上（`Follow.mate`：发动时看空位、看有没有可以选的怪兽的时候，当作它已经离开） -/
@@ -3856,52 +3860,6 @@ structure BattleMod where
   defUp : Nat := 0
   deriving Repr, DecidableEq
 
-/-- 墓地发动的效果：「把墓地的这张卡除外才能发动」（`Action.activateGrave`，`State.activateGrave`）。
-时点 `trigger` 是 `Trigger.main` 的是起动效果：自己的主要阶段、开放状态下发动，咒文速度 1（马头鬼、银河旋风、月华香）；
-`Trigger.free` 的是诱发即时效果：咒文速度 2，和速攻魔法一样的时点（技能继承）。
-`cost` 是把这张卡除外以外的代价（月华香：丢弃 1 张手卡；不能是解放怪兽这样要让场上的卡离场的代价，`Cost.graveOk`）；
-除外墓地别的卡的（熔岩炎湖畔的淑女）只在没有连锁的时候能发动（`State.graveCond`：都是起动效果）。
-`notFresh`：「这张卡送去墓地的回合不能发动」（只有这回合开始时就在墓地里的卡能发动，`Card.old`；ygopro 的 `aux.exccon`）；
-`once`：「这个卡名的这个效果 1 回合只能使用 1 次」（按发动的一方和卡名记，`State.used`）；
-`myTurn`：「自己回合」才能发动（技能继承）；`oppTurn`：「对方回合」才能发动（阻碍番茄）；
-`ifGrave`：自己墓地有这张卡以外满足条件的怪兽的场合才能发动（急袭猛禽-战备；支付代价之前看）；
-`send`：代价 `cost` 是「从手卡送去墓地」，不是「丢弃」（和 `Card.sendCost` 一样；武神器-冲津）；
-`cond`：发动的条件（发动的一方看来，`State.graveCond`；支付代价之前看，效果处理时不看）。武神器-丛云（自己场上有兽战士族
-「武神」怪兽）、英豪使者（自己基本分 500 以下）、休眠龙（自己场上没有连接怪兽）；
-`stay`：这张卡不除外，留在墓地，代价是别的（`cost`）。纹章兽 阿伯康韦龙（除外另一张同名卡）；
-`me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`）。神剑-凤凰剑、宝石骑士融合、
-魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）、炼装融合（洗回卡组，那之后抽 1 张：`Effect.graves`）；
-`share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
-（`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
-`apart`：「这个卡名的各效果 1 回合各能使用 1 次」的魔法·陷阱卡：卡的发动（`Card.once`）和墓地的效果分开数，发动过这张卡
-也能发动墓地的效果（不看 `Player.locked`）。怪兽从手卡发动的效果和它别的效果总是分开数（`Card.lockKey`）。英豪使者、食光之龙辉巧、魔救之合缘；
-`each`：「1 回合 1 次」是每张卡各 1 次，不是这个卡名 1 次（ygopro 的 `SetCountLimit(1)`，没有卡名）。火山弹；
-`follow`：接着处理的效果（`Follow`）。自奏圣乐·嬉游曲恶魔（这回合不是暗属性怪兽不能特殊召唤）。
-发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
-（`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
-structure GraveFx where
-  trigger : Trigger := .main
-  effect : Effect
-  cost : Cost := .none
-  notFresh : Bool := false
-  once : Bool := false
-  myTurn : Bool := false
-  oppTurn : Bool := false
-  ifGrave : Option CardFilter := none
-  send : Bool := false
-  cond : ProcCond := .free
-  stay : Bool := false
-  me : Bool := false
-  share : Bool := false
-  apart : Bool := false
-  each : Bool := false
-  follow : Option Follow := none
-  deriving Repr, DecidableEq
-
-/-- 发动一次用掉多少 `Player.effectsLeft`：至少 1；效果让局面「变大」（`Effect.growth`）得多的话更多（摇海鱼 枯叶海龙：
-3 只怪兽回到卡组），后半句要再选一次卡的（`Follow.picks`）多算 1 -/
-def GraveFx.units (g : GraveFx) : Nat := max 1 ((g.effect.growth + (g.follow.any Follow.picks).toNat + 85) / 86)
-
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`；除外不算，见 `Card.leaveFires`）。
 在墓地里由送去墓地时控制它的一方发动，和怪兽的诱发效果一样排队（`State.pending`）；是魔法陷阱卡的效果
 （`Pend.spellFx`、`Link.spellFx`），不是怪兽的效果，也不是卡的发动。只收录「……时：」的必发效果和
@@ -4194,6 +4152,64 @@ structure Watch where
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动和 `Pend.units` 一样：`TrigEffect.units` 次，
 后半句要再选一次卡的、有代价的各再加 1 次 -/
 def Watch.units (w : Watch) : Nat := 1 + (w.effect.units + (w.follow.any Follow.picks).toNat + (!w.cost.free).toNat)
+
+/-- 墓地发动的效果：「把墓地的这张卡除外才能发动」（`Action.activateGrave`，`State.activateGrave`）。
+时点 `trigger` 是 `Trigger.main` 的是起动效果：自己的主要阶段、开放状态下发动，咒文速度 1（马头鬼、银河旋风、月华香）；
+`Trigger.free` 的是诱发即时效果：咒文速度 2，和速攻魔法一样的时点（技能继承）。
+`cost` 是把这张卡除外以外的代价（月华香：丢弃 1 张手卡；星杯的妖精 莉丝：从手卡、场上选 1 只怪兽送去墓地；`Cost.graveOk`）；
+除外墓地别的卡的（熔岩炎湖畔的淑女）只在没有连锁的时候能发动（`State.graveCond`：都是起动效果）。
+`notFresh`：「这张卡送去墓地的回合不能发动」（只有这回合开始时就在墓地里的卡能发动，`Card.old`；ygopro 的 `aux.exccon`）；
+`once`：「这个卡名的这个效果 1 回合只能使用 1 次」（按发动的一方和卡名记，`State.used`）；
+`myTurn`：「自己回合」才能发动（技能继承）；`oppTurn`：「对方回合」才能发动（阻碍番茄）；
+`ifGrave`：自己墓地有这张卡以外满足条件的怪兽的场合才能发动（急袭猛禽-战备；支付代价之前看）；
+`send`：代价 `cost` 是「从手卡送去墓地」，不是「丢弃」（和 `Card.sendCost` 一样；武神器-冲津）；
+`cond`：发动的条件（发动的一方看来，`State.graveCond`；支付代价之前看，效果处理时不看）。武神器-丛云（自己场上有兽战士族
+「武神」怪兽）、英豪使者（自己基本分 500 以下）、休眠龙（自己场上没有连接怪兽）；
+`stay`：这张卡不除外，留在墓地，代价是别的（`cost`）。纹章兽 阿伯康韦龙（除外另一张同名卡）；
+`me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`）。神剑-凤凰剑、宝石骑士融合、
+魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）、炼装融合（洗回卡组，那之后抽 1 张：`Effect.graves`）；
+`share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
+（`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
+`apart`：「这个卡名的各效果 1 回合各能使用 1 次」的魔法·陷阱卡：卡的发动（`Card.once`）和墓地的效果分开数，发动过这张卡
+也能发动墓地的效果（不看 `Player.locked`）。怪兽从手卡发动的效果和它别的效果总是分开数（`Card.lockKey`）。英豪使者、食光之龙辉巧、魔救之合缘；
+`each`：「1 回合 1 次」是每张卡各 1 次，不是这个卡名 1 次（ygopro 的 `SetCountLimit(1)`，没有卡名）。火山弹；
+`follow`：接着处理的效果（`Follow`）。自奏圣乐·嬉游曲恶魔（这回合不是暗属性怪兽不能特殊召唤）。
+`fresh`：和 `notFresh` 反过来，只有这回合送去墓地的能发动。急袭猛禽-模拟伯劳；
+`on` 不是 `none` 的是**在墓地诱发的效果**：发生了 `on.when` 的事时，墓地的这张卡诱发（`State.graveNotice`、`GraveFx.pend`），
+可以发动（`Action.trigger`），不能自己发动（`Card.graveAbility`）。效果、后半句是 `on.effect`、`on.follow`；把这张卡除外的代价写在
+`on.cost` 里（`IgnCost.banish`，条件是这张卡的卡名：选哪一张同名卡都一样；付完以后这张卡不在墓地里，`Pend.leaves`）；
+`on.canMiss`、`on.damage` 和 `Watch` 的一样（别的几栏不用，都是选发效果）；这里的 `trigger`、`effect`、`cost`、`stay`、`me`、`send`、
+`apart`、`each`、`follow` 不用，条件（`notFresh`、`myTurn`、`oppTurn`、`ifGrave`、`cond`）诱发的时候看。废品插座龙、电子灯塔。
+发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
+（`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
+structure GraveFx where
+  trigger : Trigger := .main
+  effect : Effect := .gainLP 0
+  cost : Cost := .none
+  notFresh : Bool := false
+  once : Bool := false
+  myTurn : Bool := false
+  oppTurn : Bool := false
+  ifGrave : Option CardFilter := none
+  send : Bool := false
+  cond : ProcCond := .free
+  stay : Bool := false
+  me : Bool := false
+  share : Bool := false
+  apart : Bool := false
+  each : Bool := false
+  follow : Option Follow := none
+  fresh : Bool := false
+  on : Option Watch := none
+  deriving Repr, DecidableEq
+
+/-- 发动一次用掉多少 `Player.effectsLeft`：至少 1；效果让局面「变大」（`Effect.growth`）得多的话更多（摇海鱼 枯叶海龙：
+3 只怪兽回到卡组），后半句要再选一次卡的（`Follow.picks`）多算 1 -/
+def GraveFx.units (g : GraveFx) : Nat := max 1 ((g.effect.growth + (g.follow.any Follow.picks).toNat + 85) / 86)
+
+/-- 墓地的卡（`old`：这回合开始时就在墓地里，`Card.old`）在这回合能用效果 `g` 吗：「送去墓地的回合不能发动」
+（`GraveFx.notFresh`），「只有送去墓地的这回合能发动」（`GraveFx.fresh`） -/
+def GraveFx.timely (g : GraveFx) (old : Bool) : Bool := (!g.notFresh || old) && !(g.fresh && old)
 
 /-- 把自己特殊召唤之后接着处理的效果怎么看作为代价的卡（`Rise.fee`，`Rise.after`） -/
 inductive RiseFee where
@@ -6270,12 +6286,18 @@ def Monster.call (m : Monster) : String :=
 /-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`），也不再是这回合开始时就在墓地里的卡（`Card.old`） -/
 def Card.reset (c : Card) : Card := { c with proper := false, old := false, dull := none }
 
-/-- 卡的墓地发动的效果：怪兽卡的在 `MonsterSpec.graveFx`（离场的怪兽变成的卡也有，`Monster.toCard`），
+/-- 卡在墓地里的效果：怪兽卡的在 `MonsterSpec.graveFx`（离场的怪兽变成的卡也有，`Monster.toCard`），
 魔法陷阱卡的在 `Card.graveFx` -/
-def Card.graveAbility (c : Card) : Option GraveFx :=
+def Card.tomb (c : Card) : Option GraveFx :=
   match c.kind with
   | .monster spec => spec.graveFx
   | _ => c.graveFx
+
+/-- 卡的墓地**发动**的效果（`Action.activateGrave`）；在墓地诱发的（`GraveFx.on`）不算 -/
+def Card.graveAbility (c : Card) : Option GraveFx := c.tomb.filter (·.on.isNone)
+
+/-- 卡在墓地**诱发**的效果（`GraveFx.on`） -/
+def Card.graveTrig (c : Card) : Option Watch := c.tomb.bind (·.on)
 
 /-- 这张魔法·陷阱卡的发动被无效的话，这次发动不算：「这个卡名的卡 1 回合只能发动 1 张」（`Card.once`）。写着「这个卡名的
 各效果 1 回合各能使用 1 次」「1 回合只能有 1 次使用其中任意 1 个」的（`GraveFx.apart`、`GraveFx.share`，别的效果不在模型里的
@@ -6380,9 +6402,9 @@ def Card.fee (c : Card) : Nat :=
 （`GraveFx.units`；发动时这张卡除外，不会回来），发动这张卡（`Card.fee`）、场上的魔法陷阱卡自己的效果
 （`FieldFx.units`、`FieldTrig.units`）、从场上送去墓地时的效果（`Card.leaveFx`）的话每个算发动 16 次 -/
 def Card.uses (c : Card) : Nat :=
-  ((c.graveAbility.map GraveFx.units).getD 0) + 16 * c.fee + 16 * (c.fieldFx.map FieldFx.units).sum +
-      16 * (c.fieldTrig.map FieldTrig.units).sum + 16 * ((c.leaveFx.map LeaveFx.units).getD 0) +
-      16 * ((c.exileFx.map Burial.units).getD 0) + match c.kind with
+  ((c.graveAbility.map GraveFx.units).getD 0) + 16 * ((c.graveTrig.map Watch.units).getD 0) + 16 * c.fee +
+      16 * (c.fieldFx.map FieldFx.units).sum + 16 * (c.fieldTrig.map FieldTrig.units).sum +
+      16 * ((c.leaveFx.map LeaveFx.units).getD 0) + 16 * ((c.exileFx.map Burial.units).getD 0) + match c.kind with
     | .monster spec => 16 * spec.units
     | _ => 0
 

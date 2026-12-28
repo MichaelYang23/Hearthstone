@@ -195,9 +195,9 @@ def ignCostKind (s : State) (i : Nat) : String :=
 def quickCostKind (s : State) (i : Nat) : String :=
   (((s.player s.priority).monsters[i]?.bind (·.spec.quick)).map fun q => costKind q.cost).getD "none"
 
-/-- 诱发的效果里第 `k` 个的代价是哪一种（`costKind`） -/
+/-- 诱发的效果里第 `k` 个的代价是哪一种（`costKind`；`"leave"` 是把墓地的这张卡自己除外，`Pend.leaves`：ygopro 不问选哪一张） -/
 def trigCostKind (s : State) (k : Nat) : String :=
-  (s.pending[k]?.map fun q => costKind q.cost).getD "none"
+  (s.pending[k]?.map fun q => if q.leaves then "leave" else costKind q.cost).getD "none"
 
 /-- 召唤规则的特殊召唤第 `i` 张手卡要把自己场上的怪兽全部作为代价（`PickCost.all`）吗：ygopro 不问选哪些 -/
 def procTakesAll (s : State) (i : Nat) : Bool :=
@@ -270,6 +270,11 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
   | .activateField i k _ d => (fieldFxOf s i k).bind fun f => match f.cost with
     | .pick c => some (pickedCards (s.player s.priority) d, how c)
     | _ => none
+  | .activateGrave i _ d =>
+    let p := s.player s.priority
+    (p.grave[i]?).bind fun c => c.graveAbility.bind fun g => match g.cost with
+      | .pick k => some (pickedCards (p.fromGrave i c g) d, how k)
+      | _ => none
   | .ignite i ts _ => (s.me.monsters[i]?.bind (·.spec.ignition)).bind fun g => match g.cost with
     | .pick k => some (pickedCards s.me ts, how k)
     | _ => none
@@ -460,7 +465,7 @@ def Player.toJson (s : State) (side : Side) : Json :=
     ("banished", names p.banished), ("extra", names p.extra), ("extraUp", names p.extraUp),
     ("graveProper", js (p.grave.map Card.proper)), ("banishedProper", js (p.banished.map Card.proper)),
     -- 墓地里有墓地发动的效果的卡是不是回合开始时就在墓地里的（`Card.old`，ygopro 的 `aux.exccon`）
-    ("graveOld", js (p.grave.map fun c => c.old || c.graveAbility.isNone)),
+    ("graveOld", js (p.grave.map fun c => c.old || c.tomb.isNone)),
     ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
     ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
     ("normalSummoned", js p.normalSummoned), ("specialSummoned", js p.specialSummoned),

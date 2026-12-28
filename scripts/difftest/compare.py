@@ -1439,7 +1439,9 @@ class Run:
             # (`State.gravePaid`); the numbers of the cost do not count the card itself, which is the last one of the
             # Lean GY afterwards if it stays (`Player.graveAgain`).
             itself = grave_after[side].pop(a["idx"])
-            if a["cost"] and a["costKind"] == "banish":
+            if a.get("pick") is not None:   # `Cost.pick`: from the hand or the field (Lee the World Chalice Fairy)
+                self.pick_cost(a, p, side, hand_after, grave_after)
+            elif a["cost"] and a["costKind"] == "banish":
                 gone = [grave_after[side][i] for i in a["cost"]]
                 self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
                 grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
@@ -1568,6 +1570,12 @@ class Run:
             # `IgnCost.banish`: cards in the player's GY (Future Samurai, Gem-Knight Iolite)
             gone = [grave_after[side][i] for i in paid]
             self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+            grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in paid]
+        elif paid and a["costKind"] == "leave":
+            # `Pend.leaves`: the card banishes itself from the GY (`aux.bfgcost`), no question (Kozmo Sliprider)
+            name = s["pending"][a["idx"]]["name"]
+            if [grave_after[side][i] for i in paid] != [name]:
+                raise Desync(f"the cost is {name} itself, the Lean action names another card")
             grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in paid]
         elif paid and a["costKind"] == "detach":
             mon = me["monsters"][payer]
@@ -2212,9 +2220,11 @@ class Run:
                                           for i in self.plan):
             # more Xyz Materials than the cost of the trigger effect (Grenosaurus): ygopro has taken only some of them
             return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
-        if a["kind"] in ("rise", "activateField", "trigger") and not a["cost"] and a["costKind"] != "none" and \
+        if a["kind"] in ("rise", "activateField", "activateGrave", "trigger") and not a["cost"] and \
+                a["costKind"] != "none" and \
                 self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
-            # `Action.rise`, `Action.activateField`, `Action.trigger` with no card for its cost (Galaxy Soldier):
+            # `Action.rise`, `Action.activateField`, `Action.activateGrave`, `Action.trigger` with no card for its cost
+            # (Galaxy Soldier):
             # ygopro asks for the cards
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")

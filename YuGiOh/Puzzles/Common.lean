@@ -24,7 +24,7 @@ theorem monsters_ok : (monsters ++ extraMonsters).all (fun c => match c.kind wit
 theorem spellTraps_ok : (spells ++ traps).all (fun c =>
     let ok := fun (f : Follow) => match f.next with | .pick e .. => e.safe | _ => true
     c.kind.effect?.isSome && (c.leaveFx.isNone || c.leaveAbility.isSome) && c.follow.all ok &&
-      (c.graveFx.all fun g => g.follow.all ok) &&
+      (c.graveFx.all fun g => g.follow.all ok && g.on.all fun w => w.follow.all ok) &&
       (List.range c.alt.length).all fun k => (c.altEffect k).isSome) = true := by decide +kernel
 
 /-- 表侧表示放在魔法与陷阱区的卡 -/

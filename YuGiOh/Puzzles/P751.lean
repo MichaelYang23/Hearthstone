@@ -894,14 +894,6 @@ theorem puzzle760_search_rules :
       none, none, none, none, some [["科技属 突冲犀牛", "次世代控制员"], ["科技属 弹射龙", "科技属 弹射龙", "科技属 突击兵", "科技属 喷气猎鹰"],
       []]] := by decide +kernel
 
-/-- 星际仙踪-DOG战斗机（密码 29491334）的替身：星际仙踪-多萝塞尔把它从手卡特殊召唤。
-
-导入不了（准备阶段特殊召唤衍生物，被破坏的场合把自己从墓地除外、从卡组特殊召唤「星际仙踪」怪兽），这里只写卡名和数值。 -/
-def kozmoDOGFighter : Card :=
-  { name := "星际仙踪-DOG战斗机",
-    kind := .monster { level := 6, atk := 2000, dfn := 2400, race := .machine, attr := .dark },
-    series := ["Kozmo"] }
-
 /-- 星际仙踪-多萝塞尔：给与对方战斗伤害时（直接攻击或者战斗）支付 500 基本分，把 1 张「星际仙踪」卡加入手卡；把自己除外，从手卡特殊召唤 4 星以上的「星际仙踪」怪兽，被炸裂装甲对应的时候也能躲开；
 基本分不够、手卡只有 3 星以下的不行 -/
 theorem puzzle760_farmgirl_rules :

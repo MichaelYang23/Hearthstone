@@ -309,7 +309,17 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「except the turn this card was sent to the GY」是 `notFresh := true`。
 「You can only use 1 "…" effect per turn, and only once that turn」（妖怪筑巢的祠堂）是 `share := true`，「You can only use each effect of "…" once per turn」的魔法·陷阱卡（英豪使者）是 `apart := true`。
 「and if you do」「then」后面的处理和别的效果一样写在 `follow`：武神器-生的「and if you do, its DEF becomes 0」是变成了守备表示才处理（`did := .turned`，对象是同一只怪兽 `on := .same`）。
-代价是把场上的卡解放、送去墓地的，在攻击宣言时发动的（机甲忍者 水）还没有收录；在伤害计算时发动的（护盾战士）见下一段。
+代价是把场上的卡解放的还没有收录；在伤害计算时发动的（护盾战士）见下一段。
+「if this card is in the Graveyard because it was sent there this turn」（急袭猛禽-模拟伯劳）是 `fresh := true`。
+「You can send 1 monster from your hand or field to the GY; add this card to your hand」（星杯的妖精 莉丝；扑天之叛逆是恶魔族·天使族怪兽）的代价是 `cost := .pick { hand := true, field := true, … }`。
+
+看着场上的事、在墓地诱发的效果（`GRAVE_WATCH_WHEN`、`GRAVE_WATCH_DOES`）是 `graveFx := some { on := some { when := 时点, effect := 效果, … }, … }`，写法和场上的怪兽看别的卡的 `watch` 一样：
+「When a Fusion Monster you control is destroyed by battle: You can banish this card from your GY; add 1 "Power Bond" …」（电子灯塔）的代价写成 `cost := .banish 1 { name := some "电子灯塔", sort := .any }`（除外的就是这张卡自己），
+「When … you can」是 `canMiss := true`；「If an Xyz Monster(s) is sent to the GY, while this card is in your GY」（祭司 莉娃莉）是 `.sent { f := { how := some .xyz } }`；
+「When a Synchro Monster you control declares an attack」（废品插座龙）是 `.declares { type := some .synchro }`。
+怪兽自己送去墓地的时候「you can banish this card from your GY; …」（「星际仙踪」的机械族怪兽、暗道化师 彼得、成长的花朵）是 `burial` 的 `cost`，写法一样。
+「You can only activate 1 "…" per turn.」限制的只是卡的发动，墓地的效果另外算（`apart := true`：暗黑界的傀儡、永火妄想、恐啡肽狂龙领域）。
+「target 1 "Karakuri" monster you control; change its battle position」（机巧蛤蟆 四六二四）是 `PosMap` 的 `series`。
 
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
