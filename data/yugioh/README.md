@@ -458,6 +458,15 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 「target 2 Special Summoned monsters」「1 monster Special Summoned from the Extra Deck」是对象的条件 `came`。
 永续陷阱在攻击宣言时发动的诱发即时效果由 `FIELD_QUICK` 读：光道防护罩的脚本是 `EFFECT_COUNT_CODE_CHAIN`，记为 `chainSelf := true`（这张卡同一连锁上 1 次）；
 火焰壁的条件有 `STATUS_CHAINING`，另外记 `apart := true`（盖放的卡发动的同时不能用）。
+
+「You must … to activate and to resolve this effect」「This card must be … to activate and to resolve this effect」由 `need_of` 读成 `Need`（怪兽写在 `MonsterSpec.need`，魔法陷阱卡写在 `Card.need`）：
+在场上表侧表示 `here`、在墓地 `grave`、自己场上有什么 `ifs`（`other := true` 是「这张卡以外」）、墓地有什么 `piles`（`names := true` 是卡名不同的）、没有手卡 `noHand`。
+整张卡所有发动的效果都适用同一个条件才收录：两个效果里只有一个有条件的卡（现在）不收录；整句已经用别的模板读到的卡不用 `Need`。
+脚本在 `Duel.IsExistingMatchingCard`、`IsRelateToEffect` 这些地方检查两次：发动时（condition）和结算时（operation 的开头），模型也是两次。
+没写卡名的「Once per turn」墓地效果（火山弹，脚本是 `SetCountLimit(1)`）记为 `each := true`：每一张各 1 回合 1 次。
+「your opponent cannot select … as an attack target」是 `Screen`：看条件的 `.cond`、保护一批怪兽的 `.group`、这张卡以外的 `.others`，魔法陷阱卡的是 `Aura.screen`
+（棉花糖的眼镜的 `sole := true`：只能攻击「棉花糖」，也不能直接攻击；零零封锁的 `zero := true`：攻击力是 0 的攻击表示怪兽）。
+「Monsters your opponent controls cannot change their battle positions」是 `Aura.fixed`。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，

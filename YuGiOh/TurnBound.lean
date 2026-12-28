@@ -8281,7 +8281,7 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
                     s.chain.map (Link.leaveGrave s.priority i),
                   window := some (s.window.getD .activation), priority := s.priority.other, passes := 0,
                   pending := [],
-                  used := if g.once then s.used ++ [(s.priority, c.name, .grave)] else s.used } : State)
+                  used := if g.once || g.each then s.used ++ [(s.priority, c.name, .grave)] else s.used } : State)
             simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons,
               Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, pendWeight_nil] at hw hcore hcl ⊢
             omega

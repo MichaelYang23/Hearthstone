@@ -3565,10 +3565,10 @@ structure Shield where
 只在宣言攻击时看：之后条件变了，攻击照样继续（ygopro 的 `EFFECT_CANNOT_SELECT_BATTLE_TARGET`、
 `EFFECT_CANNOT_BE_BATTLE_TARGET` 只在 `field::get_attack_target` 选攻击对象时看，`confirm_attack_target` 不看） -/
 inductive Screen where
-  /-- 「对方不能选择这张卡以外的满足 `f` 的怪兽作为攻击对象」。石龙（表侧表示的龙族）、魔术女武神（魔法师族）、
+  /-- 「对方不能选择这张卡以外的满足 `f` 的怪兽作为攻击对象」（`atk`：只在这张卡攻击表示的时候。文色龙）。石龙（表侧表示的龙族）、魔术女武神（魔法师族）、
   冲锋陷阵的队长、伤痕战士（战士族）、水精鳞-深渊肺鱼兵（水属性）、积木蜘蛛（昆虫族）、夜蔷薇之骑士（植物族；它自己是
   战士族，有没有「这张卡以外的」一样）。只写「怪兽」的是 `{ faceDown := true }`（里侧表示的也算） -/
-  | others (f : MonsterFilter)
+  | others (f : MonsterFilter) (atk : Bool := false)
   /-- 「自己场上有这张卡以外的满足 `f` 的怪兽存在的场合，对方不能选择这张卡作为攻击对象」。指挥骑士
   （`{ faceDown := true }`：任何怪兽，里侧表示的也算，ygopro `Duel.GetFieldGroupCount`） -/
   | self (f : MonsterFilter)
@@ -3578,6 +3578,12 @@ inductive Screen where
   | unlike (f : MonsterFilter) (both : Bool := false)
   /-- 「自己场上有里侧守备表示的怪兽存在的场合，不能选择这张卡作为攻击对象」。墓穴食人魔 -/
   | hidden
+  /-- 「只要场上有……（`k`），对方不能选择这张卡作为攻击对象」：真文色龙（对方场上有魔法·陷阱卡）；没有条件的是
+  `{ count := 0 }`：真次世代风筝 -/
+  | cond (k : Control)
+  /-- 「对方不能选择满足 `f` 的怪兽作为攻击对象」，这张卡自己也满足的话也算；`down`：只管里侧守备表示的怪兽。女王亲卫队
+  （「魅惑的女王」怪兽）、斯芬克斯 海尔拉克（里侧守备表示的怪兽） -/
+  | group (f : MonsterFilter) (down : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 「……的场合，这张卡可以直接攻击」的条件（`MonsterSpec.directIf`，`State.directCond`）。ygopro 的脚本都是这张卡自己的
@@ -3661,6 +3667,7 @@ structure BattleMod where
 （`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
 `apart`：「这个卡名的各效果 1 回合各能使用 1 次」的魔法·陷阱卡：卡的发动（`Card.once`）和墓地的效果分开数，发动过这张卡
 也能发动墓地的效果（不看 `Player.locked`）。怪兽从手卡发动的效果和它别的效果总是分开数（`Card.lockKey`）。英豪使者、食光之龙辉巧、魔救之合缘；
+`each`：「1 回合 1 次」是每张卡各 1 次，不是这个卡名 1 次（ygopro 的 `SetCountLimit(1)`，没有卡名）。火山弹；
 `follow`：接着处理的效果（`Follow`）。自奏圣乐·嬉游曲恶魔（这回合不是暗属性怪兽不能特殊召唤）。
 发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
 （`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
@@ -3679,6 +3686,7 @@ structure GraveFx where
   me : Bool := false
   share : Bool := false
   apart : Bool := false
+  each : Bool := false
   follow : Option Follow := none
   deriving Repr, DecidableEq
 
@@ -4029,6 +4037,32 @@ structure GraveCond where
   least : Nat := 0
   /-- 狡猾的落穴（自己墓地没有陷阱卡：`some 0`） -/
   most : Option Nat := none
+  /-- 同名卡只算 1 张（「卡名不同的」）。红莲地带的飞鹰 -/
+  names : Bool := false
+  deriving Repr, DecidableEq
+
+/-- **「……的场合才能把这个效果发动和处理」**（`MonsterSpec.need`、`Card.need`，`Need.ok`）：发动时要满足（支付代价之前看），
+轮到这一环结算时再看一次，这时不满足的话效果不处理（`State.needOff`；发动没有被无效，代价照样付了）。
+只写在只有一个要发动的效果的卡上（怪兽看别的卡的持续效果不管） -/
+structure Need where
+  /-- 这只怪兽在场上表侧表示存在（ygopro 只看它还在场上、没有变成里侧表示，控制权换了也行）。僵尸之主、自然木鳞龙 -/
+  here : Bool := false
+  /-- 这只怪兽还要是攻击表示、在发动的玩家场上（现在收录的卡里没有） -/
+  attack : Bool := false
+  /-- 这张卡在墓地存在。火山弹 -/
+  grave : Bool := false
+  /-- 场上有（没有）……：每个条件都要成立。血风燕（3 只以上的鸟兽族怪兽）、D-精神（没有「命运英雄」怪兽） -/
+  ifs : List Control := []
+  /-- `ifs` 不数这只怪兽自己（「这张卡以外的」）。树熊海獭 -/
+  other : Bool := false
+  /-- 自己没有手卡。永火破坏王；有 `other` 的话是「没有其他卡」，回到手卡的它自己不算（`Need.bare`）。元素英雄 水泡侠 -/
+  noHand : Bool := false
+  /-- 对方手卡至少有几张（现在收录的卡里没有：「对方手卡 5 张以上」的忍者怪兽还没有收录） -/
+  oppHand : Nat := 0
+  /-- 自己的基本分最多是多少（现在收录的卡里没有：「基本分 1000 以下」的超量怪兽还没有收录） -/
+  lp : Option Nat := none
+  /-- 墓地有（没有）……：每个条件都要成立。冰之女王（自己墓地 3 只以上的魔法师族怪兽） -/
+  piles : List GraveCond := []
   deriving Repr, DecidableEq
 
 /-- **「战斗破坏的怪兽的效果无效化」**（`MonsterSpec.hush`，`State.hushes`）：这张卡（`by` 是 `some f` 的话，自己场上满足 `f` 的怪兽，
@@ -4358,6 +4392,9 @@ structure MonsterSpec where
   sumGag : Option Gag := none
   /-- 「这张卡的通常召唤不会被无效」：通常召唤的时候不打开召唤之际的窗口（`State.negatable`）。躲避龙 -/
   sureSummon : Bool := false
+  /-- 「……的场合才能把这个效果发动和处理」（`Need`，`State.needOff`）：这只怪兽唯一要发动的效果（起动、诱发、诱发即时效果，墓地发动的效果，
+  把自己特殊召唤的效果）发动时和结算时都要满足的条件 -/
+  need : Need := {}
   deriving Repr, DecidableEq
 
 /-- 场地魔法、永续魔法的「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`，`State.clashMods`）：伤害步骤里
@@ -4430,6 +4467,14 @@ inductive Aura where
   | calm
   /-- 装备的怪兽战斗破坏的对方怪兽的效果无效（`State.hushes`，和 `Hush` 一样）。破邪之大剑-黄昏 -/
   | hush
+  /-- 「对方不能选择满足 `f` 的怪兽作为攻击对象」（`State.screened`，和 `Screen` 一样；都是这张卡的控制者场上的怪兽）；`ifs`：只在
+  场上有……的时候；`zero`：只管现在的攻击力是 0 的怪兽。棉花糖的眼镜（自己场上有「棉花糖」的时候，「棉花糖」以外的怪兽）、
+  零零封锁（攻击力 0 的表侧攻击表示怪兽）；`sole`：「不能选择……以外作为攻击对象」，也不能直接攻击（`State.directSealed`）。
+  棉花糖的眼镜 -/
+  | screen (f : MonsterFilter) (ifs : Option Control := none) (zero : Bool := false) (sole : Bool := false)
+  /-- 满足 `f` 的怪兽（这张卡的控制者看来）不能改变表示形式（`State.positionLocked`：只是不能手动改变，效果照样能改变）。
+  重力之斧-咆哮（对方场上的怪兽，里侧表示的也算；是装备卡，但不只是装备的怪兽） -/
+  | fixed (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -4482,10 +4527,10 @@ structure FieldFx where
   noMonsters : Bool := false
   /-- 「对方场上有怪兽存在的场合」。物体显形、金刚真力 -/
   oppMonsters : Bool := false
-  /-- 结算时也要满足 `noMonsters`、`oppMonsters`，不满足的话不处理效果。木乃伊的呼声（「发动时和效果处理时」）、金刚真力；
-  物体显形不看 -/
+  /-- 结算时也要满足 `noMonsters`、`oppMonsters`、`noHand`、`ifControl`，不满足的话不处理效果。木乃伊的呼声（「发动时和效果处理时」）、
+  金刚真力、天法院；物体显形不看 -/
   still : Bool := false
-  /-- 「自己场上有……存在的场合」（`Control`；只在发动时看）。烙印之兽 -/
+  /-- 「自己场上有……存在的场合」（`Control`；结算时看不看由 `still` 决定）。烙印之兽、天法院（结算时也看） -/
   ifControl : List Control := []
   time : FieldTime := .any
   /-- 这张卡的这个效果 1 回合 1 次（`SetCard.spent`） -/
@@ -4641,7 +4686,16 @@ structure Card where
   （`State.hangsOn`、`State.settle`；没有那只怪兽的话照常送去墓地）。叠光再生（对象）、超量苏生、
   升阶魔法-幻影骑士团的出击（特殊召唤的怪兽） -/
   hangs : Bool := false
+  /-- 魔法陷阱卡的发动「……的场合才能发动和处理」（`Need`，`State.needOff`；怪兽卡的在 `MonsterSpec.need`，场上的魔法陷阱卡自己的效果
+  看 `FieldFx.still`）。D-精神 -/
+  need : Need := {}
   deriving Repr, DecidableEq
+
+/-- 这张卡的「发动和处理时都要满足的条件」：怪兽的，或者魔法陷阱卡的发动的 -/
+def Card.needs (c : Card) : Need :=
+  match c.kind with
+  | .monster spec => spec.need
+  | _ => c.need
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
 structure Special where

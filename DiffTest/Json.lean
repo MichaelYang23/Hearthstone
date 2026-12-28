@@ -436,9 +436,12 @@ def Birth.toJson : Birth → Json
   | .banished => "banished"
   | .other => "other"
 
+/-- 场上的怪兽。连接怪兽没有守备力，和 ygopro 一样写 0（模型里它的守备力只在「上升守备力」的时候会变，
+没有规则会用到） -/
 def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
   Json.mkObj [("id", js m.id), ("name", js m.name), ("pos", Position.toJson m.pos), ("atk", js (s.atkOf side m)),
-    ("level", js m.level), ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
+    ("level", js m.level), ("def", js (if m.spec.isLink then 0 else s.defOf side m)), ("attacks", js m.attacks),
+    ("zone", Zone.toJson m.zone),
     ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
     ("sp", match m.sp with | some o => Birth.toJson o | none => Json.null),
     ("onceUsed", js m.onceUsed), ("quickUsed", js m.quickUsed), ("atkBonus", js m.atkBonus), ("atkLoss", js m.atkLoss),
