@@ -363,6 +363,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 后半句里选墓地的卡（「then you can add 1 Ritual Spell from your GY to your hand」）是 `More.salvage`；「then if you have 5 or more Reptile monsters with different names in your GY, you can Special Summon …」（溟界的蛇睡莲）的条件是 `Follow.piles`，`names := true` 是数不同的卡名。
 连接重启（无效以后从墓地把 1 只连接怪兽特殊召唤）要在结算时选把它放在哪一格，模型还没有，写在 `NOT_YET` 里。
 
+作为素材、作为代价送去墓地的场合（`USED_AS`、`bury_used`、`MADE_FX`）：
+「If this card is sent to the GY as Synchro Material: …」「… as material for the Link Summon of a Cyberse monster」「… as Fusion Material for a Fusion Summon」写成 `Burial`，`how` 是 `.used [方法] 召唤的怪兽的条件`（「a Link-3 or higher FIRE Link Monster」是 `only := some (.links 3)`）。脚本用 `EVENT_BE_MATERIAL`：召唤成功的时候诱发，「When」也不会错过时点。
+只有这一种效果的怪兽、只看场上的素材的，照旧写成 `TrigWhen.material`。
+那只怪兽（脚本的 `GetReasonCard`）的攻击力变化写在 `MADE_FX` 里：`Grow.mat := true`；「target 1 monster on the field with less ATK than the Synchro Monster that used this card as material」（念力控轮人）是 `Send.than`，`once := true` 表示只在选对象的时候比较。
+「sent to the GY to activate a WATER monster's effect」是 `.fee`，脚本看 `REASON_COST`、`re:IsActiveType(TYPE_MONSTER)` 和那张怪兽卡的属性。
+「If this card is Special Summoned while you control a "Melodious" monster」（幻奏的音女 唐唐）的脚本要另外 1 只（`e:GetHandler()` 除外），条件写成 `TrigCond.mates`：自己场上有 2 只以上。
+「for the rest of this turn, "Melodious" monsters you control cannot be destroyed by battle or card effects」（幻奏的音女 欧佩拉）对之后出场的怪兽也有效，是 `WardFor.field`。
+「add 1 Level 5 Fiend monster or 1 "Chimera Fusion"」这样两种卡选一种的，后一种写在 `CardFilter.also`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

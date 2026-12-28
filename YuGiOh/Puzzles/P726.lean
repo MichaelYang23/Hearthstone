@@ -413,23 +413,8 @@ theorem puzzle730_lp1801 : ¬ (puzzle730 1801).Wins := by no_win_search
 def prankKidsPranks : Card :=
   { name := "调皮宝贝捣蛋记", kind := .spell .continuous .nothing, series := ["Prank-Kids"], ifControl := [{ count := 99 }] }
 
-/-- 调皮宝贝·水滴娃（密码 55725117）的替身：调皮宝贝喔喔鸡的素材，又被它从墓地加入手卡。
-
-导入不了（作为「调皮宝贝」怪兽的素材时的效果），这里只写卡名和数值。 -/
-def prankKidsDropsies : Card :=
-  { name := "调皮宝贝·水滴娃",
-    kind := .monster { level := 2, atk := 1000, dfn := 1000, race := .aqua, attr := .water },
-    series := ["Prank-Kids"] }
-
-/-- 调皮宝贝·火灯娃（密码 18236002）的替身：调皮宝贝喔喔鸡的素材，又被它从墓地加入手卡。
-
-导入不了（作为「调皮宝贝」怪兽的素材时的效果），这里只写卡名和数值。 -/
-def prankKidsLampsies : Card :=
-  { name := "调皮宝贝·火灯娃",
-    kind := .monster { level := 3, atk := 1500, dfn := 500, race := .pyro, attr := .fire },
-    series := ["Prank-Kids"] }
-
-/-- 调皮宝贝喔喔鸡：连接召唤成功时从卡组把 1 张「调皮宝贝」魔法·陷阱卡加入手卡；解放自己，墓地正好 2 张卡名不同的「调皮宝贝」卡加入手卡，连接怪兽不行。结果是（自己的手卡、卡组、墓地） -/
+/-- 调皮宝贝喔喔鸡：连接召唤成功时从卡组把 1 张「调皮宝贝」魔法·陷阱卡加入手卡（素材的调皮宝贝·火灯娃、水滴娃也会诱发，
+这里不发动）；解放自己，墓地正好 2 张卡名不同的「调皮宝贝」卡加入手卡，连接怪兽不行。结果是（自己的手卡、卡组、墓地） -/
 theorem puzzle730_rules :
     let s := fun (m : List Monster) (d g : List Card) => State.setup
       { monsters := m, deck := d, grave := g, extra := [prankKidsDodoDoodleDoo] }
@@ -440,7 +425,7 @@ theorem puzzle730_rules :
     let x := { prankKidsDodoDoodleDoo with proper := true };
     let k := fun l => [Action.ignite 0 [0] (some (.graves l []))] ++ p;
     let m := [prankKidsLampsies.toMonster, prankKidsDropsies.toMonster];
-    let l := [Action.extraSummon 0 [0, 1] false (.emz false), .trigger 0 none] ++ p;
+    let l := [Action.extraSummon 0 [0, 1] false (.emz false), .trigger 2 none] ++ p ++ p;
     let d := [oops, prankKidsPranks];
     let g := [prankKidsLampsies, prankKidsPranks, axeRaider, prankKidsLampsies, x];
     let y := [x.toMonster];

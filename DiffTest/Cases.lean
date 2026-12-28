@@ -114,15 +114,14 @@ def standIns : List Card :=
    Puzzles.drytronBetaRastaban, Puzzles.graffMalebrancheOfTheBurningAbyss, Puzzles.twinTriangleDragon,
    Puzzles.marincessSeaHorse, Puzzles.marincessWave, Puzzles.adamancipatorCrystalLeonite,
    Puzzles.worldLegacyWorldShield, Puzzles.vendreadRevenants,
-   Puzzles.lunalightReincarnationDance, Puzzles.doodlebookUhUhUh, Puzzles.jetSynchron, Puzzles.libromancerBonded,
+   Puzzles.lunalightReincarnationDance, Puzzles.doodlebookUhUhUh, Puzzles.libromancerBonded,
    Puzzles.performapalWhimWitch, Puzzles.ironCoreOfKoakiMeiru, Puzzles.machineAngelRitual, Puzzles.ritualSanctuary,
    Puzzles.goldenCastleOfStromberg, Puzzles.worldDinoWrestling,
    Puzzles.harrGeneraiderBossOfStorms, Puzzles.vampiresCurse, Puzzles.trickstarLycoris, Puzzles.harpiesHuntingGround,
    Puzzles.ninjitsuArtOfDecoy, Puzzles.scrapGoblin, Puzzles.blastJuggler, Puzzles.sacredPhoenixOfNephthys,
    Puzzles.feastOfTheWildLV5, Puzzles.obsidimTheAshenedCity, Puzzles.evilEyeDefeat, Puzzles.ogdoadicCalling,
    Puzzles.ghotiChain, Puzzles.gagakuPUNKWaGon, Puzzles.bianEarthOfTheYangZing, Puzzles.suanniFireOfTheYangZing,
-   Puzzles.earthboundImmortalCcapacApu, Puzzles.prankKidsLampsies, Puzzles.prankKidsDropsies,
-   Puzzles.prankKidsPranks, Puzzles.zombieWorld, Puzzles.neoSpace,
+   Puzzles.earthboundImmortalCcapacApu, Puzzles.prankKidsPranks, Puzzles.zombieWorld, Puzzles.neoSpace,
    Puzzles.outriggerExtension, Puzzles.spinTurn,
    Puzzles.superQuantalAlphanSpike, Puzzles.decodeTalker, Puzzles.eldlichTheGoldenLord, Puzzles.madolchePuddingcess,
    Puzzles.lunalightPantherDancer, Puzzles.scrapBeast, Puzzles.evolsaurTerias,
@@ -147,7 +146,8 @@ def standIns : List Card :=
    Puzzles.zoodiacKataroost, Puzzles.zoodiacThoroughblade, Puzzles.shiranuiSpectralsword, Puzzles.crystronRion,
    Puzzles.crystronCitree, Puzzles.crystronEntry, Puzzles.worldLegacyWorldArmor, Puzzles.drytronAlphaThuban,
    Puzzles.triBrigadeMercourier, Puzzles.triBrigadeOath, Puzzles.adamancipatorSeeker, Puzzles.vanquishSoulRazen,
-   Puzzles.bootSectorLaunch]
+   Puzzles.bootSectorLaunch, Puzzles.trickstarFusion, Puzzles.goukiSheikOgre, Puzzles.salamangreatHeatleo,
+   Puzzles.chimeraFusion, Puzzles.twinPillarsOfIce]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

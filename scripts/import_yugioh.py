@@ -546,6 +546,12 @@ KEYWORD_SENTENCES = {
     # only, not Sets or Special Summons) the card gets `EFFECT_CANNOT_ATTACK` until the End Phase; it is disabled with
     # the card's effects. Tardy Orc.
     "This card cannot attack the turn it is Normal Summoned.": "lateAttack",
+    # Opera the Melodious Diva (`MonsterSpec.lateFlip`): also on EVENT_FLIP, however it is flipped (`Monster.turnedUp`)
+    "Cannot attack the turn it is Normal Summoned or flipped face-up.": "lateAttack := true, lateFlip := true",
+    # `MonsterSpec.leads` (`State.led`): EFFECT_DIRECT_ATTACK in the Monster Zone for the monsters of its controller,
+    # the card itself too. Atlantean Dragoons.
+    "All your Level 3 or lower Sea Serpent monsters can attack directly.":
+        "leads := some { races := [.seaSerpent], maxLevel := 3 }",
     # `MonsterSpec.steady` (`Monster.steady`): `EFFECT_CANNOT_CHANGE_CONTROL` with EFFECT_FLAG_SINGLE_RANGE in the
     # Monster Zone: face-up and not negated (`IsControlerCanBeChanged` and `field::get_control` skip it). Mataza the
     # Zapper, Botanical Lion, Horus the Black Flame Dragon LV4, Blindly Loyal Goblin.
@@ -577,7 +583,10 @@ KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿"
               "atkNeed := some .lone": "自己场上只有这张卡、自己没有手卡的场合才能攻击",
               "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
               "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
-              "lateAttack": "这张卡在通常召唤的回合不能攻击", "steady": "控制权不能变更",
+              "lateAttack": "这张卡在通常召唤的回合不能攻击",
+              "lateAttack := true, lateFlip := true": "这张卡在召唤·反转的回合不能攻击",
+              "leads := some { races := [.seaSerpent], maxLevel := 3 }": "自己的 3 星以下的海龙族怪兽可以直接攻击",
+              "steady": "控制权不能变更",
               "lockAttack := some { f := { side := some .opp, fresh := true }, hard := true }":
                   "对方场上的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击"}
 
@@ -4640,6 +4649,10 @@ TRIG_WHEN = [
     (r'(?P<wi>If) this card is Special Summoned while you control a (?P<cs>"[^"]+") monster except (?P<ce>"[^"]+"): ',
      lambda m: ("(.spSummoned false false)",
                 f"(.control {card_filter(m['cs'], **{'except': '[' + name_zh(m['ce']) + ']'})})")),
+    # Tamtam the Melodious Diva: another one (`IsExistingMatchingCard(...,e:GetHandler())`); this card is one, too
+    # (`TrigCond.mates`)
+    (r'(?P<wi>If) this card is Special Summoned while you control a (?P<cs>"[^"]+") monster: ',
+     lambda m: ("(.spSummoned false false)", f"(.mates {mates_of(m['cs'])})")),
     (r"(?P<wi>When|If) this card is Normal Summoned(?::|,) ", lambda m: "(.summoned false)"),
     # only for a monster that needs a Tribute (`classify_monster`); Cyber Prima's script is EVENT_SUMMON_SUCCESS with
     # `IsSummonType(SUMMON_TYPE_ADVANCE)`
@@ -4790,6 +4803,13 @@ TRIG_STAT = (r"(?: with (?:(?P<sv>\d+) or less (?P<st>ATK|DEF)|(?P<se>\d+) ATK(?
 TRIG_POS = rf"(?:,? in (?P<pos>{SUM_POS}) Position)?"
 
 
+def mates_of(q: str) -> str:
+    """The `CardFilter` of `TrigCond.mates`: the archetype `q` (in quotes), which this card's name has, too."""
+    if q.strip('"') not in THIS_CARD[0]:
+        raise Unsupported(f"another {q} monster")
+    return card_filter(q)
+
+
 def trig_extra(m: re.Match) -> dict:
     """The Level, ATK/DEF and "except" fields of a TRIG_DOES match."""
     lv, lo = m["lv"], m["lo"]
@@ -4859,6 +4879,15 @@ def pump_trig(m: re.Match) -> str:
 
 
 TRIG_DOES = [
+    # Tamtam the Melodious Diva: `IsAttackAbove(500)`; the loss does not end with the turn, which makes no difference in
+    # the model
+    (r'(?P<opt>[Yy]ou can) target 1 (?P<ser>"[^"]+") monster you control; it loses (?P<n>\d+) ATK\.',
+     lambda m: f".pump {{ f := {series_monsters(m['ser'][1:-1])[:-2]}, side := some .mine, minAtk := {m['n']} }}, "
+               f"up := false, n := {m['n']} }}"),
+    # Fluffal Rabbit: `c:IsCode(30068120) or (c:IsSetCard(0xa9) and c:IsType(TYPE_MONSTER) and not c:IsCode(38124994))`
+    (r'(?P<opt>[Yy]ou can target) 1 "(?P<nm>[^"]+)" or 1 (?P<who>"[^"]+") (?P<noun>monster) in your '
+     rf"(?:GY|Graveyard){EXCEPT}; add it to your hand\.",
+     lambda m: f".recover {search_filter(m['who'], m['noun'], **excepts(m))[:-2]}, also := some {name_zh(m['nm'])} }}"),
     # Darkblaze Dragon (see Batteryman 9-Volt in FOLLOWS)
     (r"(?P<opt>[Ii]ts) ATK/DEF become double its original ATK and DEF\.",
      lambda m: ".setStat { who := .me, val := .orig 2, dfn := true, own := true }"),
@@ -5734,6 +5763,32 @@ TRIG_DOES += [
      r'"(?P<nm>[^"]+)" from your Deck to your hand\.',
      lambda m: f".search {search_filter(m['who'], m['noun'], **excepts(m))[:-2]}, also := some "
                f"{name_zh(m['nm'])} }} false"),
+    # Gazelle the King of Mythical Claws
+    (rf"(?P<opt>[Yy]ou can add) 1 {TRIG_LEVEL}{TRIG_WHO}(?P<noun>monster) or 1 "
+     r'"(?P<nm>[^"]+)" from your Deck to your hand\.',
+     lambda m: f".search {search_filter(m['who'], m['noun'], **trig_extra(m))[:-2]}, also := some "
+               f"{name_zh(m['nm'])} }} false"),
+    # Magidog (EFFECT_FLAG_CARD_TARGET)
+    (rf"(?P<opt>[Yy]ou can select) and add 1 Field Spell Card from your (?:GY|Graveyard) to your hand\.",
+     lambda m: ".recover { sort := .spell (some .field) }"),
+    # Magicat (EFFECT_FLAG_CARD_TARGET, SEQ_DECKTOP: `GraveTo.top`)
+    (rf"(?P<opt>[Yy]ou can return) 1 Spell Card from your (?:GY|Graveyard) to the top of your Deck\.",
+     lambda m: ".graves { fs := [({ sort := .spell none }, 1)], to := .top }"),
+    # The Atlantean Marksman: the archetype in front of the Type
+    (rf"(?P<opt>[Yy]ou can Special Summon) 1 {TRIG_LEVEL}(?P<ser>\"[^\"]+\") (?P<who>{RACE_RE}) monster from your "
+     rf"(?P<src>Deck){TRIG_POS}{EXCEPT}{SUMMON_TAIL}\.",
+     lambda m: f".summonCard {summon_from(m, m['src'])} {card_filter(m['who'] + ' ' + m['ser'], **trig_extra(m))} "
+               f"{summon_pos(m['pos'])}"),
+    # The Atlantean Marksman (`IsFacedown` on LOCATION_ONFIELD, looked at again on resolution), mandatory
+    (r"(?P<opt>Target) 1 Set card your opponent controls; destroy that target\.",
+     lambda m: ".destroyCard { side := some .opp, faceUp := false }"),
+    # Opera the Melodious Diva: on the monsters that come later too (`WardFor.field`)
+    (r'(?P<opt>[Yy]ou can) activate this effect; for the rest of this turn, (?P<wr>)(?P<ws>"[^"]+") monsters you '
+     r"control cannot be destroyed by battle or card effects\.",
+     lambda m: f".ward (.field {{ {ward_who(m)}side := some .mine }}) {WARD_TURN}"),
+    # Prank-Kids Rocksies: a card to banish and a card to draw are needed (`Duel.IsPlayerCanDraw`)
+    (r"(?P<opt>[Yy]ou can) banish 1 card from your hand, and if you do, draw 1 card\.",
+     lambda m: ".more (.toss { sort := .any } .trade)"),
     # Scrap Searcher (`MonsterFilter.notSeries`), mandatory and with no check
     (r'(?P<opt>destroy) all face-up monsters you control, except "(?P<ns>[^"]+)" monsters\.',
      lambda m: f".destroyMonsters true false {{ notSeries := {series_monsters(m['ns'])[12:-2]} }}"),
@@ -11697,6 +11752,9 @@ RISE_WHILE = r"If (.+?) while this card is in your (hand or (?:GY|Graveyard)|han
 RISE_NEED = (rf'you have a monster\(s\) in your (?:GY|Graveyard) other than (?P<nx>"[^"]+"), and all of them are '
              rf"(?P<na>{ATTR_RE})")
 RISE_CONDS = [
+    # Trickstar Hoody: `c:IsType(TYPE_FUSION+TYPE_LINK) and c:IsFaceup()`
+    (r'you control an? (?P<who>"[^"]+") Fusion or Link Monster',
+     lambda m: f".control {strict_filter(m['who'], only='some (.kinds [.fusion, .link])')} 1 false"),
     (r"you control no monsters", lambda m: ".noMonsters false"),
     # Nunu, the Ogdoadic Remnant
     (r'you control no monsters, or you control an? (?P<who>"[^"]+") monster',
@@ -13247,6 +13305,14 @@ AIM_FOLLOWS = [
 # "if you have 3 or more Spells in your GY"
 SPELLS_IN_GY = r"if you have (\d+) or more Spells in your GY"
 FOLLOWS = AIM_FOLLOWS + [
+    # The "Prank-Kids" monsters: `Duel.BreakEffect`, the free zone and the monster only matter then
+    (r', then,? you can Special Summon 1 (?P<f>"[^"]+") monster from your hand or Deck in Defense Position'
+     rf"(?P<x>{EXCEPT})",
+     lambda m: pick(f"(.summonCard .handOrDeck {card_filter(m['f'], **excepts(m))} (some .defense))", may=True,
+                    did=did_prank, wait=True)),
+    # Tamtam the Melodious Diva
+    (r"(?<= ATK), and if it does, inflict (\d+) damage to your opponent",
+     lambda m: (f".fx (.damage {m[1]} 0)", {"did": "still"})),
     # Psychokinesis
     (r", and if you do, take (\d+) damage", lambda m: (f".fx (.damage 0 {m[1]})", {})),
     # Soul Taker (the opponent gains the LP, `Next.fx` with `foe`)
@@ -13558,6 +13624,13 @@ def pick(e: str, may: bool = False, kin: str = "", **more) -> tuple[str, dict]:
         + (f" (.{kin})" if " " in kin else f" .{kin}" if kin else ""), more
 
 
+def did_prank(effect: str) -> str:
+    """The `Did` of the first half `effect` of a "Prank-Kids" monster: `Duel.Damage(...)>0`, `Duel.Recover(...)>0`, the
+    card is in the GY, or it was banished and a card was drawn."""
+    return "tallied" if effect.startswith((".damage ", ".gainLP ")) else \
+        "drew" if effect.startswith(".more (.toss ") else did_of(effect)
+
+
 def did_of(effect: str) -> str:
     """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, cards
     came from the Deck, a card came from the GY to the hand, a card was sent from the Deck to the GY, the target is in
@@ -13613,7 +13686,8 @@ def lean_follow(half: tuple, effect: str) -> str:
     """The `Follow` of the second half `half` (as `follow_of` gives it) after the effect `effect`."""
     m, make = half
     nxt, more = make(m)
-    did = more.get("did") or did_of(effect)
+    did = more.get("did") or did_of
+    did = did(effect) if callable(did) else did
     if did == "drew":
         more.pop("hand", None)
     wait = more.get("wait", m[0].startswith((", then", ". Then")))
@@ -13739,6 +13813,28 @@ BURY_BROKE = {None: ".broken", "battle": "(.broke true false)", "battle or card 
               "an opponent's card effect": "(.broke false true true)",
               "battle, or if this card in its owner's possession is destroyed by an opponent's card effect":
               "(.broke true true true)"}
+# "as Synchro Material (Monster)", "as Synchro Material for a WIND monster", "as (a) Fusion Material for a Fusion Summon
+# (of a "Frightfur" Fusion Monster)", "as (Link) material for the Link Summon of a Cyberse monster", "for a Synchro
+# Summon", "as material for a Link-3 or higher FIRE Link Monster"
+USED_KIND = r"(?P<k>Synchro|Fusion|Link)"
+USED_WHO = rf"an? (?:Link-(?P<ln>\d) or higher )?(?P<w>{ATTR_RE}|{RACES_RE}|\"[^\"]+\")"
+USED_AS = [
+    rf"as (?:an? )?{USED_KIND} [Mm]aterial(?: Monster)?(?: for {USED_WHO} (?:(?P=k) )?[Mm]onster)?",
+    rf"(?:as (?:an? )?(?:(?:Synchro|Fusion|Link) )?[Mm]aterial )?for (?:an?|the) {USED_KIND}(?P<or> or Link)? Summon"
+    rf"(?: of {USED_WHO} (?:(?P=k) )?[Mm]onster)?",
+    rf"as (?:Link )?material for {USED_WHO} {USED_KIND} Monster",
+]
+
+
+def bury_used(m: re.Match) -> dict:
+    """The `Burial` of "sent to the GY as Synchro Material for ..." (USED_AS)."""
+    g = m.groupdict()
+    f = strict_filter(g["w"] or "", **({"only": f"some (.links {g['ln']})"} if g.get("ln") else {}))
+    hows = ", ".join("." + k.lower() for k in [g["k"]] + ["Link"] * bool(g.get("or")))
+    return {"from": {"field": "[.field]", "hand or field": "[.hand, .field]"}.get(g.get("hf")),
+            "how": f"(.used [{hows}] {f})"}
+
+
 BURY_WHEN = [
     # Rose Fairy ...: EVENT_TO_HAND with REASON_EFFECT and `IsPreviousLocation(LOCATION_DECK)` (`Burial.hand`),
     # activated in the hand; R-Genex Oracle, Mementotlan Ghattic and Pinecono name the source (`re:GetHandler()`,
@@ -13774,7 +13870,19 @@ BURY_WHEN = [
     # `Card.discardFires`: IsPreviousLocation(LOCATION_HAND) and REASON_DISCARD (0x4000), with REASON_EFFECT 0x4040
     (BURY_HEAD + rf"discarded to the {GY_RE}(?P<by> by card effect)?: ",
      lambda m: {"how": f"(.discarded {'true' if m['by'] else 'false'} false)"}),
-    (BURY_HEAD + rf"sent to the {GY_RE} as a Fusion Material for a Fusion Summon: ", lambda m: {"how": ".fused"}),
+    # EVENT_BE_MATERIAL with `IsLocation(LOCATION_GRAVE)`, `r==REASON_FUSION` (_SYNCHRO, _LINK) and `GetReasonCard()`
+    # (`BuryHow.used`; the cards with this effect only: TRIG_WHEN, `TrigWhen.material`)
+    *((BURY_HEAD + rf"sent (?:from the (?P<hf>hand or field|field) )?to the {GY_RE} " + x + "(?::|,) ", bury_used)
+      for x in USED_AS),
+    (rf"(?P<pre>If) this card is used for a Synchro Summon and sent to the {GY_RE}, ",
+     lambda m: {"how": "(.used [.synchro] {})"}),
+    # Elemental HERO Liquid Soldier: `IsLocation(LOCATION_GRAVE+LOCATION_REMOVED)`
+    (rf"(?P<pre>If) this card is used as (?P<k>Fusion) Material for a (?P<w>\"[^\"]+\") monster, and sent to the "
+     rf"{GY_RE} or banished: ", lambda m: bury_used(m) | {"grave": False}),
+    # EVENT_TO_GRAVE with `IsReason(REASON_COST)`, `re:IsActivated()`, `re:IsActiveType(TYPE_MONSTER)` and, for "a WATER
+    # monster's effect", `re:GetHandler():IsAttribute(ATTRIBUTE_WATER)` (`BuryHow.fee`)
+    (BURY_HEAD + rf"sent to the {GY_RE} to activate a (?:(?P<w>{MATERIAL_WHO}) monster's|monster) effect: ",
+     lambda m: {"how": f"(.fee {strict_filter(m['w'] or '')})"}),
     (BURY_HEAD + rf"detached from an Xyz Monster and sent to the {GY_RE} to activate that monster's effect: ",
      lambda m: {"how": ".detached"}),
 ]
@@ -13829,6 +13937,33 @@ BURY_THEN = [
 # the "Kozmo" monsters, Peten the Dark Clown, Glow-Up Bloom
 BURY_PAY = rf"[Yy]ou can banish this card from your {GY_RE}(?:; |, then )"
 BURY_ROWS: dict[str, dict] = {}  # the `burial` field -> its parts, for COVERAGE.md
+# What the effect of a card sent to the GY as material (USED_AS) does with the monster that was Summoned with it: the
+# parts of the `Burial` other than when it triggers. The scripts take `e:GetHandler():GetReasonCard()`, which must be
+# face-up and `IsRelateToEffect` (`aux.CreateMaterialReasonCardRelation`) when the effect is activated and when it
+# resolves, `Pend.sum` and `Grow.mat` in the model. All of them have EFFECT_FLAG_DELAY, and EVENT_BE_MATERIAL is raised
+# after the Summon: the optional ones do not miss the timing, "When this card is sent ..." (Counselor Lily) either.
+MADE_FX = [
+    (r'(?P<opt>You can) have that (?:"[^"]+" )?(?:Link|Synchro|Fusion) Monster gain (?P<n>\d+) ATK until the end of '
+     r"this turn\.", lambda m: {"effect": f".grow {{ n := {m['n']}, mat := true }}"}),
+    # Counselor Lily
+    (r"(?P<opt>[Yy]ou can) pay (?P<lp>\d+) Life Points to have that Synchro Monster gain (?P<n>\d+) ATK until the End "
+     r"Phase\.", lambda m: {"effect": f".grow {{ n := {m['n']}, mat := true }}", "cost": f".payLP {m['lp']}"}),
+    # Swap Cleric: `Duel.IsPlayerCanDraw(tp,1)` when it is activated; it draws even if that monster is gone, and the
+    # loss does not end with the turn
+    (r"(?P<opt>You can) have that Link Monster lose (?P<n>\d+) ATK, then draw 1 card\.",
+     lambda m: {"effect": f".grow {{ up := false, n := {m['n']}, mat := true }}",
+                "follow": "{ wait := true, next := .fx (.draw 1), deck := 1 }"}),
+    # Vice Berserker: mandatory, `chk==0` returns true. The script does the damage first, which makes no difference.
+    # "The player that Synchro Summoned" (`rp`) is the owner of this card here
+    (r"inflict (?P<d>\d+) damage to the player that Synchro Summoned, and the Synchro Monster that used this card as a "
+     r"Synchro Material Monster gains (?P<n>\d+) ATK until the End Phase\.",
+     lambda m: {"effect": f".grow {{ n := {m['n']}, mat := true }}",
+                "follow": f"{{ next := .fx (.damage 0 {m['d']}) }}"}),
+    # Psychic Wheeleder: `c:IsAttackBelow(atk-1)` for the target only (`Than.once`), the ATK of that monster then
+    (r"(?P<opt>You can) target 1 monster on the field with less ATK than the Synchro Monster that used this card as "
+     r"material; destroy it\.",
+     lambda m: {"effect": ".sendMonster { f := {}, kill := true, than := some { once := true } }"}),
+]
 
 
 def burial_match(c: dict, x: str) -> dict | None:
@@ -13867,6 +14002,11 @@ def burial_match(c: dict, x: str) -> dict | None:
                 except Unsupported:
                     return None
         else:
+            made = next(((m1, do) for p, do in MADE_FX if (m1 := re.fullmatch(p, body))), None) \
+                if b["how"].startswith("(.used ") else None
+            if made:
+                b |= {"optional": bool(made[0].groupdict().get("opt")), "canMiss": False} | made[1](made[0])
+                return b
             pay = re.match(BURY_PAY, body) if b["grave"] else None
             body = "You can " + body[pay.end():] if pay else body
             # the effect as that of a monster with this effect only (every template of the triggers, `follow_of` too)
@@ -13972,12 +14112,13 @@ def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
         rise = [k for k in keys if k.startswith("rise := ")]
         if rise:                    # Chiwen, Light of the Yang Zing
             fx = RISE_ROWS[rise[0]]
-            if other or r[1] or any(r[2:]) or not fx.get("once") or "on" not in fx:
+            if other or r[1] or any(r[2:]) or not fx.get("once"):
                 return None
-            fx = fx | {"shared": True}
-            k = "rise := some " + lean_rise(fx)
-            RISE_ROWS[k] = fx
-            keys = [k if x == rise[0] else x for x in keys]
+            if "on" in fx:          # in the GY and activated by the player (Jet Synchron): nothing to mark
+                fx = fx | {"shared": True}
+                k = "rise := some " + lean_rise(fx)
+                RISE_ROWS[k] = fx
+                keys = [k if x == rise[0] else x for x in keys]
         elif other:
             if not (o := BURY_ROWS[other[0]]).get("once"):
                 return None
@@ -14176,15 +14317,26 @@ BURY_HOW_ZH = {".any": "", ".effect": "被卡的效果", "(.effect true)": "被�
                "(.foe true)": "被对方的卡", ".broken": "被破坏", "(.broke true false)": "被战斗破坏",
                "(.broke true true)": "被战斗或者卡的效果破坏", "(.broke false true)": "被卡的效果破坏",
                "(.broke true true true)": "被战斗或者对方的效果破坏", "(.broke false true true)": "被对方的效果破坏",
-               ".released": "被解放", "(.released true)": "被卡的效果解放", ".fused": "作为融合召唤的素材", ".detached": "为发动超量怪兽的效果被取除",
+               ".released": "被解放", "(.released true)": "被卡的效果解放", ".detached": "为发动超量怪兽的效果被取除",
                "(.discarded false false)": "被丢弃", "(.discarded true false)": "被卡的效果丢弃"}
+
+
+def bury_how_zh(how: str) -> str:
+    """Why the card goes to the GY (`Burial.how`), for COVERAGE.md."""
+    if m := re.fullmatch(r"\(\.used \[(.*?)\] (.*)\)", how):
+        kinds = "、".join({".synchro": "同调", ".link": "连接", ".fusion": "融合"}[k] for k in m[1].split(", "))
+        return f"作为{kinds}召唤" + (f" `{m[2]}` " if m[2] != "{}" else "") + "的素材"
+    if m := re.fullmatch(r"\(\.fee (.*)\)", how):
+        return "为发动" + (f" `{m[1]}` " if m[1] != "{}" else "") + "怪兽的效果"
+    return BURY_HOW_ZH[how]
 
 
 def burial_zh(b: dict) -> str:
     """When the effect `b` triggers, for COVERAGE.md."""
     src = {None: "", "[.field]": "从场上", "[.hand]": "从手卡", "[.hand, .deck]": "从手卡、卡组", "[.deck]": "从卡组",
            "[.grave]": "从墓地", "[.field, .zone]": "从场上", "[.field, .grave, .zone]": "从场上、墓地",
-           "[.hand, .field, .zone]": "从手卡、场上", "[.hand, .grave]": "从手卡、墓地"}[b["from"]]
+           "[.hand, .field, .zone]": "从手卡、场上", "[.hand, .grave]": "从手卡、墓地",
+           "[.hand, .field]": "从手卡、场上"}[b["from"]]
     if b["how"] in (".broken",) or b["how"].startswith("(.broke"):
         src = "在场上" if src else ""
     if b.get("hand"):
@@ -14192,7 +14344,7 @@ def burial_zh(b: dict) -> str:
     elif b.get("src"):
         src = f"因为 `{b['src']}` 的效果" + src
     end = "除外" if b.get("ban") else "离场" if b.get("away") else "送去墓地" if b["grave"] else ""
-    return "、".join(x for x in (src + BURY_HOW_ZH[b["how"]] + end, "表侧表示的" if b.get("up") else "",
+    return "、".join(x for x in (src + bury_how_zh(b["how"]) + end, "表侧表示的" if b.get("up") else "",
                                  "自己控制的" if b["home"] else "",
                                  "从额外卡组召唤的" if b.get("born") else "",
                                  "可以不发动" if b["optional"] else "", "会错过时点" if b["canMiss"] else "",
@@ -14228,15 +14380,35 @@ def with_oath(r: tuple | None, oath: tuple) -> tuple | None:
     return *r[:2], dict(r[2], oath=oath), *r[3:]
 
 
+# Salamangreat Markhor: the oath is that of both effects (`s.cost` of the trigger effect and of the one of the material)
+EACH_SWORN = re.compile(r"(?P<each>You can only use each effect of \"[^\"]+\" once per turn), also (?P<no>you cannot "
+                        r"Special Summon the turn you activate )either of this card's effects(?P<but>, except [^.]+\.)")
+
+
+def with_oaths(r: tuple | None, oath: tuple) -> tuple | None:
+    """`with_oath` for a monster with a trigger effect and an effect when it is sent to the GY, on both."""
+    bury = [k for k in r[0] if k.startswith(OFF_FIELD_FX)] if r else []
+    if len(bury) != 1 or not bury[0].startswith("burial := ") or r[1] or not r[2] or r[3] or r[4]:
+        return None
+    return (add_burial([k for k in r[0] if k != bury[0]], BURY_ROWS[bury[0]] | {"oath": oath}), None,
+            dict(r[2], oath=oath), None, None)
+
+
 def or_sworn(classify):
     """`classify`, and if it does not know the text of a monster, once more without "You cannot Special Summon monsters
-    the turn you activate this effect, except ..." (`oath_of`), which is added to its trigger effect (`with_oath`).
-    Not behind an effect in the GY."""
+    the turn you activate this effect, except ..." (`oath_of`), which is added to its trigger effect (`with_oath`), or
+    without the same words about both effects of the monster (EACH_SWORN, `with_oaths`). Not behind an effect in the
+    GY."""
     @functools.wraps(classify)
     def f(c: dict):
         r = classify(c)
         if r is None and c["cardType"] == "Monster" and not c.get("sworn"):
             text = in_turn(plain_text(c.get("text", {}).get("en", "")).replace("\n", " "))
+            if m := EACH_SWORN.search(text):
+                no = m["no"][0].upper() + m["no"][1:] + "this effect" + m["but"]
+                rest, oath = oath_of(text[:m.start()] + m["each"] + ". " + no + text[m.end():], "effect")
+                return with_oaths(classify_monster(dict(c, sworn=True, text=dict(c["text"], en=rest))), oath) \
+                    if oath else None
             rest, oath = oath_of(text, "effect")
             if oath and "banish this card" not in text[:next(i for i in range(len(text)) if rest[:i] != text[:i])]:
                 r = with_oath(classify_monster(dict(c, sworn=True, text=dict(c["text"], en=rest))), oath)

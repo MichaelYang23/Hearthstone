@@ -1594,6 +1594,15 @@ theorem Player.sink_weight (p : Player) (cs : List Card) :
     List.length_map, stCount_map_reset] at h1 ⊢
   omega
 
+/-- 卡放到卡组最上面（额外卡组）：和 `Player.sink_weight` 一样 -/
+theorem Player.stackTop_weight (p : Player) (cs : List Card) :
+    (p.stackTop cs).weight ≤ p.weight + 82 * cs.length + 4 * stCount cs := by
+  have h1 := length_filter_add_filter_not cs (fun c => c.isExtra)
+  have h2 := stCount_filter_le cs (fun c => !c.isExtra)
+  simp only [Player.stackTop, Player.weight, List.length_append, stCount_append, List.length_map,
+    stCount_map_reset] at h1 ⊢
+  omega
+
 /-- 选出来的不会比编号多 -/
 theorem length_pickIdxs_le {α : Type} (idxs : List Nat) : ∀ (l : List α) (b : Nat),
     (pickIdxs idxs l b).length ≤ idxs.countP (fun i => decide (b ≤ i))
@@ -1652,6 +1661,12 @@ theorem Player.liftGrave_weight (p : Player) (to : GraveTo) (gs : List Nat) :
   | deck =>
     refine ⟨?_, fun h => nomatch h⟩
     have h := Player.sink_weight ({ p with grave := dropIdxs gs p.grave } : Player) (pickIdxs gs p.grave)
+    have hw : ({ p with grave := dropIdxs gs p.grave } : Player).weight = p.weight := rfl
+    dsimp only at h ⊢
+    omega
+  | top =>
+    refine ⟨?_, fun h => nomatch h⟩
+    have h := Player.stackTop_weight ({ p with grave := dropIdxs gs p.grave } : Player) (pickIdxs gs p.grave)
     have hw : ({ p with grave := dropIdxs gs p.grave } : Player).weight = p.weight := rfl
     dsimp only at h ⊢
     omega
@@ -1942,16 +1957,16 @@ theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) 
     simp only
     have hmem : m ∈ (s.player side).monsters := List.mem_of_find?_eq_some hm
     have hid : m.id = id := by simpa using List.find?_some hm
-    let g := fun (x : Monster) => if x.id == id then ({ x with pos } : Monster) else x
+    let g := fun (x : Monster) => if x.id == id then x.turn pos else x
     have hg : ∀ x, (g x).pot ≤ x.pot := by
       intro x
       simp only [g]
       split
       · exact x.pos_pot pos hp
       · exact Nat.le_refl _
-    have hgm : g m = { m with pos } := by simp [g, hid]
-    have key : ∀ k, ({ m with pos } : Monster).pot + k ≤ m.pot →
-        (s.updateMonster side id fun x => { x with pos }).core + k ≤ s.core := by
+    have hgm : g m = m.turn pos := by simp [g, hid]
+    have key : ∀ k, (m.turn pos).pot + k ≤ m.pot →
+        (s.updateMonster side id (·.turn pos)).core + k ≤ s.core := by
       intro k hk
       have := potential_map_le_mem g hg hmem (k := k) (by rw [hgm]; exact hk)
       cases side <;>
@@ -2616,16 +2631,17 @@ theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort
 /-- 从墓地（除外状态）加入手卡：手卡多一张（怪兽卡 +82，魔法陷阱卡 +86），不超过 `Effect.growth` -/
 theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.recover f p) r src).core ≤ s.core + (Effect.recover f p).growth := by
-  have hg : ∀ c : Card, f.matches c = true → 82 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
+  have hg : ∀ c : Card, f.takes c = true → 82 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
     intro c hm
     simp only [Effect.growth]
     split
     · rename_i hsort
-      simp only [beq_iff_eq] at hsort
-      simp [CardFilter.isMonster_of_matches hsort hm]
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hsort
+      have hm : f.matches c = true := by simpa [CardFilter.takes, hsort.2] using hm
+      simp [CardFilter.isMonster_of_matches hsort.1 hm]
     · have := Bool.toNat_le (!c.isMonster)
       omega
-  have hl : ∀ c : Card, f.matches c.lying = true → 82 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
+  have hl : ∀ c : Card, f.takes c.lying = true → 82 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
     intro c hm
     have := hg _ hm
     rwa [Card.lying_isMonster] at this
@@ -3869,15 +3885,24 @@ theorem State.resolve_redirect_core (s : State) (who : Side) (z : Redirect) (r :
     · rfl
     · cases r <;> first | rfl | exact State.redirect_core _ _ _
 
-/-- 手卡的卡丢弃、送去墓地（`More.toss`）：每张 -82；放回卡组最下面、最上面：预算不变 -/
+/-- 手卡的卡丢弃、送去墓地（`More.toss`）：每张 -82；放回卡组最下面、最上面：预算不变；
+除外再抽 1 张（`Toss.trade`）也是每张 -82（抽卡不改变预算） -/
 theorem Player.toss_weight (p : Player) (to : Toss) (hs : List Nat) :
     (p.toss to hs).weight + (if to = .bottom ∨ to = .top then 0 else 82 * (pickIdxs hs p.hand).length) ≤ p.weight := by
   have h1 := length_pickIdxs_add_dropIdxs hs p.hand 0
   have h2 := stCount_pickIdxs_add_dropIdxs hs p.hand 0
   have h3 := stCount_append p.deck (pickIdxs hs p.hand)
   have h4 := stCount_append (pickIdxs hs p.hand) p.deck
-  cases to <;> simp only [Player.toss, Player.weight, List.length_append, reduceCtorEq, or_false, or_true, or_self,
-    ↓reduceIte, h3, h4] <;> omega
+  cases to with
+  | trade =>
+    simp only [Player.toss, reduceCtorEq, or_self, ↓reduceIte]
+    rw [Player.draw_weight]
+    simp only [Player.weight]
+    omega
+  | discard | send | bottom | top =>
+    simp only [Player.toss, Player.weight, List.length_append, reduceCtorEq, or_false, or_true, or_self, ↓reduceIte, h3,
+      h4]
+    omega
 
 theorem getElem?_updateAt_self {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat), (updateAt f l i)[i]? = l[i]?.map f
   | [], _ => rfl
@@ -4240,7 +4265,7 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
         have h2 := discardFires_weight who true false (pickIdxs hs (s.player who).hand)
         simp only [reduceCtorEq, or_self, ↓reduceIte, beq_self_eq_true] at h1 ⊢
         omega
-      | send | bottom | top =>
+      | send | bottom | top | trade =>
         have h2 : pendWeight [] = 0 := rfl
         simp only [reduceCtorEq, or_false, or_true, or_self, ↓reduceIte, beq_iff_eq, h2] at h1 ⊢
         omega
@@ -5027,13 +5052,18 @@ theorem Player.give_weight (p : Player) (to : GraveTo) (c : Card) :
     show _ ≤ p.weight + 86
     simp only [List.length_singleton]
     omega
+  | top =>
+    refine Nat.le_trans (Player.stackTop_weight _ _) ?_
+    show _ ≤ p.weight + 86
+    simp only [List.length_singleton]
+    omega
 
 theorem Player.liftGrave_one (p : Player) (to : GraveTo) (j : Nat) :
     (p.liftGrave to [j]).weight ≤ p.weight + 86 * (to != .banish).toNat := by
   obtain ⟨h1, h2⟩ := Player.liftGrave_weight p to [j]
   cases to with
   | banish => exact Nat.le_trans (Nat.le_of_eq (h2 rfl)) (Nat.le_add_right _ _)
-  | hand | deck => exact h1
+  | hand | deck | top => exact h1
 
 theorem State.whiskSet_core (s : State) (to : Option GraveTo) (side : Side) (id : Nat) :
     (s.whiskSet to side id).core ≤ s.core + 86 * (to.any (· != .banish)).toNat := by
@@ -5045,7 +5075,7 @@ theorem State.whiskSet_core (s : State) (to : Option GraveTo) (side : Side) (id 
     have h1 : ((some to').any (· != GraveTo.banish)).toNat = 1 := by
       cases to' with
       | banish => exact absurd rfl hto
-      | hand | deck => rfl
+      | hand | deck | top => rfl
     rw [h1]
     split
     · rename_i c hc
@@ -5105,7 +5135,7 @@ theorem State.voidLink_core (t s : State) (z : Negation) (l : Link) :
   have hz : (Effect.negateActivation z).growth = 86 * (z.to.any (· != .banish)).toNat := by
     show 86 * z.gives.toNat = _
     unfold Negation.gives
-    rcases z.to with _ | _ | _ | _ <;> rfl
+    rfl
   rw [hz]
   unfold State.voidLink
   split
@@ -5932,19 +5962,16 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   have h1 := State.linkBody_core s.missTiming neg pos l
   have h2 := State.missTiming_core s
   generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
+  dsimp only
+  generalize l.told (s.doerCard l)
+    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s) = hs
   have h3 := State.regrip_core (State.addPending (State.vowed (State.followed
-    ((q.1.lured s.nextId l).notice (l.told (s.doerCard l)
-      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))).forget
-      s neg pos l) s neg pos l) l.after) false
-  have h6 := State.followed_core
-    ((q.1.lured s.nextId l).notice (l.told (s.doerCard l)
-      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))).forget s neg pos l
+    ((q.1.lured s.nextId l).notice (hs ++ q.1.fusedNews l hs)).forget s neg pos l) s neg pos l) l.after) false
+  have h6 := State.followed_core ((q.1.lured s.nextId l).notice (hs ++ q.1.fusedNews l hs)).forget s neg pos l
   rw [State.addPending_core, State.vowed_core] at h3
   rw [State.forget_core] at h6
-  have h4 := State.notice_core (q.1.lured s.nextId l) (l.told (s.doerCard l)
-    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))
+  have h4 := State.notice_core (q.1.lured s.nextId l) (hs ++ q.1.fusedNews l hs)
   have h5 := State.lured_core q.1 s.nextId l
-  dsimp only
   rw [State.silence_core, State.stopAttack_core]
   omega
 
@@ -6349,9 +6376,11 @@ theorem State.finishSummon_budget (t : State) (hw : t.window = none) (hch : t.ch
     (kind : SumKind) (later fires : List Pend) :
     (t.finishSummon ids kind later fires).budget ≤ t.core + (2 + pendWeight later + pendWeight fires) := by
   have hA : ∀ s : State, s.core = t.core → s.window = none → s.chain = [] →
-      (s.addPending later).afterChain.budget ≤ t.core + (2 + pendWeight later + pendWeight fires) := by
+      (s.addPending (later.filter (·.sum.isNone))).afterChain.budget ≤
+        t.core + (2 + pendWeight later + pendWeight fires) := by
     intro s hc hw hch
-    have := State.afterChain_budget (s.addPending later) hw hch
+    have := State.afterChain_budget (s.addPending (later.filter (·.sum.isNone))) hw hch
+    have hl := pendWeight_filter_le later (·.sum.isNone)
     rw [State.addPending_core] at this
     omega
   have hB : ∀ (s : State) (ps : List Pend) (ev : Event), s.core = t.core → s.chain = [] →
@@ -8311,19 +8340,19 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ts
         · contradiction
       · contradiction
 
-theorem State.extraTail_budget_add {how : SpHow} {s s0 s1 s2 : State} {m : Monster} {n k : Nat} {ev : Event}
+/-- 额外卡组的怪兽、召唤规则特殊召唤的怪兽上场（`s3` 是它已经在场上的局面，也可以又记下了素材的卡诱发的效果：
+`State.notice`），然后打开召唤之际的窗口或者召唤成功的响应窗口 -/
+theorem State.extraTail_budget_add {how : SpHow} {s s0 s1 s2 s3 : State} {m : Monster} {n k : Nat} {ev : Event}
     {b : Bool} {ids : List Nat} {kind : SumKind} {ps : List Pend} (hm : m.summoned = true) (hp : m.pos ≠ .faceDown)
     (h1 : s1.core + 82 + 4 * k ≤ s.core)
     (h2 : s2.core + 4 * m.xyzMats.length + pendWeight ps ≤ s1.core + 4 * k)
-    (hch : s2.chain = s.chain) (hw2 : s2.window = none) (hev : windowWeight (some ev) = 0 := by rfl) :
-    (if b then s0.beginSummon ({ s2.modifyPlayer .mine fun p =>
+    (hs3 : s3.core ≤ ({ s2.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with
-            nextId := n } : State)
-            ids kind (ps ++ m.fires .mine (.specialSummon how))
-      else (({ s2.modifyPlayer .mine fun p =>
-              { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with
-              nextId := n } : State).addPending
-              (ps ++ m.fires .mine (.specialSummon how))).openWindow ev).budget <
+            nextId := n } : State).core)
+    (hc3 : s3.chain = s2.chain) (hw3 : s3.window = s2.window)
+    (hch : s2.chain = s.chain) (hw2 : s2.window = none) (hev : windowWeight (some ev) = 0 := by rfl) :
+    (if b then s0.beginSummon s3 ids kind (ps ++ m.fires .mine (.specialSummon how))
+      else (s3.addPending (ps ++ m.fires .mine (.specialSummon how))).openWindow ev).budget <
               s.core + chainWeight s.chain := by
   have hps : pendWeight (ps ++ m.fires .mine (.specialSummon how)) =
       pendWeight ps + pendWeight (m.fires .mine (.specialSummon how)) := pendWeight_append _ _
@@ -8338,24 +8367,13 @@ theorem State.extraTail_budget_add {how : SpHow} {s s0 s1 s2 : State} {m : Monst
           pendWeight (m.fires .mine (.specialSummon how)) ≤ s2.core + 78 + 4 * m.xyzMats.length := by
     rw [State.core_nextId_eq]
     exact h3
-  have hc : ({ s2.modifyPlayer .mine fun p =>
-          { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with
-          nextId := n } : State).chain = s.chain := hch
+  have hc : s3.chain = s.chain := hc3.trans hch
   split
-  · have := State.beginSummon_budget s0 ({ s2.modifyPlayer .mine fun p =>
-          { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with
-          nextId := n } : State)
-          ids kind (ps ++ m.fires .mine (.specialSummon how)) hw2
+  · have := State.beginSummon_budget s0 s3 ids kind (ps ++ m.fires .mine (.specialSummon how)) (hw3.trans hw2)
     rw [hc] at this
     omega
-  · have := State.openWindow_budget (({ s2.modifyPlayer .mine fun p =>
-          { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with
-          nextId := n } : State).addPending
-          (ps ++ m.fires .mine (.specialSummon how))) ev hev
-    have hc' : (({ s2.modifyPlayer .mine fun p =>
-            { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with
-            nextId := n } : State).addPending
-            (ps ++ m.fires .mine (.specialSummon how))).chain = s.chain := hch
+  · have := State.openWindow_budget (s3.addPending (ps ++ m.fires .mine (.specialSummon how))) ev hev
+    have hc' : (s3.addPending (ps ++ m.fires .mine (.specialSummon how))).chain = s.chain := hc
     rw [hc', State.addPending_core] at this
     omega
 
@@ -8372,7 +8390,16 @@ theorem State.extraTail_budget {how : SpHow} {s s0 s1 s2 : State} {m : Monster} 
               nextId := n } : State).addPending
               (m.fires .mine (.specialSummon how))).openWindow ev).budget <
               s.core + chainWeight s.chain :=
-  State.extraTail_budget_add (ps := []) hm hp h1 (by simpa [pendWeight] using h2) hch hw2 hev
+  State.extraTail_budget_add (ps := []) hm hp h1 (by simpa [pendWeight] using h2) (Nat.le_refl _) rfl rfl hch hw2 hev
+
+/-- 场上的卡、送去墓地的卡的效果诱发（`State.notice`）：连锁和窗口不变 -/
+theorem State.notice_wc (s : State) (hs : List Happening) :
+    (s.notice hs).chain = s.chain ∧ (s.notice hs).window = s.window := by
+  refine State.notice_ind (P := fun t => t.chain = s.chain ∧ t.window = s.window) s hs ⟨rfl, rfl⟩ fun t p h => ?_
+  unfold State.noticeOne
+  split
+  · exact h
+  · cases hw : p.who <;> exact h
 
 /-- 同调、超量、连接召唤：怪兽离开额外卡组（-82），作为素材离场的怪兽每只至少 4，它们诱发的效果不超过它们留着的预算，
 召唤的怪兽最多 +78（超量怪兽再加上超量素材每个 4，就是作为素材离场的怪兽的 4），响应窗口 +2 -/
@@ -8413,7 +8440,8 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
               have hm : m.xyzMats.length = (k.layers (pickIdxs ts s.me.monsters)).length := rfl
               simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hme] at h0 ⊢
               omega
-            refine State.extraTail_budget_add rfl (Position.ite_ne_faceDown d) h1 ?_ ?_ ?_
+            refine State.extraTail_budget_add rfl (Position.ite_ne_faceDown d) h1 ?_ (State.notice_core _ _)
+              (State.notice_wc _ _).1 (State.notice_wc _ _).2 ?_ ?_
             · have hD := State.detach_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
                 (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))
               have hT := State.toGrave_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
@@ -9208,7 +9236,7 @@ theorem State.toll_ind {P : State → Prop} (t s : State) (a : Action) (h0 : P t
     (h : ∀ u p, P u → P (u.tollOne p)) : P (t.toll s a) := by
   unfold State.toll
   split
-  · generalize (t.tollNews s a.detachWhy).flatMap t.notices = ps
+  · generalize (t.tollNews s a.detachWhy ++ t.feeNews s a).flatMap t.notices = ps
     induction ps generalizing t with
     | nil => exact h0
     | cons p ps ih => exact ih (t.tollOne p) (h t p h0)

@@ -149,24 +149,15 @@ theorem puzzle677_rules :
       []], [.attack, .attack, .attack, .attack, .defense]), none, some ([[], [], ["杀人小丑僵尸", "黑洞"], ["喷气战士"]],
       []), none] := by decide +kernel
 
-/-- 喷气同调士（Jet Synchron）· 调整·效果怪兽 · 密码 9742784
-
-作为同调素材送去墓地的场合把 1 只「废品」怪兽从卡组加入手卡；在墓地丢弃 1 张手卡把自己特殊召唤，离场的场合除外。这两个效果 1 回合只能使用其中 1 个、1 次。
-
-导入不了（两个效果合起来 1 回合 1 次），这里照着它的数值写：喷气战士的素材要它。用到它的残局卡组里没有「废品」怪兽。 -/
-def jetSynchron : Card :=
-  { name := "喷气同调士",
-    kind := .monster { level := 1, atk := 500, dfn := 0, race := .machine, attr := .fire, tuner := true } }
-
-/-- 喷气战士同调召唤成功的场合让对方场上 1 张卡回到手卡，怪兽、魔法陷阱卡都可以；调整只能是喷气同调士（暗黑共鸣者不行）。
-结果是（自己的怪兽，对手的怪兽、魔法陷阱卡、手卡） -/
+/-- 喷气战士同调召唤成功的场合让对方场上 1 张卡回到手卡，怪兽、魔法陷阱卡都可以；调整只能是喷气同调士（暗黑共鸣者不行），
+喷气同调士自己诱发的效果先放弃。结果是（自己的怪兽，对手的怪兽、魔法陷阱卡、手卡） -/
 theorem puzzle677_synchro_rules :
     let s := fun (m : List Card) => State.setup { monsters := m.map (·.toMonster), extra := [jetWarrior] }
       { monsters := [frostosaurus.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet, mirrorForce.toSet] };
     let see := fun (a : State) l => (a.run l).map fun t =>
       [t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.opp.spellTraps.map (·.card),
         t.opp.hand].map fun l => l.map (·.name);
-    let k := fun t => [Action.extraSummon 0 [0, 1] false .main, .trigger 0 (some t), .pass, .pass];
+    let k := fun t => [Action.extraSummon 0 [0, 1] false .main, .pass, .trigger 0 (some t), .pass, .pass];
     [see (s [axeRaider, jetSynchron]) (k (.monster .opp 0)), see (s [axeRaider, jetSynchron]) (k (.spellTrap .opp 1)),
       see (s [clownZombie, darkResonator]) [.extraSummon 0 [0, 1] false .main]] =
     [some [["喷气战士"], [], ["旋风", "神圣防护罩 -反射镜力-"], ["冰霜腕龙"]], some [["喷气战士"], ["冰霜腕龙"], ["旋风"], ["神圣防护罩 -反射镜力-"]],

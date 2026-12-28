@@ -464,7 +464,7 @@ structure MonsterFilter where
   /-- 表侧表示的这些属性的怪兽不算；里侧表示的怪兽不看属性。狂怒大地的「里侧表示的怪兽和地属性以外的怪兽」是
   `{ faceDown := true, notAttrs := [.earth] }`（ygopro：`c:IsFacedown() or c:GetAttribute()~=ATTRIBUTE_EARTH`） -/
   notAttrs : List Attribute := []
-  /-- 现在的攻击力至少是多少（和平使者）；只用在「不能宣言攻击」里 -/
+  /-- 现在的攻击力至少是多少（和平使者、幻奏的音女 唐唐）；只用在「不能宣言攻击」和选攻击力变化的对象里 -/
   minAtk : Nat := 0
   /-- 只限一方的怪兽：`some .mine` 是这张卡的控制者自己，`some .opp` 是对方 -/
   side : Option Side := none
@@ -729,6 +729,10 @@ inductive SpecCond where
   | stat (n : Nat)
   /-- 攻击力和守备力加起来是 `n`（连接怪兽没有守备力，不满足）。魂之造型家（`Tie.total`） -/
   | total (n : Nat)
+  /-- 连接 `n` 以上的连接怪兽。转生炎兽 捻角山羊（3） -/
+  | links (n : Nat)
+  /-- 这几种怪兽中的一种（`MonsterSpec.madeBy`；只有一种的话用 `CardFilter.how`）。淘气仙星·胡蒂（融合·连接怪兽） -/
+  | kinds (ks : List SpHow)
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -776,7 +780,8 @@ structure CardFilter where
   minRank : Nat := 0
   /-- 另外还要满足的条件（`SpecCond`）。简素融合、牲祭人偶、电子革命 -/
   only : Option SpecCond := none
-  /-- 「1 只「恐龙摔跤手」怪兽或者 1 张「恐龙摔跤世界」」：从卡组检索、从卡组送去墓地的话，这个卡名的卡也可以，不看上面
+  /-- 「1 只「恐龙摔跤手」怪兽或者 1 张「恐龙摔跤世界」」：从卡组检索、从卡组送去墓地、以墓地（除外状态）的卡为对象
+  加入手卡（`Effect.recover`，毛绒动物·兔子）的话，这个卡名的卡也可以，不看上面
   别的条件（`CardFilter.takes`；别的效果不看这一项）。恐龙摔跤手·西斯特玛剑龙、绚岚之风神 -/
   also : Option String := none
   deriving Repr, DecidableEq
@@ -1622,6 +1627,8 @@ structure Than where
   more : Bool := false
   eq : Bool := false
   own : Nat := 0
+  /-- 只在选对象的时候比较，处理的时候不再看。念力控轮人（比用它作为素材的同调怪兽低，`TrigEffect.madeFor` 填上 `own`） -/
+  once : Bool := false
   deriving Repr, DecidableEq
 
 /-- 以场上 1 只满足 `f` 的怪兽为对象，把它送去墓地（`Effect.sendMonster`）。不是破坏：「不会被效果破坏」挡不住，
@@ -1644,7 +1651,7 @@ structure Send where
   deriving Repr, DecidableEq
 
 /-- 效果结算时要看发动的怪兽自己（`Send.toll`、`Send.than`）：连锁的一环上对象和自己都记着 -/
-def Send.withSelf (h : Send) : Bool := h.toll.isSome || h.than.isSome
+def Send.withSelf (h : Send) : Bool := h.toll.isSome || h.than.any (!·.once)
 
 /-- 场上满足 `f` 的怪兽全部攻击力变化（`Effect.raise`；不取对象）：发动的一方场上（`mine`）和 / 或对方场上（`opp`）的，
 攻击力上升（`up` 为假时下降）`n`（`per` 是 `some t` 的话 `n` × 张数，结算时数），`dfn` 为真时守备力也一样变化。
@@ -1864,6 +1871,8 @@ inductive GraveTo where
   | banish
   | hand
   | deck
+  /-- 放回卡组最上面。魔法猫（魔法卡） -/
+  | top
   deriving Repr, DecidableEq
 
 /-- 发动无效时另外怎样（`Effect.negateActivation`） -/
@@ -1884,7 +1893,7 @@ structure Negation where
 def Negation.hits (z : Negation) (mon : Option Nat) : Option Nat := if z.spare || z.to.isSome then none else mon
 
 /-- 那张卡回到手卡或者卡组：局面会变大（`Effect.growth`） -/
-def Negation.gives (z : Negation) : Bool := z.to == some .hand || z.to == some .deck
+def Negation.gives (z : Negation) : Bool := z.to.any (· != .banish)
 
 /-- 对攻击的怪兽（和攻击对象）做什么（`Effect.smite`） -/
 structure Smite where
@@ -1975,6 +1984,8 @@ inductive Toss where
   | bottom
   /-- 放回卡组最上面。鲜花机器人 -/
   | top
+  /-- 除外，那样做的话抽 1 张。可以不是后半句：手卡要有那样的卡，卡组要有卡（`Player.tossable`）。调皮宝贝·岩石娃 -/
+  | trade
   deriving Repr, DecidableEq
 
 /-- 效果给哪只怪兽超量素材、取除哪只怪兽的超量素材（`Stack.on`、`Strip.on`） -/
@@ -2648,7 +2659,8 @@ def Effect.safe : Effect → Bool
 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
-  | .recover f _ | .search f _ true => if f.sort == .monster then 82 else 86
+  | .recover f _ => if f.sort == .monster && f.also.isNone then 82 else 86
+  | .search f _ true => if f.sort == .monster then 82 else 86
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
   | .bounceCards fs .. => 86 * fs.length
   | .sweep w => if w.back.isSome then 86 * maxSwept else 0
@@ -2682,6 +2694,8 @@ inductive MatFor where
   | link
   /-- 为上级召唤而解放（`REASON_SUMMON`；上级盖放不算） -/
   | tribute
+  /-- 作为融合素材（`REASON_FUSION`；只用在 `BuryHow.used`） -/
+  | fusion
   deriving Repr, DecidableEq
 
 /-- 一次战斗的伤害步骤里，怪兽的效果诱发的三个时点 -/
@@ -2812,6 +2826,8 @@ inductive Did where
   | gained
   /-- 自己的手卡里满足 `f` 的卡变多了（等级看卡上写的）。蔷薇占术师（原本等级是 7 星以上的植物族怪兽加入手卡的场合） -/
   | added (f : CardFilter)
+  /-- 有一方的基本分变了（给与了伤害、回复了；ygopro 的 `Duel.Damage(...)>0`、`Duel.Recover(...)>0`）。调皮宝贝·火灯娃 -/
+  | tallied
   deriving Repr, DecidableEq
 
 /-- 前半句做到了的话，对象已经不在场上（`Follow.mate`：发动时看空位、看有没有可以选的怪兽的时候，当作它已经离开） -/
@@ -3288,6 +3304,9 @@ inductive TrigCond where
   | oppHas
   /-- 自己场上有满足 `f` 的表侧表示怪兽（看卡上原本的数值，`Monster.toCard`）。国王骑士（「王后骑士」） -/
   | control (f : CardFilter)
+  /-- 自己场上有 2 只以上满足 `f` 的表侧表示怪兽：这张卡自己也满足 `f`，「自己场上有「幻奏」怪兽存在」说的是另外一只
+  （ygopro 的 `IsExistingMatchingCard(...,e:GetHandler())`）。幻奏的音女 唐唐 -/
+  | mates (f : CardFilter)
   /-- 双方场上有表侧表示的同调怪兽。锁链共鸣者 -/
   | synchro
   /-- 和这张卡战斗的对方怪兽（`State.foe`）还在场上，表示形式在 `pos` 里、满足 `f`。一刀两断侍（里侧守备表示）、
@@ -4232,8 +4251,13 @@ inductive BuryHow where
   /-- 被解放（`REASON_RELEASE`）。电子化天使-弁天-、九蛇孔雀。`byEffect` 的话要被效果解放（为仪式召唤解放、「把……解放」的
   效果；作为代价、为上级召唤解放的不算）：影灵衣大魔道士 -/
   | released (byEffect : Bool := false)
-  /-- 作为融合召唤的素材。毛绒动物·猫 -/
-  | fused
+  /-- 作为召唤的素材（`hows` 里的方法：融合、同调、连接），召唤的怪兽满足 `f`：召唤成功时诱发，不是送去墓地的时候（ygopro 的
+  `EVENT_BE_MATERIAL`；`Fell.cause` 是 `Cause.made`）。`TrigWhen.material` 只看场上的素材，这个手卡、卡组的素材也算。
+  毛绒动物·猫（融合）、调皮宝贝·火灯娃（「调皮宝贝」怪兽的融合、连接）、郁郁妖@火灵天星（电子界族的连接） -/
+  | used (hows : List MatFor) (f : CardFilter)
+  /-- 为发动满足 `f` 的怪兽的效果送去墓地：作为代价丢弃、解放、取除、从卡组送去（ygopro：`IsReason(REASON_COST)`、
+  `re:IsActivated()`、`re:IsActiveType(TYPE_MONSTER)`；`Fell.cause` 是 `Cause.fee`）。海皇的龙骑队（水属性） -/
+  | fee (f : CardFilter)
   /-- 为发动超量怪兽的效果取除。三段腹骑士 -/
   | detached
   /-- 从手卡丢弃去墓地（和 `TrigWhen.discarded` 一样，不看 `Burial.from`，`Card.discardFires`）：`byEffect` 的话要被效果丢弃，
@@ -4921,9 +4945,15 @@ structure MonsterSpec where
   （`State.attackBlocked`）；盖放、特殊召唤的不受限制。ygopro 是召唤成功时给这张卡加上 `EFFECT_CANNOT_ATTACK`：
   这张卡的效果之后被无效的话这个效果也无效（`MonsterSpec.strip`）。过迟的兽人 -/
   lateAttack : Bool := false
+  /-- `lateAttack` 在变成表侧表示的回合（反转召唤、用效果翻开：`Monster.flipUp`、`Monster.turnedUp`）也是。
+  幻奏的音女 欧佩拉（「这张卡在通常召唤·反转的回合不能攻击」） -/
+  lateFlip : Bool := false
   /-- 「……的怪兽不能攻击」（`AtkLock`）：这张卡表侧表示在场上的话，满足条件的怪兽不能宣言攻击（`State.monsterBlocked`）。
   巨角猛犸（对方这回合召唤、盖放、反转召唤、特殊召唤的怪兽：`f := { side := some .opp, fresh := true }`） -/
   lockAttack : Option AtkLock := none
+  /-- 「自己场上的……怪兽可以直接攻击」：这张卡表侧表示在场上的话，自己场上满足它的怪兽（看现在的等级）都可以直接攻击
+  （`State.led`）。海皇的龙骑队（3 星以下的海龙族） -/
+  leads : Option CardFilter := none
   /-- 「只要场上有……存在，这张卡在同 1 次的战斗阶段中可以作 2 次攻击」：双方的魔法与陷阱区（场地区域）里有
   表侧表示的这个卡名的卡的话，这回合可以攻击 2 次（`State.maxAttacks`；ygopro 的 `Duel.IsEnvironment`）。
   人鱼骑士（「海」） -/
@@ -5373,6 +5403,8 @@ structure Monster where
   normalUp : Bool := false
   /-- 这回合反转召唤的（ygopro 的 `STATUS_FLIP_SUMMON_TURN`；效果翻开、手动变成攻击表示的不算） -/
   flipUp : Bool := false
+  /-- 这回合用效果从里侧表示变成了表侧表示的（`State.flipTo`）：欧佩拉（`MonsterSpec.lateFlip`）不能攻击 -/
+  turnedUp : Bool := false
   /-- 这只怪兽的持有者是控制者的对手（比如用死者苏生从对方墓地特殊召唤的）。
   离场时回到持有者的墓地（或者除外）。 -/
   foreign : Bool := false
@@ -5720,7 +5752,7 @@ structure Pend where
   cond : TrigCond := .free
   /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：不是怪兽的效果（`Link.spellFx`） -/
   spellFx : Bool := false
-  /-- 作为素材送去墓地时诱发的效果（`TrigWhen.material`）：用这张卡召唤的怪兽的编号（「那只怪兽的攻击力上升」，
+  /-- 作为素材送去墓地时诱发的效果（`TrigWhen.material`、`BuryHow.used`）：用这张卡召唤的怪兽的编号（「那只怪兽的攻击力上升」，
   `Pend.self`）；发动的是墓地里的这张卡，不是那只怪兽（`mon` 是 `none`） -/
   sum : Option Nat := none
   /-- 场上的魔法陷阱卡诱发的效果（`FieldTrig`）：那张卡和它的那个效果（`Link.base`；`Base.spent` 是第几个效果，
@@ -5999,6 +6031,25 @@ structure Loss where
   ban : Bool := false
   deriving Repr, DecidableEq
 
+/-- 用一张卡作为素材召唤成功的怪兽（`Cause.made`） -/
+structure Made where
+  how : MatFor
+  /-- 那只怪兽卡上写的样子（ygopro 的 `GetReasonCard`） -/
+  card : Card
+  id : Nat
+  /-- 召唤成功时的攻击力（`TrigEffect.madeFor`） -/
+  atk : Nat
+  deriving Repr, DecidableEq
+
+/-- 一件事说的是送去墓地（除外、离场）本身，还是另外的时点 -/
+inductive Cause where
+  | plain
+  /-- 作为素材召唤的怪兽 `m` 召唤成功了（`BuryHow.used`；ygopro 的 `EVENT_BE_MATERIAL`）。卡已经在墓地、除外状态了 -/
+  | made (m : Made)
+  /-- 为发动怪兽卡 `c` 的效果作为代价送去墓地了（`BuryHow.fee`） -/
+  | fee (c : Card)
+  deriving Repr, DecidableEq
+
 /-- 送去了墓地（或者离开了场上、除外了）的 1 张卡（`Happening.fell`，`State.burialNotices`） -/
 structure Fell where
   /-- 持有者：进他的墓地（除外状态、手卡），效果由他发动 -/
@@ -6030,6 +6081,8 @@ structure Fell where
   down : Bool := false
   /-- 因为效果从卡组加入了手卡（`State.fetched`）：没有去墓地，也没有除外 -/
   add : Bool := false
+  /-- 说的是哪个时点（`BuryHow.ok`） -/
+  cause : Cause := .plain
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -6376,7 +6429,9 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
-           directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
+           directIf := none, noSTOnAttack := false, lateAttack := false, lateFlip := false, lockAttack := none,
+           leads := none,
+           twiceWith := none,
            halfDeals := false, noDeals := false, halfTakes := false, onlyDirect := false, mustAttack := false,
            noDirect := none,
            twiceFoe := false, attackAll := false, rerun := none, pierceIf := none, attackFirst := false,

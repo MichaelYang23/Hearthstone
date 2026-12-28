@@ -2714,7 +2714,8 @@ theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : B
               (f := fun p => { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters })
               (fun _ => rfl) (fun _ => rfl) rfl h1
             rw [State.markOver_player] at h2
-            refine State.ZonesOk.endSummon' (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl)
+            refine State.ZonesOk.endSummon'
+              (State.ZonesOk.notice (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl))
             split
             · exact h2.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
             · exact State.ZonesOk.missTiming (State.ZonesOk.mourn h2)
