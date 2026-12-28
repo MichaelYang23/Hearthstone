@@ -3221,7 +3221,9 @@ theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (k : Call
             cases who <;>
               simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
                 at hi hi' ⊢ <;> omega
-          exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 (Nat.le_refl _)
+          refine State.summonTail_core ?_ ?_ ?_ h1 (Nat.le_refl _) <;> cases k.negate
+          iterate 4 exact rfl
+          iterate 2 exact Position.ite_ne_faceDown d
       · exact Nat.le_refl _
     · exact Nat.le_refl _
   · exact Nat.le_refl _
@@ -6542,6 +6544,28 @@ theorem Cost.effectOf_growth (c : Cost) (k : Nat) (ms : List Monster) (e : Effec
   unfold Cost.effectOf
   split <;> rfl
 
+/-- `Tie.fit` 不改变选的是哪种卡 -/
+theorem Tie.fit_sort (k : Tie) (b : Card) (n : Nat) (f : CardFilter) : (k.fit b n f).sort = f.sort := by
+  unfold Tie.fit
+  split <;> rfl
+
+/-- 换掉选卡的条件（还是同一种卡），效果的「重量」不变 -/
+theorem Effect.fit_growth (e : Effect) {g : CardFilter → CardFilter} (hg : ∀ f, (g f).sort = f.sort) :
+    (e.fit g).growth = e.growth := by
+  cases e with
+  | more m => cases m <;> rfl
+  | search f lock fromGrave => cases fromGrave <;> simp only [Effect.fit, Effect.growth, hg, Effect.safe]
+  | _ => rfl
+
+/-- 以作为代价的怪兽为基准（`Card.tie`），效果的「重量」不变 -/
+theorem Card.tied_growth (c : Card) (d : List Nat) (p : Player) (e : Effect) : (c.tied d p e).growth = e.growth := by
+  unfold Card.tied
+  split
+  · rfl
+  · split
+    · exact e.fit_growth fun f => Tie.fit_sort ..
+    · rfl
+
 theorem Cost.pay_spellTraps (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
   cases c with
   | pick k => exact (k.payRest_fields _ _ p).2.1
@@ -7289,8 +7313,9 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     cases hs : s.priority <;> rw [hs] at hp <;>
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
   have h1 := State.payTributes_core (s.modifyPlayer s.priority (·.payFor fromHand i c d)) s.priority c.kind.cost d
-  have hgr := Cost.effectOf_growth c.kind.cost d.length (pickIdxs d (s.player s.priority).monsters) e
-  rw [← Effect.bound_growth _ r] at hgr
+  have hgr := Cost.effectOf_growth c.kind.cost d.length (pickIdxs d (s.player s.priority).monsters)
+    (c.tied d ((s.player s.priority).leave fromHand i c) e)
+  rw [← Effect.bound_growth _ r, Card.tied_growth] at hgr
   have hpaid : s.paid fromHand i c d =
       (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d := rfl
   have hcore : (s.pushLink fromHand i c e r src d).core + pendWeight (s.paid fromHand i c d).pending =
@@ -7306,7 +7331,8 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     (fun p => !p.misses)
   rw [pendWeight_append] at hf
   have hch : chainWeight (s.pushLink fromHand i c e r src d).chain =
-      1 + ((c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).bound r).growth +
+      1 + ((c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters)
+          (c.tied d ((s.player s.priority).leave fromHand i c) e)).bound r).growth +
         pendWeight (((s.paid fromHand i c d).pending ++ (if c.sendCost then [] else
           discardFires s.priority false false (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)))).filter
           fun p => !p.misses) + 4 * c.leaveRes + (c.follow.any Follow.picks).toNat + chainWeight s.chain := by

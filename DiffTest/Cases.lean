@@ -121,7 +121,7 @@ def standIns : List Card :=
    Puzzles.ninjitsuArtOfDecoy, Puzzles.scrapGoblin, Puzzles.blastJuggler, Puzzles.sacredPhoenixOfNephthys,
    Puzzles.feastOfTheWildLV5, Puzzles.obsidimTheAshenedCity, Puzzles.evilEyeDefeat, Puzzles.ogdoadicCalling,
    Puzzles.ghotiChain, Puzzles.gagakuPUNKWaGon, Puzzles.bianEarthOfTheYangZing, Puzzles.suanniFireOfTheYangZing,
-   Puzzles.earthboundImmortalCcapacApu, Puzzles.maskChange, Puzzles.prankKidsLampsies, Puzzles.prankKidsDropsies,
+   Puzzles.earthboundImmortalCcapacApu, Puzzles.prankKidsLampsies, Puzzles.prankKidsDropsies,
    Puzzles.prankKidsPranks, Puzzles.zombieWorld, Puzzles.neoSpace, Puzzles.outriggerExtension, Puzzles.spinTurn,
    Puzzles.superQuantalAlphanSpike, Puzzles.decodeTalker, Puzzles.eldlichTheGoldenLord, Puzzles.madolchePuddingcess,
    Puzzles.lunalightPantherDancer, Puzzles.scrapBeast, Puzzles.evolsaurTerias, Puzzles.kozmoDOGFighter,
@@ -130,7 +130,9 @@ def standIns : List Card :=
    Puzzles.number105BattlinBoxerStarCestus, Puzzles.magnarokketDragon, Puzzles.argostarsHomeStadium,
    Puzzles.cyberDragonNova, Puzzles.galaxyEyesPhotonDragon, Puzzles.galaxyEyesCipherDragon,
    Puzzles.lyriluscEnsemblueRobin, Puzzles.lyriluscBirdCall, Puzzles.goblinBikerGrandEntrance,
-   Puzzles.tellarknightPtolemaeus, Puzzles.allureQueenLV3]
+   Puzzles.tellarknightPtolemaeus, Puzzles.allureQueenLV3, Puzzles.gearfriedTheIronKnight,
+   Puzzles.gearfriedTheSwordmaster, Puzzles.elementalHEROKnospe, Puzzles.elementalHEROPoisonRose,
+   Puzzles.windwitchSnowBell]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

@@ -1483,6 +1483,13 @@ theorem State.moreAim_target {s : State} {who : Side} {m : More} {t : Target} {r
       cases heq
       exact ⟨by simp_all [More.aims], Or.inl ⟨_, _, rfl⟩⟩
     all_goals contradiction
+  | aim f cap =>
+    simp only [State.moreAim] at hr
+    split at hr
+    · rename_i heq
+      cases heq
+      exact ⟨rfl, Or.inl ⟨_, _, rfl⟩⟩
+    · contradiction
   | _ => simp [State.moreAim] at hr
 
 /-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
@@ -1974,7 +1981,8 @@ theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action
               simp
             · rw [show q.aim t = t by simp [Pend.aim, hl]] at hok hr
               rw [← List.append_assoc]
-              exact List.mem_append_left _ (State.target_mem_choices hok.1.2.2 hr)
+              exact List.mem_append_left _
+                (State.target_mem_choices hok.1.2.2 (Option.filter_eq_some_iff.1 hr).1)
           · contradiction
         · contradiction
       · contradiction

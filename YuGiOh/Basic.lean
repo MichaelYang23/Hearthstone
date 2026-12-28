@@ -402,6 +402,12 @@ inductive Race where
   | spellcaster | thunder | warrior | wingedBeast | wyrm | zombie
   deriving Repr, DecidableEq
 
+/-- 全部种族（`Tie.fit` 的「种族不同」） -/
+def Race.all : List Race :=
+  [.aqua, .beast, .beastWarrior, .creatorGod, .cyberse, .dinosaur, .divineBeast, .dragon, .fairy, .fiend,
+   .fish, .illusion, .insect, .machine, .plant, .psychic, .pyro, .reptile, .rock, .seaSerpent,
+   .spellcaster, .thunder, .warrior, .wingedBeast, .wyrm, .zombie]
+
 /-- 属性 -/
 inductive Attribute where
   | dark | divine | earth | fire | light | water | wind
@@ -409,9 +415,10 @@ inductive Attribute where
 
 /-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽、连接怪兽、通常怪兽（包括衍生物）、调整
 （ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_SYNCHRO`、`TYPE_XYZ`、`TYPE_LINK`、`TYPE_NORMAL`、`TYPE_TUNER`），
-二重怪兽（`TYPE_DUAL`，`MonsterSpec.gemini`；没有再度召唤的在场上表侧表示时也是通常怪兽） -/
+二重怪兽（`TYPE_DUAL`，`MonsterSpec.gemini`；没有再度召唤的在场上表侧表示时也是通常怪兽），效果怪兽（`TYPE_EFFECT`：
+不是通常怪兽，也不是没有效果的额外卡组怪兽、仪式怪兽；效果被无效的也还是，和 `MonsterFilter.fx` 不同） -/
 inductive MonType where
-  | fusion | ritual | synchro | xyz | link | normal | tuner | gemini
+  | fusion | ritual | synchro | xyz | link | normal | tuner | gemini | effect
   deriving Repr, DecidableEq
 
 /-- 场上的怪兽是从哪里特殊召唤的（`Monster.sp`；ygopro 的 `IsSummonLocation`）：手卡、卡组、墓地、额外卡组（同调、超量、
@@ -476,6 +483,8 @@ structure MonsterFilter where
   /-- 只限这种怪兽（融合体驱除装置的融合怪兽、仪式降临封印之书的仪式怪兽、银河风暴的超量怪兽）。以它为对象破坏的效果
   结算时再看一次是不是表侧表示（`MonsterFilter.stillOk`） -/
   type : Option MonType := none
+  /-- 有 `type` 的话：或者是这种怪兽。突然回归（融合·同调怪兽） -/
+  orType : Option MonType := none
   /-- 只限没有超量素材的怪兽（银河风暴：「没有超量素材的超量怪兽」） -/
   noMats : Bool := false
   /-- 阶级最多是多少（和 `type := some .xyz` 一起）。猫鲨（4 阶以下的超量怪兽） -/
@@ -707,6 +716,8 @@ inductive SpecCond where
   | pendulum
   /-- 反转怪兽（`MonsterSpec.isFlip`；ygopro 的 `TYPE_FLIP`）。里风之精灵（卡组）、深渊的暗杀者（自己墓地） -/
   | flip
+  /-- 「必须用「……」特殊召唤」的怪兽（`MonsterSpec.only`）。暗黑神召（「暗黑融合」） -/
+  | heeds (name : String)
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -978,12 +989,13 @@ inductive Trigger where
   deriving Repr, DecidableEq
 
 /-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`、`Effect.lost`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、
-等级 × `n`（超量、连接怪兽的等级是 0）。被破坏的怪兽已经不在场上，ygopro 的 `GetAttack`、`GetDefense`、
+等级 × `n`（超量、连接怪兽的等级是 0）、原本攻击力和守备力里高的那个（`top`，邪心英雄 业火翼魔）。被破坏的怪兽已经不在场上，ygopro 的 `GetAttack`、`GetDefense`、
 `GetLevel` 也就是卡上写的数值（`FoeStat.of`） -/
 inductive FoeStat where
   | atk (half : Bool)
   | dfn
   | level (n : Nat)
+  | top
   deriving Repr, DecidableEq
 
 /-- 「不能发动……」不能发动的是什么（`Gag.blocks`、`State.gagged`；ygopro 的 `EFFECT_CANNOT_ACTIVATE`、
@@ -1124,6 +1136,9 @@ structure Melt where
   lim : AtkLimit := .free
   /-- 是哪种卡的效果：不受这种卡的效果影响的场上的怪兽不能作为素材（`State.canMelt`） -/
   kind : FxKind := .spell
+  /-- 算是用这个卡名的卡融合召唤：能融合召唤「必须用「……」特殊召唤」的怪兽（`MonsterSpec.only`）。
+  暗黑融合、暗黑神召（「暗黑融合」） -/
+  calls : Option String := none
   deriving Repr, DecidableEq
 
 /-- **当作超量召唤**，用自己场上的 1 只表侧表示怪兽作为素材，从额外卡组把 1 只超量怪兽重叠在上面特殊召唤
@@ -1159,6 +1174,11 @@ structure Call where
   rank : Option RankUp := none
   /-- 作为素材的那只怪兽的编号：发动的时候写上（对象是 `Effect.bound`，这张卡自己是 `Effect.named`） -/
   self : Option Nat := none
+  /-- 特殊召唤的怪兽效果无效（`Monster.negate`；不用素材的）。同调变化、乌合无象 -/
+  negate : Bool := false
+  /-- 算是用这个卡名的卡特殊召唤（`MonsterSpec.only`；这样特殊召唤的算正规召唤过）。假面变化、假面变化二型、
+  形态变化（「假面变化」） -/
+  calls : Option String := none
   deriving Repr, DecidableEq
 
 /-- 以自己场上的怪兽为对象的升阶 -/
@@ -1244,6 +1264,9 @@ structure SummonFrom where
   immune : Option Immune := none
   /-- 守备表示的话是里侧守备表示（`SummonFrom.posOf`）。怒怒怒魔女 -/
   down : Bool := false
+  /-- 算是用这个卡名的卡特殊召唤：能特殊召唤「必须用「……」特殊召唤」的怪兽（`MonsterSpec.only`、`Card.heeds`；
+  这样特殊召唤的算正规召唤过）。万华镜-华丽的分身-、爆裂模式、骑士的称号 -/
+  calls : Option String := none
   deriving Repr, DecidableEq
 
 /-- 从手卡、卡组、墓地特殊召唤（`Effect.summonCard`）的怪兽的表示形式：`pos` 是效果写着的，`d` 是选的（守备表示）。
@@ -1299,6 +1322,8 @@ structure Swarm where
   heal : Nat := 0
   /-- 特殊召唤之后，自己受到特殊召唤的只数 × `hurt` 的伤害。D少年组（1000） -/
   hurt : Nat := 0
+  /-- 最多特殊召唤几只。机械复制术（2 只） -/
+  most : Nat := 5
   deriving Repr, DecidableEq
 
 /-- 以场上 1 张卡为对象的效果（`Effect.destroyCard`）能选哪些卡：怪兽（`monsters`）、魔法与陷阱区的卡
@@ -1941,12 +1966,16 @@ inductive More where
   | stack (k : Stack)
   /-- 取除超量素材（`Strip`）。取除的素材送去持有者的墓地 -/
   | strip (k : Strip)
+  /-- 以场上 1 只满足 `f` 的表侧表示怪兽为对象，处理的时候对它什么都不做：后半句按那只怪兽选卡（`Kin.tie`）。
+  `cap` 是 `some n` 的话现在的攻击力要在 `n` 以下（机械复制术：500）。机械复制术、急袭猛禽-呼唤、对手登场！ -/
+  | aim (f : MonsterFilter) (cap : Option Nat := none)
   deriving Repr, DecidableEq
 
 /-- 以怪兽为对象的（`Effect.aims`）：叠放、取除素材的对象 -/
 def More.aims : More → Bool
   | .stack k => k.on != .free
   | .strip k => k.on == .aim
+  | .aim .. => true
   | _ => false
 
 /-- 结算时会让局面「变大」吗（`Under.gains`） -/
@@ -2532,7 +2561,20 @@ inductive Did where
   | stripped
   /-- 那次攻击无效了（战斗没有了；ygopro 的 `Duel.NegateAttack` 的返回值）。小子防御、纹理转换蛙 -/
   | halted
+  /-- 对象还表侧表示在场上（`More.aim`；ygopro 的 `tc:IsRelateToEffect(e) and tc:IsFaceup()`）。机械复制术 -/
+  | still
+  /-- 对象回到手卡了（衍生物、额外卡组的怪兽不回到手卡；ygopro 的 `tc:IsLocation(LOCATION_HAND)`）。家畜虐杀 -/
+  | handed
+  /-- 对方的魔法·陷阱卡变少了（ygopro 的 `Duel.Destroy(g,REASON_EFFECT)~=0`）。假面英雄 酸水 -/
+  | swept
+  /-- 除外的卡变多了（ygopro 的 `Duel.Remove(tg,POS_FACEUP,REASON_EFFECT)>0`）。暗黑界的傀儡 -/
+  | banished
   deriving Repr, DecidableEq
+
+/-- 前半句做到了的话，对象已经不在场上（`Follow.mate`：发动时看空位、看有没有可以选的怪兽的时候，当作它已经离开） -/
+def Did.leaves : Did → Bool
+  | .gone | .buried | .handed => true
+  | _ => false
 
 /-- 后面的效果对哪只怪兽处理（`Next.fx`、`FollowOn.ref`） -/
 inductive FollowOn where
@@ -2549,6 +2591,49 @@ inductive FollowOn where
   | attacker
   deriving Repr, DecidableEq
 
+/-- 特殊召唤的怪兽的等级和基准的怪兽的等级（`n`）的关系（`Tie.lv`） -/
+inductive LvTie where
+  /-- 高 `k` 星（0：相同） -/
+  | up (k : Nat)
+  /-- 低 `k` 星 -/
+  | down (k : Nat)
+  /-- `n - k` 星以下 -/
+  | most (k : Nat)
+  /-- `n + k` 星以上 -/
+  | least (k : Nat)
+  deriving Repr, DecidableEq
+
+/-- 最低几星（`n` 是基准的怪兽的等级；没有合适的等级的话是 99） -/
+def LvTie.lo : LvTie → Nat → Nat
+  | .up k, n | .least k, n => n + k
+  | .down k, n => if k < n then n - k else 99
+  | .most _, _ => 1
+
+/-- 最高几星（12：没有上限，`levelMax`） -/
+def LvTie.hi : LvTie → Nat → Nat
+  | .up k, n => n + k
+  | .down k, n | .most k, n => n - k
+  | .least _, _ => 12
+
+/-- **以某只怪兽为基准**：特殊召唤的怪兽和一只怪兽（作为代价离场的，`Card.tie`；作为对象的，`Kin.tie`）的关系
+（`Tie.fit`）。孵化（解放的怪兽的等级 +1）、升级转变（种族、属性相同，高 1 星）、假面变化（属性相同） -/
+structure Tie where
+  /-- 等级；没有等级的怪兽（超量怪兽、连接怪兽）作为基准的话没有合适的怪兽 -/
+  lv : Option LvTie := none
+  /-- 看基准的怪兽原本的（卡上写的）等级、卡名，不是在场上的。升级转变、下拍、形态变化 -/
+  orig : Bool := false
+  /-- 种族：`some true` 相同，`some false` 不同 -/
+  race : Option Bool := none
+  /-- 属性：`some true` 相同，`some false` 不同 -/
+  attr : Option Bool := none
+  /-- 卡名：`some true` 相同，`some false` 不同 -/
+  name : Option Bool := none
+  /-- 攻击力和它现在的攻击力相同。六武众的荒行 -/
+  atk : Bool := false
+  /-- 卡名是它的卡名后面加上这个。爆裂模式（「/爆裂体」） -/
+  suffix : Option String := none
+  deriving Repr, DecidableEq
+
 /-- 后半句要再选的卡和前半句的卡有什么关系（`Kin.fit`） -/
 inductive Kin where
   | free
@@ -2558,6 +2643,8 @@ inductive Kin where
   | other
   /-- 和前半句特殊召唤的怪兽属性不同。木天蓼仙狸 -/
   | otherAttr
+  /-- 以前半句的对象（这一环处理之前的样子）为基准。假面变化、机械复制术、新世坏 -/
+  | tie (k : Tie)
   deriving Repr, DecidableEq
 
 /-- 「给与对方那只怪兽的攻击力数值的伤害」（`Next.burnAtk`）看哪个攻击力 -/
@@ -2614,6 +2701,8 @@ structure Follow where
   seek : Option CardFilter := none
   /-- 后半句从手卡、卡组特殊召唤怪兽：发动时自己的主要怪兽区就要有空位。给恶魔的贡物、薰风的旋风 -/
   room : Bool := false
+  /-- 发动时就要有按对象能选的怪兽（`Kin.tie`；`State.mateOk`）：假面变化、机械复制术、新世坏。家畜虐杀、发条回拧不看 -/
+  mate : Bool := false
   deriving Repr, DecidableEq
 
 /-- 后半句是不是要再选一次卡（`Next.pick`） -/
@@ -4216,6 +4305,10 @@ structure MonsterSpec where
   （洗脑，`MonsterSpec.summonable`）；和仪式怪兽一样，正规召唤过（`Card.proper`）才能用别的效果特殊召唤
   （ygopro 的 `EnableReviveLimit`）。因菲尔诺、混沌巫师、灵魂护送船 -/
   nomi : Bool := false
+  /-- 「必须用「……」特殊召唤」：只有用这个卡名的卡的效果（`SummonFrom.calls`、`Call.calls`、`Melt.calls`）才能特殊召唤。
+  「不能用别的方法特殊召唤」的还有 `noSpecial`（假面英雄、邪心英雄、狂暴死龙）；「首先必须用……特殊召唤」的没有：
+  那样特殊召唤过一次之后，可以用别的效果特殊召唤（鹰身女郎三姐妹、墙壁之影，`nomi`、`Card.proper`） -/
+  only : Option String := none
   /-- 仪式怪兽：不能通常召唤、盖放；只能用仪式魔法的效果仪式召唤（`Effect.ritual`）。正规仪式召唤过、之后送去墓地或者
   除外的话（`Card.proper`）可以用别的效果特殊召唤。混沌战士、黑混沌之魔术师、假面魔兽 鬼面修道士 -/
   ritual : Bool := false
@@ -4689,6 +4782,9 @@ structure Card where
   /-- 魔法陷阱卡的发动「……的场合才能发动和处理」（`Need`，`State.needOff`；怪兽卡的在 `MonsterSpec.need`，场上的魔法陷阱卡自己的效果
   看 `FieldFx.still`）。D-精神 -/
   need : Need := {}
+  /-- 特殊召唤的怪兽以作为代价离场（丢弃）的那只怪兽为基准（魔法陷阱卡；`Card.tied`）：发动时那样的怪兽就要有。
+  孵化、突然变异、爆裂模式 -/
+  tie : Option Tie := none
   deriving Repr, DecidableEq
 
 /-- 这张卡的「发动和处理时都要满足的条件」：怪兽的，或者魔法陷阱卡的发动的 -/
@@ -6084,12 +6180,25 @@ def Card.fromDeckOk (c : Card) : Bool :=
   | .monster spec => !spec.noSpDeck
   | _ => true
 
+/-- 用卡名是 `calls` 的卡（算是用它，`SummonFrom.calls`）能特殊召唤这张「必须用「……」特殊召唤」的怪兽卡吗（`MonsterSpec.only`） -/
+def Card.heeds (c : Card) (calls : Option String) : Bool :=
+  calls.isSome && !c.outcast && match c.kind with
+    | .monster spec => spec.only == calls
+    | _ => false
+
 /-- `Effect.summonCard` 能特殊召唤这张怪兽卡吗：能用效果特殊召唤（`Card.canSpecial`），或者
-「无视召唤条件」（`rit`，`SummonFrom.ritual`）时是没有「必须仪式召唤」（`MonsterSpec.noSpecial`）的仪式怪兽 -/
-def Card.canCall (c : Card) (rit : Bool) : Bool :=
+「无视召唤条件」（`rit`，`SummonFrom.ritual`）时是没有「必须仪式召唤」（`MonsterSpec.noSpecial`）的仪式怪兽，
+或者是必须用这张卡特殊召唤的怪兽（`Card.heeds`） -/
+def Card.canCall (c : Card) (rit : Bool) (calls : Option String := none) : Bool :=
   c.canSpecial || (rit && match c.kind with
     | .monster spec => spec.ritual && !spec.noSpecial
-    | _ => false)
+    | _ => false) || c.heeds calls
+
+/-- 用算是卡名 `calls` 的卡融合召唤（`Melt.calls`）能融合召唤这只怪兽吗：没有「必须用「……」特殊召唤」，或者就是它 -/
+def Card.meltBy (c : Card) (calls : Option String) : Bool :=
+  match c.kind with
+  | .monster spec => spec.only.all (calls == some ·)
+  | _ => true
 
 /-- 可以通常召唤、盖放的怪兽（ygopro 的 `IsSummonableCard`）：不是额外卡组的怪兽、仪式怪兽、「这张卡不能通常召唤」的怪兽 -/
 def MonsterSpec.summonable (m : MonsterSpec) : Bool := m.extra.isNone && !m.ritual && !m.nomi
@@ -6115,7 +6224,8 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   | none => if m.ritual then some .ritual else none
 
 /-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量、连接怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual`，
-通常怪兽看 `MonsterSpec.normal`，调整看 `MonsterSpec.tuner`，二重怪兽看 `MonsterSpec.gemini` -/
+通常怪兽看 `MonsterSpec.normal`，调整看 `MonsterSpec.tuner`，二重怪兽看 `MonsterSpec.gemini`，效果怪兽是没有效果的怪兽
+（`MonsterSpec.normal`、`MonsterSpec.plain`）以外的 -/
 def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .fusion =>
     match m.extra with
@@ -6137,6 +6247,7 @@ def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .normal => m.normal
   | .tuner => m.tuner
   | .gemini => m.gemini
+  | .effect => !(m.normal || m.plain)
 
 /-- 连接怪兽 -/
 def MonsterSpec.isLink (m : MonsterSpec) : Bool :=

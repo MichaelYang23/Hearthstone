@@ -467,6 +467,13 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 「your opponent cannot select … as an attack target」是 `Screen`：看条件的 `.cond`、保护一批怪兽的 `.group`、这张卡以外的 `.others`，魔法陷阱卡的是 `Aura.screen`
 （棉花糖的眼镜的 `sole := true`：只能攻击「棉花糖」，也不能直接攻击；零零封锁的 `zero := true`：攻击力是 0 的攻击表示怪兽）。
 「Monsters your opponent controls cannot change their battle positions」是 `Aura.fixed`。
+
+「Special Summon 1 monster with the same Type and Attribute, but 1 Level higher」这样和某只怪兽比较的条件是 `Tie`：等级 `lv`（`.up k` 高 k 星，`.down k` 低 k 星，`.most k`、`.least k` 是以下、以上），种族 `race`、属性 `attr`、
+卡名 `name`（`some true` 相同，`some false` 不同），攻击力 `atk`，`orig := true` 是「original」。基准是作为代价离场的怪兽的话写在 `Card.tie`，是对象的话写在后半句的 `Kin.tie`。
+脚本把「有没有可以选的怪兽」放在代价的 `cfilter` 或者对象的 `filter` 里，所以没有的话不能发动：模型是 `State.tieOk`、`Follow.mate`。
+突然回归的脚本看的是现在的等级，英文文本写的是「original Level」，模型按文本。
+升级转变送去墓地的怪兽在处理之前离开了墓地的话脚本什么都不做，模型没有这一条（`scripts/difftest/README.md` 的「模型的简化」）。
+「Must be Special Summoned with "X"」是 `only := some "X"`（「Must first be …」的话之后可以从墓地特殊召唤，不写 `noSpecial`），做这个特殊召唤的卡写 `calls := some "X"`。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，
