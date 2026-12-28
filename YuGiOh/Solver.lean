@@ -73,6 +73,7 @@ def TrigEffect.targeted : TrigEffect → Bool
   | .bounce f => !f.me
   | .toFaceDown h => h.who == .one
   | .fromExtra _ m => m.aimed
+  | .more m => m.aims
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -89,6 +90,7 @@ def Effect.targeted : Effect → Bool
   | .bounce f => !f.me
   | .toFaceDown h => h.who == .one
   | .fromExtra _ m => m.aimed
+  | .more m => m.aims
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -135,6 +137,7 @@ def Cost.ways (c : Cost) (p : Player) : List (List Nat) :=
   | .tribute k .. => combos k (List.range p.monsters.length)
   | .sendST .. => subsets p.spellTraps.length
   | .pick k => k.choices p
+  | .detach k => combos k p.matIdxs
   | _ => [[]]
 
 /-- 召唤规则的特殊召唤的代价的所有选法（`p` 是这张卡离开手卡之后的自己，`t` 是对方魔法与陷阱区的卡的张数）：
@@ -215,7 +218,8 @@ def State.quicks (s : State) : List Action :=
 
 /-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡、解放（送去墓地）的怪兽、除外的墓地的卡、送去墓地的魔法·陷阱卡的
 所有选法（`n` 是手卡的张数，`m` 是自己场上的怪兽的数量，`g` 是自己墓地的卡的张数，`t` 是自己魔法与陷阱区的卡的张数）：代价是丢弃（除外）`k` 张手卡的话每一组 `k` 张
-（编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，除外 `k` 张墓地的卡的话每一组 `k` 张，否则不选；从手卡、场上、卡组里选的（`Cost.pick`）见 `Cost.picks` -/
+（编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，除外 `k` 张墓地的卡的话每一组 `k` 张，否则不选；从手卡、场上、卡组里选的（`Cost.pick`）、
+取除超量素材的（`Cost.detach`）见 `Cost.picks` -/
 def Card.discards (c : Card) (n m g t : Nat) : List (List Nat) :=
   match c.kind.cost with
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
@@ -223,7 +227,7 @@ def Card.discards (c : Card) (n m g t : Nat) : List (List Nat) :=
   | .sendST k _ _ more =>
     if more then (List.range (t + 1)).flatMap fun j => combos j (List.range t) else combos k (List.range t)
   | .banishGY k _ _ => combos k (List.range g)
-  | .pick _ => []
+  | .pick _ | .detach _ => []
   | _ => [[]]
 
 /-- 「从以下效果选择 1 个发动」的卡发动第 `k + 2` 个效果时，那个效果没有对象（`none`）或者以 `t` 为对象（`some t`）
@@ -238,10 +242,11 @@ def State.altChoices (s : State) (c : Card) : List (Option Target) :=
   (List.range c.alt.length).flatMap fun k =>
     (s.targetChoices ++ ((c.altEffect k).map s.multiChoices).getD []).map (Target.inAlt k)
 
-/-- 发动卡 `c` 时从手卡、场上、卡组里选的代价（`Cost.pick`）的所有选法 -/
+/-- 发动卡 `c` 时从手卡、场上、卡组里选的代价（`Cost.pick`）、取除超量素材的代价（`Cost.detach`）的所有选法 -/
 def Cost.picks (c : Cost) (p : Player) : List (List Nat) :=
   match c with
   | .pick k => k.choices p
+  | .detach k => combos k p.matIdxs
   | _ => []
 
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
@@ -674,6 +679,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | many ps => simp [State.targetInRange] at h
     | graves is js => simp [State.targetInRange] at h
     | swap i z j w => simp [State.targetInRange] at h
+    | mats a b to => simp [State.targetInRange] at h
     | banished side i z =>
       cases hc : (s.player side).banished[i]? with
       | none => simp [State.targetInRange, hc] at h
@@ -1010,6 +1016,141 @@ theorem State.mem_callTargets {s : State} {who : Side} {f : CardFilter} {m : Cal
     · contradiction
   · contradiction
 
+/-- 编号严格递增、都在严格递增的列表 `l` 里的话，是从 `l` 里选出来的一种 -/
+theorem mem_combos_of_sorted : ∀ {l ts : List Nat}, l.Pairwise (· < ·) → strictlyIncreasing ts = true →
+    (∀ x ∈ ts, x ∈ l) → ts ∈ combos ts.length l
+  | _, [], _, _, _ => by simp [combos]
+  | [], x :: _, _, _, h => by simpa using h x List.mem_cons_self
+  | y :: l, x :: xs, hl, hinc, h => by
+    obtain ⟨hinc', hlt⟩ := strictlyIncreasing_cons hinc
+    obtain ⟨hy, hl'⟩ := List.pairwise_cons.1 hl
+    simp only [List.length_cons, combos]
+    by_cases hxy : x = y
+    · subst hxy
+      refine List.mem_append_left _ (List.mem_map.2 ⟨xs, mem_combos_of_sorted hl' hinc' fun z hz => ?_, rfl⟩)
+      have h1 := hlt z hz
+      have h2 := h z (List.mem_cons_of_mem _ hz)
+      simp only [List.mem_cons] at h2
+      rcases h2 with rfl | h2
+      · omega
+      · exact h2
+    · refine List.mem_append_right _ (mem_combos_of_sorted (ts := x :: xs) hl' hinc fun z hz => ?_)
+      have hx : x ∈ l := by simpa [hxy] using h x List.mem_cons_self
+      have h2 := h z hz
+      simp only [List.mem_cons] at hz h2
+      rcases h2 with rfl | h2
+      · have := hy x hx
+        rcases hz with rfl | hz
+        · omega
+        · have := hlt _ hz
+          omega
+      · exact h2
+
+theorem le_sum_of_mem {n : Nat} : ∀ {l : List Nat}, n ∈ l → n ≤ l.sum
+  | x :: l, h => by
+    simp only [List.mem_cons, List.sum_cons] at h ⊢
+    rcases h with rfl | h
+    · omega
+    · have := le_sum_of_mem h
+      omega
+
+/-- 一方的怪兽的超量素材的编号都在 `Player.matIdxs` 里 -/
+theorem Player.mem_matIdxs {p : Player} {j : Nat} (h : p.hasMat j = true) : j ∈ p.matIdxs := by
+  refine List.mem_filter.2 ⟨List.mem_range.2 ?_, h⟩
+  obtain ⟨m, hm, hj⟩ := (Option.any_eq_true _ _).1 h
+  have hle : m.xyzMats.length ≤ (p.monsters.map (·.xyzMats.length)).sum :=
+    le_sum_of_mem (List.mem_map.2 ⟨m, List.mem_of_getElem? hm, rfl⟩)
+  simp only [decide_eq_true_eq] at hj
+  omega
+
+theorem Player.matIdxs_sorted (p : Player) : p.matIdxs.Pairwise (· < ·) := List.pairwise_lt_range.filter _
+
+/-- 把卡变成超量素材的效果的合法选法都列出来了（卡组的卡在 `State.baseTargets` 里） -/
+theorem State.mem_stackTargets {s : State} {who : Side} {k : Stack} {t : Target} {r : Ref}
+    (h : s.stackRef who k t = some r) : t ∈ s.baseTargets who ∨ t ∈ s.stackTargets who k := by
+  unfold State.stackRef at h
+  split at h
+  · rename_i f n hand deck hs hk
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      obtain ⟨⟨⟨-, hlen, hinc⟩, hall⟩, -⟩ := hok
+      refine Or.inr ?_
+      simp only [State.stackTargets, hk, List.mem_map]
+      exact ⟨hs, hlen ▸ (mem_combos_range hinc hall).1, rfl⟩
+    · contradiction
+  · rename_i i hk
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine Or.inl ?_
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i side i hk
+    cases hc : (s.player side).grave[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      simp only [hc, Option.ite_none_right_eq_some, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨-, rfl⟩, -⟩ := h
+      refine Or.inr ?_
+      simp only [State.stackTargets, hk, List.mem_map]
+      exact ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩
+  · rename_i a b to hk
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hok
+      obtain ⟨⟨hown, hlen⟩, hall⟩ := hok
+      refine Or.inr ?_
+      simp only [State.stackTargets, hk, List.mem_flatMap, List.mem_map]
+      have hto : to ∈ none :: (List.range (s.player who).monsters.length).map some := by
+        cases to with
+        | none => exact List.mem_cons_self
+        | some i =>
+          cases hm : (s.player who).monsters[i]? with
+          | none => split at h <;> simp_all
+          | some m =>
+            exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hm), rfl⟩)
+      obtain ⟨j, hj⟩ := List.length_eq_one_iff.1 hlen
+      rw [hj] at hall
+      refine ⟨j, Player.mem_matIdxs (by simpa using hall), to, hto, ?_⟩
+      cases who <;> simp_all [Side.part, Side.other]
+    · contradiction
+  · contradiction
+
+/-- 取除超量素材的效果的合法选法都列出来了 -/
+theorem State.mem_stripTargets {s : State} {who : Side} {k : Strip} {t : Target} {r : Ref}
+    (h : s.stripRef who k t = some r) : t ∈ s.stripTargets who k := by
+  unfold State.stripRef at h
+  split at h
+  · rename_i a b
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      obtain ⟨⟨⟨hlen, ha, hb⟩, hma⟩, hmb⟩ := hok
+      have key : ∀ (side : Side) (d : List Nat), strictlyIncreasing d = true → d.all (s.stripAt who k side) = true →
+          d ∈ combos d.length ((s.player side).matIdxs.filter (s.stripAt who k side)) := fun side d hd hall =>
+        mem_combos_of_sorted ((s.player side).matIdxs_sorted.filter _) hd fun j hj => by
+          have h1 := List.all_eq_true.1 hall j hj
+          refine List.mem_filter.2 ⟨Player.mem_matIdxs ?_, h1⟩
+          unfold State.stripAt at h1
+          simp only [Bool.and_eq_true] at h1
+          exact h1.1
+      have hb' : k.n - a.length = b.length := by omega
+      simp only [State.stripTargets, List.mem_flatMap, List.mem_range, List.mem_map]
+      exact ⟨a.length, by omega, a, key .mine a ha hma, b, hb' ▸ key .opp b hb hmb, rfl⟩
+    · contradiction
+  · contradiction
+
+/-- 结算时再选卡的效果（`Effect.more`）的合法选法都列出来了 -/
+theorem State.mem_moreTargets {s : State} {who : Side} {m : More} {t : Target} {r : Ref}
+    (h : s.moreRef who m t = some r) : t ∈ s.baseTargets who ∨ t ∈ s.moreTargets who m := by
+  cases m with
+  | stack k => exact State.mem_stackTargets h
+  | strip k => exact Or.inr (State.mem_stripTargets h)
+  | _ =>
+    simp only [State.moreRef] at h
+    exact Or.inr (Player.mem_moreTargets h)
+
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
     (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
   unfold State.choiceRef at h
@@ -1075,10 +1216,12 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)
   -- 结算时再选卡（`more`）
   · rename_i hw1 hw2
-    refine ⟨_, rfl, List.mem_append_right _ ?_⟩
-    have := Player.mem_moreTargets h
-    unfold State.effectTargets
-    split <;> first | exact this | simp_all [Player.moreTargets]
+    refine ⟨_, rfl, ?_⟩
+    rcases State.mem_moreTargets h with h1 | h1
+    · exact List.mem_append_left _ h1
+    · refine List.mem_append_right _ ?_
+      unfold State.effectTargets
+      split <;> first | exact h1 | simp_all [State.moreTargets, Player.moreTargets]
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
@@ -1298,12 +1441,61 @@ theorem State.callRef_target {s : State} {who : Side} {f : CardFilter} {k : Call
     simp only [hk, Option.map_some, Option.some.injEq] at hg
     simp [Call.aimed, hk, hg]
 
+/-- 叠放、取除素材的效果（`Effect.more`）有对象的话，是以怪兽为对象的那些（`More.aims`），对象是 1 只怪兽，
+或者 2 张卡（`Stack.pairs`） -/
+theorem State.moreAim_target {s : State} {who : Side} {m : More} {t : Target} {r : Option Ref}
+    (hr : s.moreAim who m (some t) = some r) : m.aims = true ∧ ((∃ side i, t = .monster side i) ∨
+      ∃ k x y, m = .stack k ∧ k.pairs = true ∧ t = .cards [x, y] ∧ x ∈ s.spots ∧ y ∈ s.spots) := by
+  have hspot : ∀ (z : Spot) {m : Monster}, (s.player z.side).monsters[z.idx]? = some m → z.monster = true →
+      z ∈ s.spots := fun z m hm hz => by
+    have hi := lt_length_of_getElem? hm
+    obtain ⟨side, b, i⟩ := z
+    cases side <;> simp_all [State.spots]
+  cases m with
+  | stack k =>
+    simp only [State.moreAim] at hr
+    unfold State.stackAim at hr
+    dsimp only at hr
+    split at hr
+    · rename_i g x y hon hwhat heq
+      cases heq
+      split at hr
+      · rename_i m d hm hd
+        simp only [Option.ite_none_right_eq_some, Bool.and_eq_true] at hr
+        obtain ⟨⟨⟨⟨hx, hy⟩, -⟩, -⟩, -⟩ := hr.1
+        exact ⟨by simp [More.aims, hon], Or.inr ⟨k, x, y, rfl, by simp [Stack.pairs, hon, hwhat], rfl,
+          hspot x hm hx, hspot y hd hy⟩⟩
+      · contradiction
+    · contradiction
+    · rename_i heq _
+      cases heq
+      exact ⟨by simp_all [More.aims], Or.inl ⟨_, _, rfl⟩⟩
+    · rename_i heq
+      cases heq
+      exact ⟨by simp_all [More.aims], Or.inl ⟨_, _, rfl⟩⟩
+    · contradiction
+    · contradiction
+  | strip k =>
+    simp only [State.moreAim] at hr
+    unfold State.stripAim at hr
+    split at hr
+    · rename_i heq
+      cases heq
+      exact ⟨by simp_all [More.aims], Or.inl ⟨_, _, rfl⟩⟩
+    all_goals contradiction
+  | _ => simp [State.moreAim] at hr
+
 /-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
 theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List Spot} {r : Option Ref}
     (h : s.refFor who e (some (.cards xs)) = some r) : some (Target.cards xs) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
   case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
+  case more m =>
+    obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨k, x, y, rfl, hk, heq, hx, hy⟩⟩ := State.moreAim_target h
+    cases heq
+    simp only [State.multiChoices, hk, ↓reduceIte, List.mem_map]
+    exact ⟨[x, y], mem_seqs_of (by simp [hx, hy]), rfl⟩
   case destroyCards fs up =>
     split at h
     · rename_i ids hids
@@ -1348,36 +1540,6 @@ theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List 
       · contradiction
     · contradiction
 
-/-- 编号严格递增、都在严格递增的列表 `l` 里的话，是从 `l` 里选出来的一种 -/
-theorem mem_combos_of_sorted : ∀ {l ts : List Nat}, l.Pairwise (· < ·) → strictlyIncreasing ts = true →
-    (∀ x ∈ ts, x ∈ l) → ts ∈ combos ts.length l
-  | _, [], _, _, _ => by simp [combos]
-  | [], x :: _, _, _, h => by simpa using h x List.mem_cons_self
-  | y :: l, x :: xs, hl, hinc, h => by
-    obtain ⟨hinc', hlt⟩ := strictlyIncreasing_cons hinc
-    obtain ⟨hy, hl'⟩ := List.pairwise_cons.1 hl
-    simp only [List.length_cons, combos]
-    by_cases hxy : x = y
-    · subst hxy
-      refine List.mem_append_left _ (List.mem_map.2 ⟨xs, mem_combos_of_sorted hl' hinc' fun z hz => ?_, rfl⟩)
-      have h1 := hlt z hz
-      have h2 := h z (List.mem_cons_of_mem _ hz)
-      simp only [List.mem_cons] at h2
-      rcases h2 with rfl | h2
-      · omega
-      · exact h2
-    · refine List.mem_append_right _ (mem_combos_of_sorted (ts := x :: xs) hl' hinc fun z hz => ?_)
-      have hx : x ∈ l := by simpa [hxy] using h x List.mem_cons_self
-      have h2 := h z hz
-      simp only [List.mem_cons] at hz h2
-      rcases h2 with rfl | h2
-      · have := hy x hx
-        rcases hz with rfl | hz
-        · omega
-        · have := hlt _ hz
-          omega
-      · exact h2
-
 /-- `Player.gravesOk` 的编号是墓地里满足条件的卡的一种选法 -/
 theorem Player.mem_graveHits {p : Player} {f : Graves} {is : List Nat} (h : p.gravesOk f is = true) :
     is ∈ combos is.length (graveHits f p.grave) := by
@@ -1393,6 +1555,7 @@ theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : L
     (h : s.refFor who e (some (.graves is js)) = some r) : some (Target.graves is js) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
+  case more m => obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
   case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   rename_i g
   split at h
@@ -1431,6 +1594,7 @@ theorem State.refFor_swap_mem {s : State} {who : Side} {e : Effect} {i j : Nat} 
     (h : s.refFor who e (some (.swap i z j w)) = some r) : some (Target.swap i z j w) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
+  case more m => obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
   case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   rename_i f g up stuck
   obtain ⟨x, h, -⟩ := Option.map_eq_some_iff.1 h
@@ -1480,7 +1644,7 @@ theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pi
   | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
   | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
   | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h | some (.banished ..), h
-  | some (.graves ..), h | some (.swap ..), h =>
+  | some (.graves ..), h | some (.swap ..), h | some (.mats ..), h =>
     simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨e', he', rfl, rfl⟩ := h
     exact Or.inl ⟨he', rfl⟩
@@ -1570,19 +1734,27 @@ theorem PickCost.mem_choices {k : PickCost} {p : Player} {d : List Nat} (h : (Co
   unfold PickCost.okAt at hok
   split at hok <;> simp only [Bool.and_eq_true] at hok <;> have := key _ _ hok.2 <;> omega
 
+/-- 取除超量素材的代价的合法选法都列出来了 -/
+theorem Cost.mem_detach {k : Nat} {p : Player} {d : List Nat} (h : (Cost.detach k).ok p d = true) :
+    d ∈ combos k p.matIdxs := by
+  simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hinc, rfl⟩, hall⟩ := h
+  exact mem_combos_of_sorted p.matIdxs_sorted hinc fun j hj => Player.mem_matIdxs (List.all_eq_true.1 hall j hj)
+
 theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m g t : Nat}
     (h : c.kind.cost.ok p d = true) (hn : p.hand.length ≤ n) (hm : p.monsters.length ≤ m)
     (hg : p.grave.length ≤ g) (ht : p.spellTraps.length = t) :
     d ∈ c.discards n m g t ∨ d ∈ c.kind.cost.picks p := by
-  by_cases hp : ∃ k, c.kind.cost = .pick k
-  · obtain ⟨k, hp⟩ := hp
-    rw [hp] at h ⊢
-    exact Or.inr (PickCost.mem_choices h)
+  by_cases hp : (∃ k, c.kind.cost = .pick k) ∨ ∃ k, c.kind.cost = .detach k
+  · rcases hp with ⟨k, hp⟩ | ⟨k, hp⟩ <;> rw [hp] at h ⊢
+    · exact Or.inr (PickCost.mem_choices h)
+    · exact Or.inr (Cost.mem_detach h)
   refine Or.inl ?_
   unfold Card.discards
   revert h hp
   cases c.kind.cost with
-  | pick k => exact fun _ hp => absurd ⟨k, rfl⟩ hp
+  | pick k => exact fun _ hp => absurd (Or.inl ⟨k, rfl⟩) hp
+  | detach k => exact fun _ hp => absurd (Or.inr ⟨k, rfl⟩) hp
   | none => simp [Cost.ok]
   | payLP k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
@@ -1688,6 +1860,9 @@ theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {
       simp [TrigEffect.targeted, hw] at he
     | fromExtra f k =>
       have hw := (State.callRef_target (by simpa only [TrigEffect.toEffect, State.refFor] using h)).1
+      simp [TrigEffect.targeted, hw] at he
+    | more m =>
+      have hw := (State.moreAim_target (by simpa only [TrigEffect.toEffect, State.refFor] using h)).1
       simp [TrigEffect.targeted, hw] at he
     | _ => simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
 
@@ -1864,6 +2039,9 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
     | fromExtra f k =>
       have hw := (State.callRef_target (by simpa only [State.refFor] using h)).1
       simp [Effect.targeted, hw] at he
+    | more m =>
+      have hw := (State.moreAim_target (by simpa only [State.refFor] using h)).1
+      simp [Effect.targeted, hw] at he
     | _ => simp_all [Effect.targeted, State.refFor]
 
 theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}
@@ -1922,6 +2100,7 @@ theorem Cost.mem_ways {c : Cost} {p : Player} {d : List Nat} (h : c.ok p d = tru
     simp only [Cost.ok, Bool.and_eq_true] at h
     exact mem_subsets h.1.1.1 h.1.2
   | pick k => exact PickCost.mem_choices h
+  | detach k => exact Cost.mem_detach h
   | none | halfLP => simp_all [Cost.ok]
   | payLP k | banishTop k need | mill k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
@@ -1991,6 +2170,7 @@ theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n g : Nat}
   | tribute k f a b => simp [Cost.graveOk] at hg
   | sendST k f u m => simp [Cost.graveOk] at hg
   | pick k => simp [Cost.graveOk] at hg
+  | detach k => simp [Cost.graveOk] at hg
   | banishGY k f need =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ := h
@@ -2066,6 +2246,7 @@ theorem Cost.mem_fieldChoices {c : Cost} {p : Player} {d : List Nat} (hf : c.fie
     exact Or.inl (mem_combos_range hinc hall).1
   | sendST k f u m => simp [Cost.fieldOk] at hf
   | pick k => exact Or.inr (PickCost.mem_choices h)
+  | detach k => simp [Cost.fieldOk] at hf
   | none | halfLP => simp_all [Cost.ok]
   | payLP k | banishTop k need | mill k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h

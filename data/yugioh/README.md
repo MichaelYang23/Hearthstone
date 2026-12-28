@@ -443,6 +443,13 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 「If this card has "Number 105: Battlin' Boxer Star Cestus" as Xyz Material, it gains this effect.」（混沌No.105 燃烧拳击手 彗星之指套拳王；混沌No.39 希望皇 霍普雷V、混沌超量 机装魔人 引擎天将也是这一类，`MAT_FX`）
 是那个效果的条件 `mat`，发动的时候才看。
 袭击队骑士在对方的结束阶段破坏特殊召唤的怪兽，这一句没有写进模型（模型只到这个回合结束）。
+
+把卡变成超量素材的效果记为 `.more (.stack { f := …, what := … })`：`f` 是接受素材的怪兽的条件，`on` 是哪一只（`.aim` 对象、`.me` 这张卡自己、`.free` 结算时选），`what` 是什么卡（`Under`）：
+「attach this card to it as material」是 `.me`（叠光再生），在墓地发动的是 `.grave`（超量谍报士、银河眼云笼）；「attach 1 "Time Thief" card from your Deck to it as material」是 `.pick …`（时间潜行者·恒动上链员，
+两只的是编号系叠光推进）；「attach 1 card from your opponent's GY to it as material」是 `.foeGrave`（时间潜行者飞返）；场上的怪兽是 `.field g`（电子龙·无限、超量输入）；对方的怪兽的超量素材是 `.steal`（叠光吞噬者、超量复仇）。
+「Special Summon it, and if you do, attach this card to it as material.」（超量苏生；升阶魔法-幻影骑士团的出击也是这一类）里的「attach this card」不是效果的一部分，是卡的 `hangs := true`：处理完以后这张卡不去墓地，变成那只怪兽的素材。
+「Detach 1 Xyz Material from a monster.」（太空旋风；叠光猫头鹰也是这一类）是 `.more (.strip { … })`；「Detach 1 material from a monster you control; …」这样写在分号前面的时候（皇之波动）是代价 `cost := .detach 1`；超量能量的「Detach 1 Xyz Material you control to target …」也一样。
+叠光吞噬者的脚本不检查接受素材的怪兽是不是不受影响，模型里检查；时间潜行者·恒动上链员在准备阶段的效果没有写进模型。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，

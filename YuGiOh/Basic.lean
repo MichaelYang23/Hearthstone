@@ -1053,6 +1053,8 @@ structure Control where
   rest : Bool := false
   /-- 只数额外怪兽区（`some true`）、主要怪兽区（`some false`）的怪兽。电脑网融合（自己的额外怪兽区没有怪兽） -/
   emz : Option Bool := none
+  /-- 只算有超量素材的怪兽。超量复仇（对方场上有持有超量素材的超量怪兽） -/
+  mats : Bool := false
   deriving Repr, DecidableEq
 
 /-! ### 融合召唤的素材从哪里来、到哪里去 -/
@@ -1840,6 +1842,66 @@ inductive Toss where
   | bottom
   deriving Repr, DecidableEq
 
+/-- 效果给哪只怪兽超量素材、取除哪只怪兽的超量素材（`Stack.on`、`Strip.on`） -/
+inductive Whose where
+  /-- 作为对象的怪兽 -/
+  | aim
+  /-- 发动效果的这张卡自己。电子龙·无限、扫兴书呆魔术师 -/
+  | me
+  /-- 不取对象：结算时选；作为后半句（`Next.pick`）的话是前半句特殊召唤的那只怪兽 -/
+  | free
+  deriving Repr, DecidableEq
+
+/-- 成为超量素材的卡从哪里来（`Stack.what`） -/
+inductive Under where
+  /-- 发动的这张魔法·陷阱卡自己（`Card.hangs`）：这一环处理完的时候重叠在怪兽下面，不送去墓地（`State.settle`）。
+  叠光再生、超量苏生 -/
+  | me
+  /-- 发动效果的墓地的这张卡自己（`GraveFx.stay`）；`name` 是它的卡名，发动时写上（`Effect.bound`），结算时它要还在墓地。
+  超量谍报士、银河眼云笼 -/
+  | grave (name : Option String := none)
+  /-- 作为对象的满足 `g` 的怪兽（它自己的超量素材送去墓地）。电子龙·无限（场上的别的攻击表示怪兽）；
+  超量输入（对方的攻击力不高于那只超量怪兽的怪兽，`State.stackAim`） -/
+  | field (g : MonsterFilter)
+  /-- 结算时从自己手卡（`hand`）、卡组（`deck`，只选 1 张的才有）选的 `n` 张满足 `f` 的卡；发动时就要有。
+  编号系叠光推进（手卡 2 只怪兽）、光虫基盘（手卡 1 只昆虫族怪兽）、时间潜行者飞返（手卡、卡组） -/
+  | pick (f : CardFilter) (n : Nat := 1) (hand : Bool := true) (deck : Bool := false)
+  /-- 结算时选的对方墓地的 1 张卡。时间潜行者飞返（墓地的效果） -/
+  | foeGrave
+  /-- 结算时选的对方场上的怪兽的 1 个超量素材。升阶魔法-异晶人的魔力、叠光吞噬者、超量复仇 -/
+  | steal
+  deriving Repr, DecidableEq
+
+/-- 结算时这样会让局面「变大」吗：墓地的卡成为超量素材（`Effect.safe`） -/
+def Under.gains : Under → Bool
+  | .grave _ | .foeGrave => true
+  | _ => false
+
+/-- **把卡变成超量素材**（`More.stack`、`State.stack`）：`what` 重叠在 `on` 那只满足 `f` 的怪兽下面。`to` 是接受素材的怪兽的编号，
+发动时（`Effect.named`、`Effect.bound`）、作为后半句停下来选的时候（`State.sequel`）写上 -/
+structure Stack where
+  f : MonsterFilter := {}
+  what : Under
+  on : Whose := .aim
+  to : Option Nat := none
+  deriving Repr, DecidableEq
+
+/-- 以 2 只怪兽为对象：接受素材的怪兽和成为素材的怪兽（超量输入） -/
+def Stack.pairs (k : Stack) : Bool :=
+  k.on == .aim && match k.what with
+    | .field _ => true
+    | _ => false
+
+/-- **作为效果取除超量素材**（`More.strip`、`State.stripMats`）：从 `on` 那只怪兽、不取对象的话从场上满足 `f` 的怪兽（可以是几只）
+取除一共 `n` 个。`of` 是从哪只怪兽取除，发动时写上（和 `Stack.to` 一样）。太空旋风（场上 1 个）、超量礼物（自己场上 2 个）、
+电击栗子（对象的怪兽 1 个） -/
+structure Strip where
+  f : MonsterFilter := {}
+  n : Nat := 1
+  on : Whose := .free
+  of : Option Nat := none
+  deriving Repr, DecidableEq
+
 /-- 结算时再选卡、选做不做的效果（`Effect.more`、`State.more`） -/
 inductive More where
   /-- 自己从手卡选 1 张满足 `f` 的卡丢弃、送去墓地或者放回卡组最下面（`Toss`）。手卡没有这样的卡的话什么都不做。
@@ -1853,7 +1915,22 @@ inductive More where
   /-- 选场上的 1 张满足 `f` 的卡破坏（不取对象；没有这样的卡的话什么都不做）。`burn` 为真时，破坏的是怪兽的话给与对方
   它的攻击力数值的伤害。只作为后半句（`Next.pick`）：龙星的九支、阿努比斯的裁决（`burn`） -/
   | wreck (f : FieldFilter) (burn : Bool := false)
+  /-- 把卡变成超量素材（`Stack`） -/
+  | stack (k : Stack)
+  /-- 取除超量素材（`Strip`）。取除的素材送去持有者的墓地 -/
+  | strip (k : Strip)
   deriving Repr, DecidableEq
+
+/-- 以怪兽为对象的（`Effect.aims`）：叠放、取除素材的对象 -/
+def More.aims : More → Bool
+  | .stack k => k.on != .free
+  | .strip k => k.on == .aim
+  | _ => false
+
+/-- 结算时会让局面「变大」吗（`Under.gains`） -/
+def More.gains : More → Bool
+  | .stack k => k.what.gains
+  | _ => false
 
 /-- 发动效果的怪兽自己可以多攻击的方法（`Effect.strikes`） -/
 inductive Strikes where
@@ -2253,6 +2330,7 @@ def Effect.aims : Effect → Bool
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .bounce f => !f.me
   | .fromExtra _ m => m.aimed
+  | .more m => m.aims
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
 
@@ -2262,7 +2340,7 @@ def Effect.aims : Effect → Bool
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）、
 召唤、发动被无效的卡回到手卡或者卡组（`Negation.gives`）以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是；
-素材回到卡组的融合召唤（`Melt.sinks`）也不是。
+素材回到卡组的融合召唤（`Melt.sinks`）、把墓地的卡变成超量素材（`More.gains`）也不是。
 双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
@@ -2276,6 +2354,7 @@ def Effect.safe : Effect → Bool
   | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
   | .graves g => g.to == .banish
   | .fusion _ m => !m.sinks
+  | .more m => !m.gains
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
@@ -2422,6 +2501,8 @@ inductive Did where
   | buried
   /-- 发动被无效的那张卡破坏了（除外、回到手卡或者卡组了；`State.crushed`）。神星因子、吸血鬼的支配 -/
   | crushed
+  /-- 取除了超量素材：场上的超量素材变少了。超量礼物、电击栗子 -/
+  | stripped
   deriving Repr, DecidableEq
 
 /-- 后面的效果对哪只怪兽处理（`Next.fx`、`FollowOn.ref`） -/
@@ -2659,6 +2740,9 @@ inductive TrigEffect where
   | halfHurt (f : MonsterFilter) (whole : Bool := false) (heal : Bool := false)
   /-- 这回合的保护（`Effect.ward`）。背护卫（从墓地特殊召唤的场合） -/
   | ward (to : WardFor) (ws : List Ward)
+  /-- 把卡变成超量素材、取除超量素材（`Effect.more`）。电子龙·无限、电击栗子、叠光猫头鹰（起动效果）、
+  扫兴书呆魔术师（伤害计算后） -/
+  | more (m : More)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -2724,6 +2808,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .jam fs h => .jam fs h
   | .halfHurt f w h => .halfHurt f w h
   | .ward to ws => .ward to ws
+  | .more m => .more m
 
 /-- 结算时不会让局面「变大」的诱发效果（`Effect.safe`） -/
 def TrigEffect.safe (e : TrigEffect) : Bool := e.toEffect.safe
@@ -3087,12 +3172,21 @@ inductive Cost where
   | bottom (n : Nat) (f : CardFilter) (top : Bool := false)
   /-- 从手卡、场上、卡组里选（`PickCost`） -/
   | pick (k : PickCost)
+  /-- 取除自己场上的怪兽的超量素材一共 `n` 个（可以是几只怪兽的；编号见 `matIdx`）。超量能量、皇之波动、超量阻挡、
+  时间潜行者·表冠操作员（1 个） -/
+  | detach (n : Nat)
   deriving Repr, DecidableEq
 
-/-- 代价是解放怪兽，或者把自己场上的怪兽、魔法·陷阱卡送去墓地，或者从手卡、场上、卡组里选
+/-- 一方场上第 `i` 只怪兽（最多 7 只）的第 `k` 个超量素材的编号：选几只怪兽的超量素材时用（`Cost.detach`、`Target.mats`） -/
+def matIdx (i k : Nat) : Nat := 7 * k + i
+
+/-- 选的编号 `d`（`matIdx`）里第 `i` 只怪兽的那些，是它的第几个超量素材 -/
+def matsOf (i : Nat) (d : List Nat) : List Nat := (d.filter (· % 7 == i)).map (· / 7)
+
+/-- 代价是解放怪兽，或者把自己场上的怪兽、魔法·陷阱卡送去墓地，或者从手卡、场上、卡组里选，或者取除超量素材
 （支付之后场上的卡就变了：`State.targetState`） -/
 def Cost.tributes : Cost → Bool
-  | .tribute .. | .sendST .. | .pick _ => true
+  | .tribute .. | .sendST .. | .pick _ | .detach _ => true
   | _ => false
 
 /-- 代价是除外自己墓地的卡（选的编号是墓地的编号） -/
@@ -4489,6 +4583,10 @@ structure Card where
   /-- 怪兽从手卡发动的效果（`MonsterSpec.handTrap`，要有 `once`）和它别的效果 1 回合只能有 1 次使用其中任意 1 个：和从手卡
   把自己特殊召唤的效果一起数（淘气仙星·卡罗贝恩），和它在场上发动的诱发即时效果也一起数。用过别的就不能从手卡发动（`State.shareUsed`），从手卡发动过就不能用别的（`Card.lockKey`） -/
   share : Bool := false
+  /-- 发动之后这张卡成为超量素材（魔法陷阱卡）：处理完的时候重叠在对象的怪兽（`Under.me`）、它特殊召唤的怪兽下面，不送去墓地
+  （`State.hangsOn`、`State.settle`；没有那只怪兽的话照常送去墓地）。叠光再生（对象）、超量苏生、
+  升阶魔法-幻影骑士团的出击（特殊召唤的怪兽） -/
+  hangs : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -5011,6 +5109,9 @@ inductive Ref where
   | graves (mine opp : List (Nat × Card))
   /-- 编号为 `a` 和 `b` 的怪兽交换控制权（`Effect.swap`、`Effect.swapSelf`）：`a` 放在对方那边的 `z`，`b` 放在 `w` -/
   | swap (a : Nat) (z : Zone) (b : Nat) (w : Zone)
+  /-- 选好的超量素材（回合玩家场上的、对手场上的；`Target.mats`）。`to` 是接受它的怪兽的编号（结算时才选的话）。
+  结算时才选，选好之后马上处理 -/
+  | mats (mine opp : List Nat) (to : Option Nat := none)
   deriving Repr, DecidableEq
 
 /-- 发动、结算 `who` 的卡 `c`（`none`：怪兽的效果，或者魔法·陷阱卡在墓地发动、离场时诱发的效果 `fx`）的效果 `e` 的来源
@@ -5309,6 +5410,9 @@ inductive Target where
   /-- 回合玩家的第 `mine` 只怪兽和对手的第 `opp` 只怪兽交换控制权（`Effect.swap`）：回合玩家的放在对手的 `z`，
   对手的放在回合玩家的 `w`（连接怪兽选主要怪兽区的一格 `.col c`，其他怪兽是 `.main`） -/
   | swap (mine : Nat) (z : Zone) (opp : Nat) (w : Zone)
+  /-- 回合玩家场上的怪兽的第 `mine` 这几个、对手场上的怪兽的第 `opp` 这几个超量素材（编号见 `matIdx`，从小到大）；
+  `to`：还要选自己的第 `to` 只怪兽来接受它（叠光吞噬者）。只在结算时选卡用 -/
+  | mats (mine opp : List Nat) (to : Option Nat := none)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -5762,13 +5866,14 @@ def Card.altEffect (c : Card) (k : Nat) : Option Effect :=
   | _ => c.alt[k]?
 
 /-- 发动卡 `c` 的效果 `e` 要用掉多少「会让局面变大的效果」的次数（`Card.fee`）。魔法陷阱卡离开手卡、场上（预算 86），
-抵得过效果让预算增加的 82；有丢弃手卡的代价的话还抵得过 86。抵不过，或者后半句还要再选一次卡（`Follow.picks`）的话，
-和怪兽的效果一样是 `Effect.units`；手坑也是（「安全」的效果是 0） -/
+抵得过效果让预算增加的 82；有丢弃手卡的代价的话还抵得过 86。抵不过，或者后半句还要再选一次卡（`Follow.picks`）、
+这张卡成为超量素材（`Card.hangs`）的话，和怪兽的效果一样是 `Effect.units`；手坑也是（「安全」的效果是 0） -/
 def Card.feeOf (c : Card) (e : Effect) : Nat :=
   match c.kind with
   | .monster _ => e.units
   | .spell _ _ co _ | .trap _ _ _ co _ =>
-    if (e.growth ≤ 82 || (0 < co.cards && e.growth ≤ 86)) && (e.safe || !c.follow.any Follow.picks) then 0 else e.units
+    if (e.growth ≤ 82 || (0 < co.cards && e.growth ≤ 86)) &&
+        (e.safe || !(c.hangs || c.follow.any Follow.picks)) then 0 else e.units
 
 /-- 发动卡 `c`（从手卡，或者盖放的）要用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；「从以下效果选择
 1 个发动」的卡按用得最多的算）：真的对局里用不完，只是让一回合内的动作数有上界（`TurnBound.lean`）。

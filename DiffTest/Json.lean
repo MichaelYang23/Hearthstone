@@ -89,6 +89,9 @@ def Target.toJson : Target → Json
   | .graves gs hs => Json.mkObj [("kind", "graves"), ("mine", nats gs), ("opp", nats hs)]
   | .swap i z j w => Json.mkObj [("kind", "swap"), ("mine", js i), ("mineZone", Zone.toJson z), ("opp", js j),
       ("oppZone", Zone.toJson w)]
+  -- 超量素材（`matIdx`：第 `k % 7` 只怪兽的第 `k / 7` 个）和接受它的自己的怪兽
+  | .mats gs hs to => Json.mkObj [("kind", "mats"), ("mine", nats gs), ("opp", nats hs),
+      ("to", match to with | some i => js i | none => Json.null)]
 
 /-- 「从以下效果选择 1 个发动」（`Card.alt`）：发动的是第几个效果（`Target.alt k`、`Target.altAt k t` 是 `k + 1`，
 别的是 0）和那个效果的对象 -/
@@ -138,13 +141,14 @@ def Action.toJson (a : Action) : Json :=
 
 /-- 手卡、墓地的卡自己的效果的代价（`Cost`）是哪一种：`"discard"`（丢弃、送去墓地）、`"bottom"`（放回卡组），编号是手卡的，
 不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"tribute"`（解放的怪兽的编号）、`"pick"`（`Cost.pick`，见 `pickedCards`）、
-`"none"` -/
+`"mats"`（自己场上的怪兽的超量素材的编号，`matIdx`）、`"none"` -/
 def payKind : Cost → String
   | .pick _ => "pick"
   | .tribute .. => "tribute"
   | .discard .. => "discard"
   | .bottom .. => "bottom"
   | .banishGY .. => "banish"
+  | .detach _ => "mats"
   | _ => "none"
 
 /-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
@@ -349,7 +353,8 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 /-- 局面 `s` 里的合法动作：通常召唤、盖放加上用的方法 `"way"`（`oneTributeWay`）；发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
 这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号，以场上的卡为对象的话还加上那张卡的编号 `"targetId"` 和
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
-（`multiTargets`）；代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
+（`multiTargets`）；代价是取除自己的怪兽的超量素材（`Cost.detach`）的话加上 `"matCost": true`，这时是素材的编号（`matIdx`）；
+代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
 `"sentNames"`（`sentSTs`）；代价是除外墓地的卡（`Cost.banishGY`）的话
 加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果、墓地的效果、
 场上的魔法陷阱卡自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`，
@@ -361,8 +366,11 @@ def Action.toJsonWith (s : State) (a : Action) : Json :=
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
   let exiles := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.exiles).getD false
+  let detaches := fun (fromHand : Bool) (i : Nat) =>
+    ((s.source fromHand i).map fun (c, _) => match c.kind.cost with | .detach _ => true | _ => false).getD false
   let withTarget := fun (j : Json) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) =>
     let (k, t) := Target.split t
+    let j := if detaches fromHand i then j.setObjVal! "matCost" (js true) else j
     let j := if ((s.source fromHand i).map fun (c, _) => !c.alt.isEmpty).getD false then
       (j.setObjVal! "mode" (js k)).setObjVal! "target" (optTarget t) else j
     let j := match sentSTs s fromHand i d with

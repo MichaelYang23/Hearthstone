@@ -285,15 +285,16 @@ def lean_view(s: dict) -> dict:
             lp=pl["lp"], hand=sorted(pl["hand"]), deck=list(pl["deck"]), grave=sorted(pl["grave"]),
             banished=sorted(pl["banished"]), extra=sorted(pl["extra"]), extraUp=sorted(pl.get("extraUp", [])),
             # the same order as `ygo_view` (`repr`: face-down monsters have `None` for ATK and DEF)
-            monsters=sorted((monster_key(m["name"], m["pos"], m["level"], m["atk"], m["def"], len(m["mats"]))
+            monsters=sorted((monster_key(m["name"], m["pos"], m["level"], m["atk"], m["def"], m["mats"])
                              for m in pl["monsters"]), key=repr),
             spellTraps=sorted((c["name"], c["faceUp"]) for c in pl["spellTraps"]))
     return out
 
 
-def monster_key(name: str, pos: str, level: int, atk: int, dfn: int, mats: int) -> tuple:
-    # a face-down monster's Level, ATK and DEF are not compared
-    return (name, pos, level, atk, dfn, mats) if pos != "faceDown" else (name, pos, None, None, None, mats)
+def monster_key(name: str, pos: str, level: int, atk: int, dfn: int, mats: list[str]) -> tuple:
+    # a face-down monster's Level, ATK and DEF are not compared; Xyz Materials are, by name, in any order
+    held = tuple(sorted(mats))
+    return (name, pos, level, atk, dfn, held) if pos != "faceDown" else (name, pos, None, None, None, held)
 
 
 def ygo_view(ctx: Context, duel: ocg.Duel) -> dict:
@@ -307,7 +308,7 @@ def ygo_view(ctx: Context, duel: ocg.Duel) -> dict:
             atk = c.atk if c.atk is not None else 0
             dfn = c.defense if c.defense is not None else 0
             mons.append(monster_key(ctx.name(c.code), POS_NAME.get(c.pos, str(c.pos)), c.level or 0, max(atk, 0),
-                                    max(dfn, 0), len(c.overlay)))
+                                    max(dfn, 0), [ctx.name(x) for x in c.overlay]))
         sts = [(ctx.name(c.code), bool(c.pos & ocg.POS_FACEUP)) for c in duel.query(p, SZONE)]
         ex = duel.query(p, EXTRA)
         out[side] = dict(lp=max(lps[p], 0), hand=sorted(names(HAND)), deck=list(reversed(names(DECK))),
@@ -735,14 +736,20 @@ class Run:
             return c["con"] == p and c["loc"] == loc and c["seq"] == seq
         _, code, p, loc = ref[:4]
         if loc == OVERLAY:      # an Xyz Material is at (the Xyz Monster's location | LOCATION_OVERLAY)
-            return c["code"] == code and c["con"] == p and bool(c["loc"] & OVERLAY)
+            # and, when `ref` says so (`mat_ref`), in its sequence
+            return c["code"] == code and c["con"] == p and bool(c["loc"] & OVERLAY) and \
+                (len(ref) < 5 or ref[4] is None or c["seq"] == ref[4])
         return c["code"] == code and (p is None or c["con"] == p) and (loc is None or c["loc"] == loc)
 
     def nth_copy(self, ref: tuple, offered: list[dict], picks: list[int]) -> int | None:
         """The offered card that `ref` means. The k-th copy of a card in the Lean GY is the k-th in ygopro's (`where`);
         when `ref` does not say which copy, or that one is not offered, the first one that matches."""
         match = [i for i, c in enumerate(offered) if i not in picks and self.matches(ref, c)]
-        if len(match) > 1 and len(ref) > 4:
+        if len(match) > 1 and len(ref) > 5:
+            # materials of the same name on one Xyz Monster (one of them may belong to the other player): the k-th one
+            # in the Lean list is the k-th in ygopro's
+            return match[min(ref[5], len(match) - 1)]
+        if len(match) > 1 and len(ref) > 4 and ref[3] != OVERLAY:
             seqs = sorted(c.seq for c in self.duel.query(ref[2], GRAVE) if c.code == ref[1])
             match = [i for i in match if ref[4] < len(seqs) and offered[i]["seq"] == seqs[ref[4]]] or match
         return match[0] if match else None
@@ -799,6 +806,14 @@ class Run:
                 self.cost_refused = (f"ygopro offers {[self.ctx.name(c['code']) for c in offered]} to banish, "
                                      f"not the cards the Lean action names")
                 return False
+        hosts = next((i["hosts"] for i in self.plan if i.get("hosts")), None)
+        if hosts and n == "SELECT_CARD" and not any(c["loc"] & OVERLAY for c in offered):
+            # Space Cyclone, Overlay Owl: the script asks for the monster first (`Duel.SelectMatchingCard`), then for
+            # one of its Xyz Materials; the Lean action names the material
+            host = next((i for i, c in enumerate(offered) if any(self.matches(ref, c) for ref in hosts)), None)
+            if host is not None:
+                self.respond([1, host])
+                return True
         for intent in self.plan:
             picks: list[int] = []
             used: list[int] = []
@@ -851,6 +866,13 @@ class Run:
                 self.cost_refused = (f"ygopro wants at least {q['min']} cards from "
                                      f"{[self.ctx.name(c['code']) for c in offered]} as the cost, the Lean action "
                                      f"chose {[self.ctx.name(offered[i]['code']) for i in picks]}")
+                return False
+            if self.checking_illegal and intent["what"] in ("choice", "discard") and n == "SELECT_CARD" and \
+                    len(picks) < q["min"]:
+                # the same for the cards chosen at resolution (Xyz Gift detaches exactly 2 materials)
+                self.cost_refused = (f"ygopro wants at least {q['min']} cards from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose "
+                                     f"{[self.ctx.name(offered[i]['code']) for i in picks]}")
                 return False
             if self.checking_illegal and intent["what"] == "target" and intent["refs"]:
                 self.partial_target = True
@@ -969,9 +991,9 @@ class Run:
             return False
         link = chain[len(chain) - n]                    # the Lean chain lists the last link first
         kinds = {(b.get("target") or {}).get("kind") for b in self.s["legal"] if b["kind"] == "choose"}
-        if kinds == {"discard"}:
-            # the choice is a hand card to discard (`More.toss`): the position is that of the monster the first half
-            # of the effect summons (Charge into a Dark World)
+        if kinds in ({"discard"}, {"mats"}):
+            # the choice is a hand card to discard (`More.toss`) or an Xyz Material (`More.stack`): the position is that
+            # of the monster the first half of the effect summons (Charge into a Dark World, Xyz Revenge)
             return False
         # (a trigger's link does not name its card)
         return link["chooses"] and SIDE[link["chooser"]] == q["player"] and \
@@ -1269,6 +1291,11 @@ class Run:
             where = s["chain"][0].get("swarm") if s["chain"] else None
             src, loc = (s[side]["hand"], HAND) if where == "hand" else (s[side]["deck"], DECK)
             return [("code", self.ctx.code(src[x["idx"]]), p, loc) for x in t["picks"]], "choice"
+        if k == "mats":
+            # Xyz Materials (`matIdx`) of the monsters of each side, by absolute side, and the monster of the player
+            # that receives them (`Stack.to`: Overlay Eater), which the script asks for after the material
+            refs = [self.mat_ref(sd, j, s) for sd in SIDE for j in t[sd]]
+            return refs + ([self.monster_ref(side, t["to"], s)] if t["to"] is not None else []), "choice"
         if k == "discard":
             # Graceful Charity: the numbers are of the hand after drawing (the drawn cards come last); ygopro draws
             # first and then asks which cards to discard. The resolving link says how many cards it draws.
@@ -1276,6 +1303,21 @@ class Run:
             after = list(s[side]["hand"]) + list(s[side]["deck"][:drawn])
             return [("code", self.ctx.code(after[i]), p, HAND) for i in t["hand"]], "discard"
         raise Desync(f"unknown target {t}")
+
+    def mat_ref(self, side: str, j: int, s: dict) -> tuple:
+        """The Xyz Material number `j` (`matIdx`, YuGiOh/Basic.lean): the j / 7-th one of the j % 7-th monster."""
+        m = s[side]["monsters"][j % 7]
+        at = self.seq_of(m["id"])
+        name = m["mats"][j // 7]
+        return ("code", self.ctx.code(name), SIDE[side], OVERLAY, at[2] if at else None, m["mats"][:j // 7].count(name))
+
+    def mat_cost(self, js: list[int], s: dict, side: str, grave_after: dict[str, list[str]]) -> None:
+        """Xyz Materials of any monsters of the player as the cost (`Cost.detach`: `Duel.RemoveOverlayCard`; the script
+        of Xyz Energy asks for the monster first)."""
+        self.plan.append({"what": "detach cost", "refs": [self.mat_ref(side, j, s) for j in js],
+                          "hosts": [self.monster_ref(side, j % 7, s) for j in js]})
+        for j in js:
+            self.detach(s[side]["monsters"][j % 7], [j // 7], side, grave_after)
 
     def far_material(self, x: int, s: dict, side: str, grave_after: dict[str, list[str]]) -> tuple:
         """The Fusion Material number `x` of `Target.fusion`'s `more` (`matSrc`, YuGiOh/Rules.lean): the opponent's
@@ -1401,6 +1443,8 @@ class Run:
                 gone = [grave_after[side][i] for i in a["cost"]]
                 self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
                 grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
+            elif a["cost"] and a["costKind"] == "mats":     # `Cost.detach` (Time Thief Winder)
+                self.mat_cost(a["cost"], s, side, grave_after)
             elif a["cost"]:     # `Cost.discard` (Galaxy Soldier), `Cost.bottom` (Plaguespreader Zombie)
                 gone = [hand_after[i] for i in a["cost"]]
                 self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
@@ -1441,6 +1485,8 @@ class Run:
                 refs.append(("at",) + at if at else ("code", self.ctx.code(nm), p, SZONE))
             self.plan.append({"what": "tribute cost", "refs": refs})
             grave_after[side] += a["sentNames"]
+        elif k in ("activate", "activateSet") and a["discard"] and a.get("matCost"):
+            self.mat_cost(a["discard"], s, side, grave_after)
         elif k in ("activate", "activateSet") and a["discard"] and a.get("tributeCost"):
             # `Cost.tribute`: the numbers are monsters of the activating player
             self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
@@ -1481,8 +1527,7 @@ class Run:
             grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in paid]
         elif paid and a["costKind"] == "detach":
             mon = me["monsters"][payer]
-            self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
-                                                              for i in paid]})
+            self.plan.append({"what": "detach cost", "refs": [self.mat_ref(side, 7 * i + payer, s) for i in paid]})
             self.detach(mon, paid, side, grave_after)
         elif paid:
             # `IgnCost.pair` (Naturia Vein; banished: Jack Wyvern): the script only asks for the other monster
@@ -1516,6 +1561,8 @@ class Run:
                         self.chain_targets[cid] = nm
             if refs or t["kind"] not in ("many", "alt"):
                 self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
+                if t["kind"] == "mats" and t["to"] is None and len(t["mine"]) + len(t["opp"]) == 1:
+                    self.plan[-1]["hosts"] = [self.monster_ref(sd, j % 7, s) for sd in SIDE for j in t[sd]]
                 if k == "choose" and s["chain"] and s["chain"][0].get("dupe"):
                     # Painful Decision (`More.dupe`): the script asks for the copy it adds to the hand as well
                     self.plan.append({"what": what, "refs": list(refs), "many": False})

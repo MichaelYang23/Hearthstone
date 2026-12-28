@@ -1654,20 +1654,23 @@ SPELL_TEMPLATES += [
 # (and Attribute)": `IsRace(rc)`, `IsAttribute(att)`; "the highest Rank": `GetMaxGroup(Card.GetRank)` of the face-up Xyz
 # Monsters. Rank-Up-Magic Limited Barian's Force, Raid Force, Skip Force, Astral Force, Bug Signal, Eternal Galaxy,
 # Hieratic Seal of Creation, Noble Arms - Excaliburn.
-RANK_AS = (r", by using (?:it|that target) as (?:the )?(?:Xyz )?[Mm]aterial\. \(This (?:Special Summon )?is treated as "
-           r"an Xyz Summon\. (?:Transfer its materials to|Xyz Materials attached to (?:that target|it) also become Xyz "
-           r"Materials on) the Summoned monster\.\)")
+RANK_AS = (r", by using (?:it|that target) as (?:the )?(?:Xyz )?[Mm]aterial(?:\. \(This (?:Special Summon )?is treated "
+           r"as an Xyz Summon\. (?:Transfer its materials to|Xyz Materials attached to (?:that target|it) also become "
+           r"Xyz Materials on) the Summoned monster\.\)| \(this is treated as an Xyz Summon, transfer its materials to "
+           r"the Summoned monster\)\.)")
 RANK_TO = (r"(?: that is (?P<n>\d) Ranks? higher(?P<either> or lower)? than that (?:target|monster you control)|"
            r"(?P<ren> with a different (?:original )?name)|"
            r" with the same Type(?P<attr> and Attribute)? as that monster you control,? but (?P<m>\d) Ranks? higher)")
 RANK_UP = (rf"Target (?:1|the 1) (?:face-up )?(?:Rank (?P<rk>\d+) )?(?P<ta>{WHO_RE})?Xyz Monster you control"
-           r"(?P<top> with the highest Rank \(your choice, if tied\))?; Special Summon from your Extra Deck, 1 "
+           r"(?:(?P<top> with the highest Rank \(your choice, if tied\))|(?P<bare> with no material))?; "
+           r"Special Summon from your Extra Deck, 1 "
            rf'(?P<sw>(?:{WHO_RE}|"[^"]+" or "[^"]+" ))?(?:Xyz Monster|monster){RANK_TO}{RANK_AS}')
 
 
 def rank_up(m: re.Match) -> str:
     """The `Effect.fromExtra` of RANK_UP."""
-    rk = {"minRank": m["rk"], "maxRank": f"some {m['rk']}"} if m["rk"] else {}
+    rk = ({"minRank": m["rk"], "maxRank": f"some {m['rk']}"} if m["rk"] else {}) \
+        | ({"noMats": "true"} if m["bare"] else {})
     fields = [f"aim := some {boost_filter(m['ta'] or '', type='some .xyz', **rk)}"]
     n = m["n"] or m["m"]
     if n != "1":
@@ -1681,6 +1684,69 @@ def rank_up(m: re.Match) -> str:
 
 
 SPELL_TEMPLATES += [(RANK_UP, rank_up)]
+# Attaching cards to an Xyz Monster as material (`More.stack`, `Stack`; `Duel.Overlay`): "Target 1 "Time Thief" Xyz
+# Monster you control; attach 1 "Time Thief" card from your hand or Deck to it as material." The target is looked at
+# again on resolution (`IsRelateToEffect`, face-up, `IsImmuneToEffect`). What is attached:
+# * "this card" of a Spell or Trap: `CancelToGrave` and `Duel.Overlay` (`Under.me`, `Card.hangs`): Overlay Regen; in the
+#   GY, this card there (`Under.grave`, `GraveFx.stay`): Xyz Agent;
+# * cards of the hand or the Deck that are chosen on resolution and must be there when the effect is activated
+#   (`Under.pick`): Numbers Overlay Boost, Bug Matrix, Time Thief Flyback; "1 card from your opponent's GY"
+#   (`Under.foeGrave`), not a target.
+STACK_ON = (rf"[Tt]arget 1 (?:face-up )?(?P<so>other )?(?P<sf>{WHO_RE})?Xyz Monster (?P<sw>you control|on the field)"
+            r"(?P<sn> (?:that has|with) no (?:Xyz )?[Mm]aterials?)?; attach ")
+STACK_AS = r" to (?:it|that (?:face-up )?(?:Xyz )?[Mm]onster),? as (?:an )?(?:Xyz )?[Mm]aterials?\."
+STACK_ME = STACK_ON + r"this card(?: from the (?:GY|Graveyard))?" + STACK_AS
+STACK = (STACK_ON + r"(?:(?P<sa>\d+) (?P<sc>[^;]+?) from your (?P<sh>hand or Deck|hand|Deck)|1 card from your "
+         r"opponent's (?:GY|Graveyard))" + STACK_AS)
+
+
+def stack(m: re.Match, what: str = "") -> str:
+    """The `Effect.more` of STACK, or of STACK_ME with what `Under` it is (`what`)."""
+    extra = ({"side": "some .mine"} if m["sw"] == "you control" else {}) | {"type": "some .xyz"} \
+        | ({"others": "true"} if m["so"] else {}) | ({"noMats": "true"} if m["sn"] else {})
+    if not what and m["sa"]:
+        f, where = cost_filter(m["sc"]), {"hand": "", "Deck": " false true", "hand or Deck": " true true"}[m["sh"]]
+        if "Deck" in m["sh"] and m["sa"] != "1":
+            raise Unsupported(m[0])
+        what = f"(.pick {f}" + (f" {m['sa']}" if where or m["sa"] != "1" else "") + where + ")"
+    return f".more (.stack {{ f := {boost_filter(m['sf'] or '', **extra)}, what := {what or '.foeGrave'} }})"
+
+
+# A face-up monster itself (`Under.field`: its own materials go to the GY by the rules, `Duel.SendtoGrave(og,
+# REASON_RULE)`): Xyz Import targets one monster of each player (`Stack.pairs`); its script compares the ATK only on
+# activation, and looks at the controllers again on resolution. The material on a monster of the opponent
+# (`Under.steal`, not a target): Overlay Eater, Xyz Revenge.
+STEAL = r"1 Xyz Material from a monster your opponent controls and attach it to "
+STACK_FOE = (r"Target 1 Xyz Monster you control and 1 monster your opponent controls with ATK less than or equal to "
+             r"it; attach that opponent's monster to your monster as material\.")
+SPELL_TEMPLATES += [
+    (STACK_ME, lambda m: stack(m, ".me")),
+    (STACK, stack),
+    (STACK_FOE, lambda m: ".more (.stack { f := { side := some .mine, type := some .xyz }, "
+     "what := .field { side := some .opp } })"),
+]
+# Detaching materials by an effect (`More.strip`, `Strip`; `Duel.RemoveOverlayCard` or a choice among the overlay
+# cards), of any monster that has one, a face-down one too: Space Cyclone, Xyz Gift ("from a monster you control" in
+# the text, from any of them in its script)
+STRIP_ANY = ".more (.strip { f := { faceDown := true } })"
+STRIP_MINE = "{ side := some .mine, faceDown := true }"
+SPELL_TEMPLATES += [
+    (r"Detach 1 Xyz Material from a monster\.", lambda m: STRIP_ANY),
+    (r"Detach (\d) Xyz Materials from a monster you control\.",
+     lambda m: f".more (.strip {{ f := {STRIP_MINE}, n := {m[1]} }})"),
+]
+# The same as a cost (`Cost.detach`: `Duel.RemoveOverlayCard(tp,1,0,1,1,REASON_COST)`): Xyz Energy, Utopian Aura
+# (the face-up Xyz Monsters at resolution, `Ward`; the script needs one when it is activated)
+SPELL_TEMPLATES += [
+    (r"Detach (\d) Xyz Material you control to target 1 face-up monster your opponent controls; destroy that target\.",
+     lambda m: (".destroyMonster { side := some .opp }", f".detach {m[1]}")),
+]
+TRAP_TEMPLATES += [
+    (r"Detach (\d) material from a monster you control; face-up Xyz Monsters you currently control cannot be destroyed "
+     r"by card effects until the end of this turn\.",
+     lambda m: (".free", ".ward (.now { type := some .xyz }) [{ destroy := true }]",
+                f".detach {m[1]}")),
+]
 # "You can detach 1 material from this card; Special Summon from your Extra Deck, 1 "The Phantom Knights", "Raidraptor",
 # or "Xyz Dragon" Xyz Monster that is 1 Rank higher or lower than this card, by using this face-up card you control as
 # material, but destroy it during your opponent's next End Phase (this is treated as an Xyz Summon, transfer this card's
@@ -3606,6 +3672,9 @@ MONSTER_TRIGGER_TEMPLATES = [
     # resolution the `TrigEffect.destroyFoe`). Sasuke Samurai: `d:IsFacedown() and d:IsDefensePos()`, destroyed if
     # `d:IsRelateToBattle()`; Ninja Grandmaster Sasuke and Zubaba Knight: a face-up Defense Position target, Battlin'
     # Boxer Rabbit Puncher: a Defense Position one, all three destroyed if `d:IsRelateToBattle() and d:IsDefensePos()`.
+    # Downerd Magician: mandatory, with no material left it still activates and does nothing (`State.stripAim`)
+    (r"If this card battles, after damage calculation: Detach 1 material from this card\.",
+     lambda m: trig("(.clash .after none)", ".more (.strip { on := .me })")),
     # Nanobreaker: a face-up Level 3 or lower target (`d:IsFaceup() and d:IsLevelBelow(3)` on activation and on
     # resolution; Xyz and Link Monsters have no Level). All mandatory.
     (r"At the start of the Damage Step, if this card attack(?:s|ed) a (face-up |face-down )?Defense Position monster: "
@@ -5758,6 +5827,13 @@ IGN_DOES = [
     # Zoodiac Broadbull (`IsSummonableCard`: `SpecCond.summonable`)
     (rf"add 1 ({RACES_RE}(?:-Type)?) monster, that can be Normal Summoned/Set, from your Deck to your hand\.",
      lambda m: f".trig (.search {card_filter(m[1].replace('-Type', ''), only='some .summonable')} false)"),
+    # Cyber Dragon Infinity: a face-up Attack Position monster of either player, not this card (`Stack.on`)
+    (r"target 1 face-up Attack Position monster on the field; attach it to this card as material\.",
+     lambda m: ".trig (.more (.stack { what := .field { defense := some false, others := true }, on := .me }))"),
+    # Kurivolt, Overlay Owl
+    (r"target 1 Xyz Monster that has material; detach 1 material from it\.",
+     lambda m: ".trig (.more (.strip { f := { type := some .xyz, mats := true }, on := .aim }))"),
+    (r"detach 1 Xyz Material from a monster on the field\.", lambda m: f".trig ({STRIP_ANY})"),
     # Cyber Kirin: EFFECT_CHANGE_DAMAGE of the damage by effects only
     (r"make any effect damage you take this turn 0\.",
      lambda m: ".trig (.relief { hurt := some { battle := false } })"),
@@ -6059,6 +6135,8 @@ QUICK_DOES = [
      lambda m: ".destroyCard { " + ", ".join(["side := some .opp"] * m["sd"].startswith("your")
                                              + ["faceDown := false"] * bool(m["up"])) + " }"),
     (MUTE, mute_target),
+    # Time Thief Perpetua
+    (STACK, stack),
     # Vallon, the Super Psy Skyblaster
     (rf"target 1 {HIDE_WHO}; change (?:it|that target) {HIDE_TO}\.", lambda m: hide(f=hide_filter(m))),
     (rf"Special Summon 1 {TRIG_LEVEL}{TRIG_WHO}monster{TRIG_STAT} from your (?P<src>hand or Deck|hand|Deck){TRIG_POS}"
@@ -6365,6 +6443,9 @@ def chain_cost(text: str, ch: dict) -> str:
         return hand_cost(m[1], m[2])
     if m := re.fullmatch(r"Pay (\d+) LP", text):
         return f".payLP {m[1]}"
+    # Xyz Block
+    if m := re.fullmatch(r"Detach (\d) Xyz Material from a monster you control", text):
+        return f".detach {m[1]}"
     # Reflecting Hieratic Seal, Golden Land Forever! ("Tribute 1 monster" can Tribute a face-down one)
     if m := re.fullmatch(r"(Tribute 1 .+)", text):
         return sum_cost(re.fullmatch(SUM_COST, m[1]), 1)
@@ -9426,7 +9507,8 @@ GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False)
               "When an opponent's monster declares an attack": ("(.attack false)", False),
               "During your opponent's turn": (".free", False)}
 GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".graves ", ".search ", ".dump ", ".reborn ",
-                 ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ", ".fusion ", ".fromExtra ")
+                 ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ", ".fusion ", ".fromExtra ",
+                 ".more ")
 
 
 def gy_who(what: str, exc: str | None = None) -> str:
@@ -9452,6 +9534,11 @@ GRAVE_TEMPLATES = [
     (r'Target 1 "([^"]+)" monster you control; that monster you control cannot be destroyed by battle this turn\.',
      lambda m: ".ward (.one " + series_monsters(m[1]).removesuffix(" }") + ", side := some .mine } false) "
      "[{ battle := true }]"),
+    # Xyz Agent, Galaxy-Eyes Cloudragon, Lyrilusc - Celestine Wagtail: this card in the GY (`GraveFx.stay`)
+    (STACK_ME, lambda m: stack(m, ".grave")),
+    # Overlay Eater: the material and the monster are both chosen on resolution (`Whose.free`)
+    ("Take " + STEAL + r"an Xyz Monster you control as Xyz Material\.",
+     lambda m: ".more (.stack { f := { side := some .mine, type := some .xyz }, what := .steal, on := .free })"),
     # Starry Knight Rayel
     (rf'Target 1 ("[^"]+") monster in your (?:GY|Graveyard), except "([^"]+)"; Special Summon it\.',
      lambda m: f".reborn true {card_filter(m[1], **{'except': '[' + name_zh(m[2]) + ']'})}"),
@@ -9539,7 +9626,8 @@ GRAVE_IF = [
     # Laval Lakeside Lady (`GetClassCount(Card.GetCode)`)
     (rf'If this card is in your {GY_RE} and you have (\d+) or more ("[^"]+") monsters with different names in your '
      rf"{GY_RE}", lambda m: f".grave {strict_filter(m[2])} {m[1]}"),
-    (rf"(?:(?:During your Main Phase, i|I)f this card is in your {GY_RE}|During your Main Phase)", lambda m: None),
+    (rf"(?:(?:During your Main Phase, i|I)f this card is in (?:your|the) {GY_RE}|During your Main Phase)",
+     lambda m: None),
 ]
 # What is paid (`Cost`, other `GraveFx` fields; `other`: the name of the card itself). Either the card banishes itself,
 # maybe with another cost, or it stays in the GY and only another cost is paid (`GraveFx.stay`).
@@ -9567,6 +9655,8 @@ GRAVE_PAY = [
     # Destruction Swordsman Fusion (`Duel.DiscardHand` without REASON_DISCARD)
     (rf"send (\d+) cards? from your hand to the {GY_RE}; (?=add this card to your hand)",
      lambda m: (f".discard {m[1]}", {"send": True, "stay": True})),
+    # Xyz Agent: no cost, the effect attaches the card itself
+    (r"(?=target 1 [^;]+; attach this card )", lambda m: (None, {"stay": True})),
     # Metalfoes Fusion: no cost, the effect shuffles the card itself (`Effect.selfRef`)
     (r"(?=shuffle it into the Deck, then draw \d+ cards?\.)", lambda m: (None, {"stay": True})),
     # Adamancipator Mates
@@ -9587,6 +9677,8 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
     for end, fields in ((f' You can only use this effect of "{en}" once per turn.', {"once": True}),
                         (f' You can only use the effect of "{en}" once per turn.', {"once": True}),
                         (f' You can only use each effect of "{en}" once per turn.', {"once": True, "apart": st}),
+                        (f' You can only use this effect of "{en}" once per Duel.', {"once": True}),
+                        (f' You can only use the effect of "{en}" once per Duel.', {"once": True}),
                         (f' You can only use 1 "{en}" effect per turn, and only once that turn.', {"share": True}),
                         ("", {})):
         if text.endswith(end):
@@ -10249,6 +10341,8 @@ RISE_COSTS = [
      lambda m: f".banishGY {m['n']} {cost_filter(re.sub(r'Tuners?$', 'Tuner monster', m['what']))}", False),
     (r"place (?P<n>\d+) cards? from your hand on the top of the Deck",
      lambda m: f".bottom {m['n']} {{ sort := .any }} true", False),
+    # Time Thief Winder
+    (r"detach 1 material from an Xyz Monster you control", lambda m: ".detach 1", False),
 ]
 # The effect after the Summon, on 1 monster chosen on activation (`Effect.pump`): T.G. Gear Zombie, Gouki Headbatt
 # ("and if you do"; both scripts change the ATK only after a Special Summon)
@@ -10280,6 +10374,11 @@ RISE_OTHERS = [
      lambda m: {"effect": ".bounce { monsters := false, side := some .opp, faceDown := false }", "first": True}),
     (rf"{RISE_IF}You can send the top card of your Deck to the {RISE_GY}, and if you do, Special Summon this card\.",
      lambda m: {"effect": ".mill 1 0 true", "first": True}),
+    # Battlin' Boxer Shadow; Goblin Biker Dugg Charger, Goblin Biker Mean Merciless
+    (rf"{RISE_IF}You can detach 1 (?:Xyz )?[Mm]aterial from (?:an? (?P<aim>\"[^\"]+\") Xyz Monster you control|"
+     rf"a monster on either field), and if you do, {RISE_SELF}(?P<ban>, but banish it when it leaves the field)?\.",
+     lambda m: {"effect": ".more (.strip { f := " + (series_monsters(m["aim"].strip('"')).removesuffix(" }")
+                + ", side := some .mine }" if m["aim"] else "{ faceDown := true }") + " })", "first": True}),
 ]
 RISE_RE = (rf"{RISE_IF}[Yy]ou can "
            rf"(?:(?P<cost>(?!target )[^;:]+?)(?:; |: |, then (?=target 1 )| to (?=Special Summon this)))?"
@@ -10474,6 +10573,7 @@ def rise_pump(f: str, m: re.Match) -> str:
 def rise_match(sent: str) -> dict | None:
     """The fields of the `Rise` of the text `sent` (without "once"), or None."""
     sent = re.sub("^" + RISE_WHILE, r"If this card is in your \2 and \1: ", sent)
+    sent = re.sub("^During your Main Phase, if this card is in your ", "If this card is in your ", sent)
     for pat, other in [(RISE_RE, None), *RISE_OTHERS]:
         m = template_re(pat).fullmatch(sent)
         if m:
@@ -10906,6 +11006,8 @@ def rise_cost_zh(r: dict) -> str:
         return f"解放 {m[1]} 只 `{m[2]}`"
     if m := re.fullmatch(r"\.payLP (\d+)", cost):
         return f"支付 {m[1]} 基本分"
+    if m := re.fullmatch(r"\.detach (\d+)", cost):
+        return f"取除自己场上的怪兽的 {m[1]} 个超量素材"
     m = re.fullmatch(r"\.(discard|banishGY|bottom) (\d+)(?: (\{.*?\}))?(?: true)?", cost)
     if not m:
         return ""
@@ -11465,6 +11567,14 @@ FOLLOWS = [
                     **({"ifs": "[{ foe := true, faceDown := true }]"} if m["if"] else {}))),
     (r", then you can apply (?:this|the following) effect\.\s*● Fusion Summon 1 (?P<fu>[^●.]+)",
      lambda m: pick(f"({fuse(m['fu'] + '.')})", may=True)),
+    # Rank-Up-Magic Barian's Force, Xyz Revenge: the material of a monster the opponent controls, if there is one
+    (r", then(?:, if possible,)? detach " + STEAL + r"(?:the Summoned monster|that monster as an Xyz Material)",
+     lambda m: pick("(.more (.stack { what := .steal, on := .free }))")),
+    # Xyz Gift: `Duel.IsPlayerCanDraw(tp,2)` on activation; it draws only if 2 materials were detached
+    (r"(?<=from a monster you control) and draw (\d+) cards", lambda m: (f".fx (.draw {m[1]})", {"deck": m[1]})),
+    # Kurivolt: a free zone and the monster in the Deck on activation
+    (r'(?<=detach 1 material from it), and if you do, Special Summon 1 "([^"]+)" from your Deck',
+     lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", seek=name_filter(m[1]), room="true")),
     # Nimble Sunfish
     (r'\. Then, you can Special Summon 1 "([^"]+)" from your Deck',
      lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", may=True)),
@@ -11481,9 +11591,11 @@ def did_of(effect: str) -> str:
     """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, cards
     came from the Deck, a card was sent from the Deck to the GY, the target is in the GY, or cards of the GY were
     returned."""
+    if ".more (.strip " in effect:
+        return "stripped"
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
-                       ("landed", ("reborn", "summonCard", "fusion")), ("returned", ("graves",)),
+                       ("landed", ("reborn", "summonCard", "fusion", "fromExtra")), ("returned", ("graves",)),
                        ("drew", ("search", "draw")), ("picked", ("dump",)), ("turned", ("repos",)),
                        ("buried", ("sendMonster",)),
                        ("always", ("negateActivation",))):
@@ -11582,7 +11694,8 @@ def plain_text(en: str) -> str:
     Mysterious Puppeteer: '(This card is not treated as a "Puppet" card.)' only says what it is not (the archetypes come
     from the data). Gravekeeper's Stele, Rite of Spirit, Gravekeeper's Headman: Necrovalley is not in the model, so
     what it cannot negate does
-    not matter."""
+    not matter. Xyz Revenge has "Xyz monster in your Graveyard"."""
+    en = en.replace("Xyz monster in your", "Xyz Monster in your")
     en = re.sub(r" (?:This effect cannot be negated by the effect of|This effect is unaffected by|This card's "
                 r'activation and effect are unaffected by) "Necrovalley"\.$', "", en)
     return re.sub(r'^\(This card is not treated as an? "[^"]+" card\.\)\s+', "",
@@ -12038,6 +12151,13 @@ def hand_playable(classify):
     return f
 
 
+def ends(g: dict) -> bool:
+    """Whether the ignition effect `g` cannot be activated without end. One without a cost that is not once per turn
+    uses `Player.effectsLeft` each time (`IgnAbility.bounded`): Honest, which leaves the field, and Kurivolt, which
+    detaches a material each time."""
+    return g["once"] or g["cost"] != ".none" or "me := true" in g["effect"] or ".more (.strip " in g["effect"]
+
+
 @hand_playable
 @or_mated
 @or_kind
@@ -12311,16 +12431,19 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         g = ignition_of(rest)
         if g:
             g = dict(g, nameOnce=hard, oath=oath, send=send_cost(rest, g["cost"]))
-            # An effect without a cost that is not once per turn uses `Player.effectsLeft` each time
-            # (`IgnAbility.bounded`): only Honest, which leaves the field.
-            return ([], None, None, g, None) \
-                if g["once"] or hard or g["cost"] != ".none" or "me := true" in g["effect"] else None
+            return ([], None, None, g, None) if hard or ends(g) else None
         q = match_template(QUICK_TEMPLATES, text)
         if q:
             return [], None, None, None, dict(q, nameOnce=hard)
         both = trigger_and_ignition(c, text, hard)
         if both:
             return both[0], None, both[1], both[2], None
+        # Keyword sentences after an ignition effect: Kurivolt
+        for k in range(1, len(sents)):
+            kws = [keyword_of(x) for x in sents[k:]]
+            g = ignition_of(rest := " ".join(sents[:k])) if all(kws) and not hard and screen_ok(c, kws) else None
+            if g and ends(g):
+                return kws, None, None, dict(g, send=send_cost(rest, g["cost"])), None
         # Keyword sentences before a quick effect (Cat Shark) or before an ignition effect once per turn by the card's
         # name (Pilgrim Reaper)
         for k in range(1, len(sents)):
@@ -12760,6 +12883,11 @@ def field_cond(x: str, no_hand: bool = False) -> tuple[str, str, str]:
     # The Sky Strikers: `GetSequence()<5`, face-down ones too (`Control.emz`)
     if x == "you control no monsters in your Main Monster Zone":
         return ("ctl", ", ifControl := [{ faceDown := true, no := true, emz := some false }]", "自己的主要怪兽区没有怪兽")
+    # Xyz Revenge: `c:IsFaceup() and c:GetOverlayCount()>0` (only an Xyz Monster has any)
+    if re.fullmatch(r"your opponent controls a face-up (?:Xyz Monster|«how some \.xyz» monster) that has Xyz Material",
+                    x):
+        return ("ctl", ", ifControl := [{ filter := { how := some .xyz }, foe := true, mats := true }]",
+                "对方场上有持有超量素材的表侧表示的超量怪兽")
     hand = no_hand and x.endswith(" and have no cards in your hand")
     x = x.removesuffix(" and have no cards in your hand") if hand else x
     if m := re.fullmatch(r"you control (?:both )?(.+)", x):
@@ -12917,6 +13045,27 @@ def treated_as(c: dict) -> dict | None:
     return dict(c, text=dict(c["text"], en=text[m.end():])) if m and m[1] in c.get("archetypes", []) else None
 
 
+# "..., and if you do, attach this card to it as (additional) material": the card itself becomes the material of the
+# monster its effect Special Summons (`Card.hangs`, `State.hangsOn`: `Card.CancelToGrave`, `Duel.Overlay`). Xyz Reborn,
+# The Phantom Knights' Rank-Up-Magic Launch
+HUNG_RE = r", and if you do, attach this card to it as (?:additional )?material(?=\.)"
+
+
+def or_hung(classify):
+    """`classify`, and a Spell or Trap that attaches itself to the monster it Summons (HUNG_RE) without these words,
+    with `hangs`; so is one whose effect attaches it to its target (`Under.me`)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        text = c.get("text", {}).get("en", "")
+        if len(re.findall(HUNG_RE, text)) == 1:
+            r = classify(dict(c, text=dict(c["text"], en=re.sub(HUNG_RE, "", text))))
+            return dict(r, hangs=True) if r and r["effect"].startswith((".reborn ", ".fromExtra ")) else None
+        r = classify(c)
+        return dict(r, hangs=True) if r and "what := .me }" in r["effect"] else r
+    return f
+
+
+@or_hung
 @or_kind
 @or_reworded
 @or_followed
@@ -13005,6 +13154,7 @@ ATTACK_CONDS = [
 ]
 
 
+@or_hung
 @or_kind
 @or_reworded
 @or_followed
@@ -13504,6 +13654,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (", usedUp := true" if r["once"] and not r.get("grave") and used_up(c) else "")
                 + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "")
                 + (", keepsTarget := true" if r.get("keepsTarget") else "")
+                + (", hangs := true" if r.get("hangs") else "")
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "")
                 + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
@@ -13535,7 +13686,8 @@ def effects_zh(r: dict) -> str:
         "<br>".join(("或 " if i else "") + f"`{e}`" for i, e in enumerate([r["effect"]] + r.get("alt", []))) + \
         (f"（{limit_zh(r['limit'])}）" if r.get("limit") else "") + \
         ("（处理完之后，对方这回合不受伤害）" if r.get("mercy") else "") + \
-        ("（攻击对象转移为那只怪兽，马上进行伤害计算）" if r.get("lure") else "") + follow_zh(r.get("follow"))
+        ("（攻击对象转移为那只怪兽，马上进行伤害计算）" if r.get("lure") else "") + \
+        ("（处理完之后，这张卡自己成为那只怪兽的超量素材）" if r.get("hangs") else "") + follow_zh(r.get("follow"))
 
 
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,

@@ -1316,7 +1316,95 @@ theorem State.ZonesOk.sendMonster {s : State} {who : Side} {g : Send} {r : Optio
         · exact h
     · exact h
 
-/-- 结算时再选卡的效果（`State.more`）只动手卡、卡组、墓地，或者破坏场上的 1 张卡 -/
+/-- 取除超量素材：超量怪兽还在原来的位置，素材去墓地 -/
+theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List Nat} (h : s.ZonesOk) :
+    (s.detachMats who i ds).ZonesOk := by
+  have h1 := State.ZonesOk.updateAt (who := who) (i := i) (f := Monster.dropMats ds) (fun _ => rfl) h
+  unfold State.detachMats
+  split
+  · exact h1.same fun side => by cases who <;> cases side <;> exact ⟨rfl, rfl⟩
+  · exact h
+
+/-- 取除几只怪兽的超量素材（`State.stripMats`） -/
+theorem State.ZonesOk.stripMats {s : State} {who : Side} {ks : List Nat} (h : s.ZonesOk) :
+    (s.stripMats who ks).ZonesOk :=
+  State.stripMats_ind (P := State.ZonesOk) s who ks h fun _ _ _ ht => ht.detachMats
+
+/-- 怪兽得到超量素材（`State.layOn`）：怪兽还在原来的位置 -/
+theorem State.ZonesOk.layOn {s : State} {id : Nat} {cs : List (Card × Side)} (h : s.ZonesOk) :
+    (s.layOn id cs).ZonesOk := by
+  unfold State.layOn
+  split
+  · rename_i w _ _
+    have h1 := State.ZonesOk.updateAt (who := w) (i := (s.player w).monsters.findIdx (·.id == id))
+      (f := Monster.addMats (cs.map fun c => (c.1.layer, c.2 != w))) (fun _ => rfl) h
+    exact h1.same fun side => by cases w <;> cases side <;> exact ⟨rfl, rfl⟩
+  · exact h
+
+/-- 场上的怪兽成为超量素材（`State.sinkUnder`）：它离场，连着它的卡送去墓地 -/
+theorem State.ZonesOk.sinkUnder {s : State} {id : Nat} {side : Side} {m : Monster} (hm : m ∈ (s.player side).monsters)
+    (h : s.ZonesOk) : (s.sinkUnder id side m).ZonesOk := by
+  unfold State.sinkUnder
+  refine State.ZonesOk.layOn ?_
+  have hids : ∀ y ∈ ((s.player side).monsters.filter (·.id == m.id)).map Monster.id, y = m.id := by
+    intro y hy
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hy
+    simpa using (List.mem_filter.1 hx).2
+  have hmem : m.id ∈ ((s.player side).monsters.filter (·.id == m.id)).map Monster.id :=
+    List.mem_map.2 ⟨m, List.mem_filter.2 ⟨hm, by simp⟩, rfl⟩
+  rw [← SetCard.attachedTo_same hmem hids]
+  refine State.ZonesOk.detachGone (side := side) (pred := (·.id == m.id))
+    (State.ZonesOk.releaseWith (ids := [m.id]) (b := true) (off := s.auraOff) h) (fun side' => ?_) (fun side' => ?_) ?_
+  · cases side <;> cases side' <;> rfl
+  · cases side <;> cases side' <;> rfl
+  · rw [State.releaseWith_monsters]
+
+/-- 把卡变成超量素材的效果（`State.stack`）之后格子还是合法的 -/
+theorem State.ZonesOk.stack {s : State} (who : Side) (k : Stack) (r : Option Ref) (x : Option Source) (h : s.ZonesOk) :
+    (s.stack who k r x).ZonesOk := by
+  have hp : ∀ (side : Side) (f : Player → Player), (∀ p, (f p).monsters = p.monsters) →
+      (∀ p, (f p).spellTraps = p.spellTraps) → (s.modifyPlayer side f).ZonesOk :=
+    fun side f hm hs => State.ZonesOk.modifyPlayer hm hs h
+  unfold State.stack
+  split
+  · split
+    · exact h
+    · split
+      · split
+        · refine State.ZonesOk.layOn (State.ZonesOk.noteGrave ?_)
+          exact hp _ _ (fun _ => rfl) (fun _ => rfl)
+        · exact h
+      · split
+        · rename_i hy
+          split
+          · exact h.sinkUnder (State.findMon_mem hy)
+          · exact h
+        · exact h
+      · split
+        · rename_i hy
+          split
+          · exact h.sinkUnder (State.findMon_mem hy)
+          · exact h
+        · exact h
+      · refine State.ZonesOk.layOn ?_
+        exact hp _ _ (fun _ => rfl) (fun _ => rfl)
+      · split
+        · refine State.ZonesOk.layOn ?_
+          exact hp _ _ (fun _ => rfl) (fun _ => rfl)
+        · exact h
+      · split
+        · refine State.ZonesOk.layOn (State.ZonesOk.noteGrave ?_)
+          exact hp _ _ (fun _ => rfl) (fun _ => rfl)
+        · exact h
+      · dsimp only
+        split
+        · refine State.ZonesOk.layOn ?_
+          exact State.ZonesOk.updateAt (fun _ => rfl) h
+        · exact h
+      · exact h
+  · exact h
+
+/-- 结算时再选卡的效果（`State.more`）只动手卡、卡组、墓地，超量素材，或者破坏场上的 1 张卡 -/
 theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) (x : Option Source) (h : s.ZonesOk) :
     (s.more who m r x).ZonesOk := by
   unfold State.more
@@ -1336,6 +1424,8 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
     · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h.removeMonsters.removeMonsters.missTiming
     · exact h.removeMonsters.removeMonsters
   · exact h.removeSpellTraps.removeSpellTraps
+  · exact h.stack who _ _ x
+  · exact h.stripMats.stripMats
   · exact h
 
 set_option maxHeartbeats 1000000 in
@@ -1858,6 +1948,15 @@ theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option 
         simp [this, hc]
     · exact h1.field side
 
+/-- 不留在场上的卡处理完（`State.endLink`） -/
+theorem State.ZonesOk.endLink {t s : State} {l : Link} (h : t.ZonesOk) : (t.endLink s l).ZonesOk := by
+  unfold State.endLink
+  split
+  · split
+    · exact h.layOn
+    · exact State.ZonesOk.finishLink h
+  · exact h
+
 theorem State.ZonesOk.settle {t s : State} {l : Link} (h : t.ZonesOk) : (t.settle s l).ZonesOk := by
   unfold State.settle
   split
@@ -1868,7 +1967,7 @@ theorem State.ZonesOk.settle {t s : State} {l : Link} (h : t.ZonesOk) : (t.settl
         · exact State.ZonesOk.grab (State.ZonesOk.place h (State.attachTo_onField ha))
         · exact State.ZonesOk.place h (State.attachTo_onField ha)
       · exact State.ZonesOk.finishLink h
-    · exact State.ZonesOk.finishLink h
+    · exact State.ZonesOk.endLink h
   · exact h
 
 /-- 结算时被无效的陷阱卡：永续陷阱留在场上（不连着怪兽），别的送去墓地 -/
@@ -2545,6 +2644,7 @@ theorem State.ZonesOk.payTributes {s : State} {who : Side} {c : Cost} {d : List 
   | tribute n f a b => exact State.ZonesOk.payCost (fun _ => rfl) h
   | sendST n f u m => exact State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h)
   | pick k => exact State.ZonesOk.payPick h
+  | detach n => exact h.stripMats
   | _ => exact h
 
 theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
@@ -2567,15 +2667,6 @@ theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t 
             exact State.ZonesOk.players (State.ZonesOk.payTributes (State.ZonesOk.modifyPlayer'
               (fun p => (Player.payFor_zones p _ _ _ _).2) (fun p => (Player.payFor_zones p _ _ _ _).1) h)) rfl rfl
       · contradiction
-
-/-- 取除超量素材：超量怪兽还在原来的位置，素材去墓地 -/
-theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List Nat} (h : s.ZonesOk) :
-    (s.detachMats who i ds).ZonesOk := by
-  have h1 := State.ZonesOk.updateAt (who := who) (i := i) (f := Monster.dropMats ds) (fun _ => rfl) h
-  unfold State.detachMats
-  split
-  · exact h1.same fun side => by cases who <;> cases side <;> exact ⟨rfl, rfl⟩
-  · exact h
 
 /-- 用掉「会让局面变大的效果」的次数，场上的卡不变 -/
 theorem State.ZonesOk.spend {s : State} {side : Side} {n : Nat} (h : s.ZonesOk) :
