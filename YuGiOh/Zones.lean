@@ -3087,11 +3087,14 @@ theorem State.ZonesOk.payPend {s : State} (h : s.ZonesOk) (q : Pend) :
   | some x =>
     have h2 := State.ZonesOk.modifyPlayer (side := q.who) (Cost.pay_monsters x.rise.cost [])
       (Cost.pay_spellTraps x.rise.cost []) h1
+    have h3 := State.ZonesOk.modifyPlayer (side := q.who) (f := fun p => p.swearOath x.rise.vow) (fun _ => rfl)
+      (fun _ => rfl) h2
     have e : s.modifyPlayer q.who (·.payPend q) =
-        (s.modifyPlayer q.who fun p => (p.wear q.base).spend q.units).modifyPlayer q.who (x.rise.cost.pay []) := by
+        ((s.modifyPlayer q.who fun p => (p.wear q.base).spend q.units).modifyPlayer q.who
+          (x.rise.cost.pay [])).modifyPlayer q.who (fun p => p.swearOath x.rise.vow) := by
       cases q.who <;> simp only [State.modifyPlayer, Player.payPend, hq]
     rw [e]
-    exact h2
+    exact h3
 
 /-- 支付诱发的效果的代价（`State.payFee`）之后格子还是合法的 -/
 theorem State.ZonesOk.payFee {s : State} (h : s.ZonesOk) (q : Pend) (cs : List Nat) : (s.payFee q cs).ZonesOk := by

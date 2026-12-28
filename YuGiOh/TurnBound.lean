@@ -5720,16 +5720,16 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   have h2 := State.missTiming_core s
   generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
   have h3 := State.regrip_core (State.addPending (State.followed
-    ((q.1.lured s.nextId l).notice
-      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s)).forget
+    ((q.1.lured s.nextId l).notice (l.told (s.doerCard l)
+      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))).forget
       s neg pos l) l.after) false
   have h6 := State.followed_core
-    ((q.1.lured s.nextId l).notice
-      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s)).forget s neg pos l
+    ((q.1.lured s.nextId l).notice (l.told (s.doerCard l)
+      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))).forget s neg pos l
   rw [State.addPending_core] at h3
   rw [State.forget_core] at h6
-  have h4 := State.notice_core (q.1.lured s.nextId l)
-    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s)
+  have h4 := State.notice_core (q.1.lured s.nextId l) (l.told (s.doerCard l)
+    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s))
   have h5 := State.lured_core q.1 s.nextId l
   dsimp only
   rw [State.silence_core, State.stopAttack_core]
@@ -6567,6 +6567,7 @@ theorem Player.payPend_effectsLeft (p : Player) (q : Pend) :
       cases c with
       | pick k => exact (k.payRest_fields _ _ r).2.2
       | _ => first | rfl | simp only [Cost.pay, Player.mill]
+    show (x.rise.cost.pay [] ((p.wear q.base).spend q.units)).effectsLeft = _
     rw [h]
     exact congrArg (· - q.units) (Player.wear_effectsLeft _ _)
   · exact congrArg (· - q.units) (Player.wear_effectsLeft _ _)
@@ -6582,6 +6583,8 @@ theorem State.payPend_core (s : State) (q : Pend) (h : q.units ≤ (s.player q.w
   split
   · rename_i x _
     have := Cost.pay_weight x.rise.cost [] (((s.player q.who).wear q.base).spend q.units)
+    have h2 : ∀ (p : Player) (o : Oath), (p.swearOath o).weight = p.weight := fun _ _ => rfl
+    rw [h2]
     omega
   · omega
 
@@ -8903,7 +8906,7 @@ theorem State.toll_ind {P : State → Prop} (t s : State) (a : Action) (h0 : P t
     (h : ∀ u p, P u → P (u.tollOne p)) : P (t.toll s a) := by
   unfold State.toll
   split
-  · generalize (t.tollNews s a.detachWhy).flatMap (fun h => t.burialNotices .mine h ++ t.burialNotices .opp h) = ps
+  · generalize (t.tollNews s a.detachWhy).flatMap t.notices = ps
     induction ps generalizing t with
     | nil => exact h0
     | cons p ps ih => exact ih (t.tollOne p) (h t p h0)

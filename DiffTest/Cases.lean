@@ -139,8 +139,9 @@ def standIns : List Card :=
    Puzzles.theSanctuaryInTheSky, Puzzles.masterHyperion, Puzzles.fossilFusion, Puzzles.gGolemRockHammer,
    Puzzles.sinfulSpoilsOfSubversion, Puzzles.sinfulSpoilsSubdual, Puzzles.diabellzeTheWhiteWitch,
    Puzzles.nekrozOfUnicore, Puzzles.crystronThystvern, Puzzles.houndOfTheTistina, Puzzles.tindangleHound,
-   Puzzles.tearlamentsHavnis, Puzzles.mediusThePure, Puzzles.pinecono, Puzzles.dragonRavine, Puzzles.redEyesFusion,
-   Puzzles.fAAutoNavigator]
+   Puzzles.tearlamentsHavnis, Puzzles.mediusThePure, Puzzles.dragonRavine, Puzzles.redEyesFusion,
+   Puzzles.fAAutoNavigator, Puzzles.salamangreatJackJaguar, Puzzles.mementotlanShleepy,
+   Puzzles.bixiWaterOfTheYangZing, Puzzles.tsuchigumoThePoisonousMayakashi]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

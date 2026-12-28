@@ -8215,10 +8215,11 @@ def flux_who(who: str, **extra: str) -> str:
     who = who.strip()
     fields = []
     if series := re.findall(r'"([^"]+)"', who):
-        if len(series) > 1 or series[0] not in SERIES:
+        # two: Tellarknight Lyran
+        if len(series) > 2 or any(x not in SERIES for x in series):
             raise Unsupported(who)
-        who = re.sub(r'"[^"]+"', "", who)
-        fields.append(f"series := some {json.dumps(series[0], ensure_ascii=False)}")
+        who = re.sub(r'"[^"]+"(?: or "[^"]+")?', "", who)
+        fields += [f"{k} := some {json.dumps(x, ensure_ascii=False)}" for k, x in zip(("series", "orSeries"), series)]
     if races := re.findall(RACE_RE, who):
         fields.insert(0, "races := [" + ", ".join("." + RACE_LEAN[r] for r in races) + "]")
     if attrs := re.findall(ATTR_RE, who):
@@ -8493,6 +8494,11 @@ def flux_lean(d: dict) -> str:
 
 def fluxes_of(sent: str) -> str | None:
     """`fluxes := [...]` of a monster's sentence."""
+    if m := re.fullmatch(r'Each "([^"]+)" you control gains (\d+) ATK/DEF\.', sent):     # Cyber Dragon Vier
+        f = f"{{ names := [{name_zh(m[1])}], side := some .mine }}"
+        k = f"fluxes := [{{ f := {f}, atkUp := {m[2]}, defUp := {m[2]} }}]"
+        KEYWORD_ZH_DYN[k] = f"自己场上表侧表示的 `{f}` 怪兽攻击力·守备力上升 {m[2]}"
+        return k
     try:
         parts = flux_parts(sent, monster=True)
     except Unsupported:
@@ -10321,6 +10327,9 @@ GRAVE_OLD = [
 GY_RE = r"(?:GY|Graveyard)"
 GRAVE_FRESH = rf", except the turn (?:it|this card) was sent (?:there|to the {GY_RE})"
 GRAVE_IF = [
+    # Rose Girl (`Duel.IsExistingMatchingCard(...,LOCATION_MZONE,LOCATION_MZONE,1,nil)`)
+    (rf"If an? ({RACE_RE}) monster is on the field and this card is in your {GY_RE}",
+     lambda m: count_cond(card_filter(m[1]), "myField oppField")),
     # Haunted Shrine
     (r"If you control no monsters", lambda m: ".noMonsters false"),
     # Heroic Envoy
@@ -10363,6 +10372,11 @@ GRAVE_PAY = [
     # Destruction Swordsman Fusion (`Duel.DiscardHand` without REASON_DISCARD)
     (rf"send (\d+) cards? from your hand to the {GY_RE}; (?=add this card to your hand)",
      lambda m: (f".discard {m[1]}", {"send": True, "stay": True})),
+    # Guardragon Garmides (`Duel.SendtoGrave(g,REASON_COST)`)
+    (rf"send 1 (?P<w>{RACE_RE}) monster from your hand to the {GY_RE}; (?=add this card to your hand)",
+     lambda m: (f".discard 1 {card_filter(m['w'])}", {"send": True, "stay": True})),
+    # Rose Girl: no cost
+    (r"(?=add this card to your hand\.)", lambda m: (None, {"stay": True})),
     # Xyz Agent: no cost, the effect attaches the card itself
     (r"(?=target 1 [^;]+; attach this card )", lambda m: (None, {"stay": True})),
     # Metalfoes Fusion: no cost, the effect shuffles the card itself (`Effect.selfRef`)
@@ -10395,7 +10409,9 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
         if text.endswith(end):
             break
     if fields.get("share") and not st:
-        return text, None
+        if not c.get("shared"):
+            return text, None
+        fields["once"] = True       # the self-summon of the card counts it (`Rise.shared`, `State.used`)
     last = sentences(text.removesuffix(end))[-1]
     rest = text.removesuffix(end).removesuffix(last).strip()
     m = re.fullmatch(rf"(?:(?P<if>[^:;]+?)(?P<fresh>{GRAVE_FRESH})?: )?You can (?P<do>.+)", last)
@@ -10457,6 +10473,8 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
         fx["follow"] = lean_follow(half, effect)
     if not rest:
         return "", fx
+    if fields.get("share") and not st:
+        return text, None
     if fields.get("apart") or fields.get("share"):
         rest += f' You can only activate 1 "{en}" per turn.'
     elif end.startswith(" You can only use each effect"):
@@ -10727,6 +10745,19 @@ FIELD_TRIG_WHEN = [
      r"Position monsters)?: ", lambda m: ".foeAttack"),
     # Insect Neglect; Hexatellarknight (EVENT_BE_BATTLE_TARGET)
     (r"(?P<pre>When) your opponent's monster declares an attack: ", lambda m: ".foeAttack"),
+    # Cards sent to the GY or banished (`FieldWhen.sent`, EFFECT_TYPE_TRIGGER_F): Soul Absorption (`#eg*500`: banished
+    # face-down, too), Coffin Seller (EVENT_TO_GRAVE, `c:IsControler(1-tp)`)
+    (rf"{WATCH_EACH} a card\(s\) is banished: (?=Gain \d+ LP for each\.)",
+     lambda m: ".sent { f := { sort := .any }, ban := true, each := true }"),
+    (rf"{WATCH_EACH} a monster\(s\) is sent to your opponent's (?:GY|Graveyard): ",
+     lambda m: ".sent { whose := some .opp }"),
+    # Paralyzing Chain (`IsPreviousControler(1-tp)`)
+    (rf"{WATCH_EACH} a card\(s\) is sent from your opponent's Deck to the (?:GY|Graveyard) by a card effect(?:: |, )",
+     lambda m: ".sent { f := { sort := .any }, «from» := [.deck], how := .effect, held := some .opp }"),
+    # Blessings of the Nile: `rp==1-tp`, `IsReason(REASON_DISCARD)`
+    (rf"{WATCH_EACH} card\(s\) are discarded from your hand to the (?:GY|Graveyard) by the effect of a card controlled "
+     r"by your opponent(?:: |, )",
+     lambda m: ".sent { f := { sort := .any }, «from» := [.hand], how := .foe, held := some .mine, toss := true }"),
     (r'(?P<pre>When) an? (?P<who>"[^"]+") Xyz Monster you control is targeted for an attack: ',
      lambda m: f".targeted {boost_filter(m['who'], type='some .xyz')} none"),
 ]
@@ -10737,6 +10768,7 @@ FIELD_TRIG_DOES = [
      lambda m: tally(m[1], f"face-up {m[2].removeprefix('face-up ')} you control", need=False)),
     (r"(?:You can )?[Dd]raw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
     (r"gain Life Points equal to the damage inflicted\.", lambda m: ".hurtGain"),
+    (r"(?:Gain (\d+) LP for each|increase your Life Points by (\d+) points)\.", lambda m: f".gainLP {m[1] or m[2]}"),
     (r"Send the top card of their Deck to the GY\.", lambda m: ".mill 0 1"),
     (r"You can change all face-down Defense Position monsters you control to face-up Attack Position\.",
      lambda m: ".positions true false { down := some true }"),
@@ -11267,11 +11299,11 @@ RISE_RE = (rf"{RISE_IF}[Yy]ou can "
 # * a cost in LP (Green Baboon, Defender of the Forest);
 # * another effect after the Summon (RISE_ON_DOES, a `TrigEffect`), the limit on Special Summons (RISE_OATH) and
 #   "banish it when it leaves the field".
-RISE_KIND = rf"(?P<kind>(?:{ATTR_RE} )?(?:{RACES_RE} ?)?(?:\"[^\"]+\" ?)?)"
+RISE_KIND = rf"(?P<kind>(?:{ATTR_RE} )?(?:{RACES_RE} ?)?(?:\"[^\"]+\"(?: or \"[^\"]+\")? ?)?)"
 RISE_MON = (r"(?:an?|another|your) (?P<up>face-up )?(?P<dfn>Defense Position )?"
             rf"(?:Level (?P<lv>\d+) (?:or (?P<lvto>higher|lower) )?)?{RISE_KIND}(?P<tuner>Tuner ?)?"
             r"(?P<link>Link )?(?P<xyz>Xyz )?(?:[Mm]onster)?(?:\(s\))?(?P<orig> that was originally (?P<oattr>[A-Z]+))?"
-            r"(?P<where> you control| on the field)?(?:, except \"(?P<exc>[^\"]+)\",?)?")
+            r"(?P<where> you control| on the field| in your possession)?(?:, except \"(?P<exc>[^\"]+)\",?)?")
 RISE_IN = r"(?:hand or (?:GY|Graveyard)|hand|GY|Graveyard)"
 RISE_ON = (r"(?P<pre>When|If) (?P<what>.+?)(?:: |, )[Yy]ou can (?:pay (?P<lp>\d+) LP; )?[Ss]pecial Summon this card"
            rf"(?: from (?:your|the) (?P<from>{RISE_IN}))?"
@@ -11289,12 +11321,47 @@ RISE_LOSS = (("destroyed by battle and sent to the GY", ".battle", True),
              ("destroyed by battle or card effect and sent to the GY", ".destroyed", True),
              ("destroyed by a card effect and sent to the GY", ".effect", True),
              ("destroyed and sent to the GY", ".destroyed", True),
+             ("sent to the GY", ".any", True),
              ("destroyed by battle or card effect", ".destroyed", False),
+             ("destroyed by battle or an opponent's card effect", "(.byFoe true)", False),
              ("destroyed by an opponent's card effect", "(.byFoe false)", False),
              ("destroyed by card effect", ".effect", False), ("destroyed by battle", ".battle", False),
              ("destroyed", ".destroyed", False))
 RISE_LOST = "|".join(x for x, _, _ in RISE_LOSS)
-RISE_ON_WHEN = [
+# Other cards that are sent to the GY or banished, from anywhere (`FieldWhen.sent`, `SentWatch`): EVENT_TO_GRAVE and
+# EVENT_REMOVE. "your GY" is `IsControler(tp)`, "your hand or field" `IsPreviousControler(tp)`.
+SENT_KIND = (rf"(?:(?P<kind>(?:{ATTR_RE} )?(?:{RACES_RE} ?)?(?:\"[^\"]+\" ?)?)monster|(?P<normal>Normal Monster))"
+             r"(?:\(s\))?")
+
+
+def sent_who(m: re.Match) -> str:
+    """The `CardFilter` of SENT_KIND, with the names after "except"."""
+    return strict_filter((m["kind"] or "").strip(), **({"normal": "true"} if m["normal"] else {}), **excepts(m))
+
+
+def sent_watch(f: str, **fields: str) -> str:
+    """The `FieldWhen.sent` with the filter `f`."""
+    fields = ({"f": f} if f != "{}" else {}) | fields
+    return ".sent { " + ", ".join(f"{k} := {v}" for k, v in fields.items()) + " }" if fields else ".sent {}"
+
+
+SENT_WHEN = [
+    # Guardragon Garmides, Salamangreat Gazelle
+    (rf"an? {SENT_KIND} is sent to your (?:GY|Graveyard)(?:,{EXCEPT})?",
+     lambda m: sent_watch(sent_who(m), whose="some .mine")),
+    # Thron the Disciplined Angel: `GetOriginalAttribute()`, `GetOriginalRace()`, from the hand or a Monster Zone of
+    # the player
+    (rf"a monster\(s\) that was originally an? (?P<kind>{ATTR_RE} {RACE_RE})(?P<normal>)(?P<exc>) is sent from your "
+     r"hand or field to the GY",
+     lambda m: sent_watch(strict_filter(m["kind"]), **{"«from»": "[.hand, .field]"}, held="some .mine")),
+    # Ixeep, Omen of the Ghoti (`c:IsFaceup()`)
+    (rf"an? {SENT_KIND} is banished", lambda m: sent_watch(sent_who(m), ban="true", shown="true")),
+    # The Phantom Knights of Torn Scales (`IsPreviousLocation(LOCATION_GRAVE)`; the card itself is not in the GY then)
+    (r'another (?P<kind>"[^"]+") card in your GY is banished',
+     lambda m: sent_watch(strict_filter(m["kind"], sort=".any"), **{"«from»": "[.grave]"}, ban="true",
+                          whose="some .mine")),
+]
+RISE_ON_WHEN = SENT_WHEN + [
     # The player who Summons (`ep==tp`, `c:IsSummonPlayer(tp)`), wherever the monster is (`SumWatch.own`)
     (rf"you {RISE_SUM} Summon {RISE_MON}", lambda m: rise_summon(m, rise_mon(m), own="true")),
     # Synchro Magnet, Stardust Xiaolong: one monster (`eg:GetCount()==1`, `eg:GetFirst()`)
@@ -11310,6 +11377,21 @@ RISE_ON_WHEN = [
     # Whose field the monster is on (`c:IsControler(tp)`)
     (rf"{RISE_MON} is {RISE_SUM} Summoned(?P<to> to (?:your side of the field|your field|your opponent's field))?",
      lambda m: rise_summon(m, rise_mon(m, side="" if not m["to"] else ".opp" if "opponent" in m["to"] else ".mine"))),
+    # Dakki, the Graceful Mayakashi (`IsSummonLocation(LOCATION_EXTRA)`)
+    (rf"{RISE_MON} is (?P<how>Special) Summoned to your field from the Extra Deck",
+     lambda m: rise_summon(m, rise_mon(m, side=".mine"), born="some .extra")),
+    # Tellarknight Lyran
+    (rf"{RISE_MON} is {RISE_SUM} Summoned to your field, except (?P<not>\"[^\"]+\")",
+     lambda m: rise_summon(m, rise_mon(m, side=".mine", but=m["not"].strip('"')))),
+    # "Stapler"-like monsters: `eg:IsExists(filter,2,nil,se)`
+    (rf"(?P<n>\d+) or more (?P<kind>{RACE_RE}) monsters are (?P<how>Special) Summoned at the same time",
+     lambda m: rise_summon(m, flux_who(m["kind"]), least=m["n"])),
+    # Dragon Ice: `c:IsSummonPlayer(1-tp)`, a face-down monster too
+    (r"your opponent (?P<how>Special) Summons a monster",
+     lambda m: rise_summon(m, "{ faceDown := true }", foe="true")),
+    # Cyber Dragon Vier: `c:IsFaceup() and c:IsCode(70095154) and c:IsSummonPlayer(tp)`
+    (rf"you {RISE_SUM} Summon (?P<nm>\"[^\"]+\")",
+     lambda m: rise_summon(m, f"{{ names := [{name_zh(m['nm'].strip(chr(34)))}] }}", own="true")),
     (r"you take battle damage", lambda m: ".hurt"),
     (r"(?:an opponent's monster declares|your opponent declares) an? (?P<direct>direct )?attack",
      lambda m: "(.foeAttack true)" if m["direct"] else ".foeAttack"),
@@ -11341,24 +11423,30 @@ RISE_ON_DOES = [
 ]
 
 
-def rise_mon(m: re.Match, side: str = "") -> str:
-    """The `MonsterFilter` of RISE_MON; a monster with no word about it may be face-down when it is lost."""
+# "a "X" monster you control is destroyed ..." without `IsPreviousPosition(POS_FACEUP)` in the script
+RISE_DOWN = ("Chiwen, Light of the Yang Zing",)
+
+
+def rise_mon(m: re.Match, side: str = "", but: str = "") -> str:
+    """The `MonsterFilter` of RISE_MON (`but`: a name after "except"); a monster with no word about it, or "in your
+    possession" (Tsukahagi, the Poisonous Mayakashi), may be face-down when it is lost."""
     extra = {}
     if m["lv"]:
         extra = {"minLevel": m["lv"] if m["lvto"] != "lower" else "1"} | \
             ({"maxLevel": m["lv"]} if m["lvto"] != "higher" else {})
-    if m[0].startswith("your ") or m["where"] == " you control":
+    if m[0].startswith("your ") or m["where"] in (" you control", " in your possession"):
         side = ".mine"
     extra["side"] = f"some {side}" if side else ""
     extra["defense"] = "true" if m["dfn"] else ""
     extra["type"] = "some .tuner" if m["tuner"] else "some .link" if m["link"] else "some .xyz" if m["xyz"] else ""
-    extra["notNames"] = f"[{name_zh(m['exc'])}]" if m["exc"] else ""
+    extra["notNames"] = f"[{name_zh(m['exc'] or but)}]" if m["exc"] or but else ""
     who = m["kind"].strip()
     if m["orig"]:
         if who or m["oattr"] not in ATTR_LEAN:
             raise Unsupported(m[0])
         who = m["oattr"]
-    if "loss" in m.groupdict() and not (m["up"] or m["dfn"] or m["lv"] or m["kind"] or extra["type"]):
+    if "loss" in m.groupdict() and (m["where"] == " in your possession" or THIS_CARD[0] in RISE_DOWN or
+                                    not (m["up"] or m["dfn"] or m["lv"] or m["kind"] or extra["type"])):
         extra["faceDown"] = "true"
     return flux_who(who, **extra)
 
@@ -11378,8 +11466,51 @@ def rise_loss(m: re.Match) -> str:
     return ".lost { " + ", ".join(fields) + " }"
 
 
+# What is done after the Summon of a trigger effect (`Rise.follow`), beside RISE_ON_DOES
+RISE_ON_THEN = [
+    # Red Wolf: EFFECT_SET_ATTACK_FINAL with `math.ceil(atk/2)`
+    (r", but its ATK becomes halved", lambda m: landed(".setStat { who := .me, val := .half }")),
+    # Cataclysmic Crusted Calcifida (`Duel.SelectYesNo`)
+    (r", then, you can send 1 monster from your Deck to the GY",
+     lambda m: "{ did := .landed, wait := true, next := .pick (.dump {}) true }"),
+]
+# "... the turn you activate this effect" (`Rise.vow`): `Duel.GetCustomActivityCount`, `Duel.GetActivityCount` in the
+# cost function, which registers the limit (EFFECT_FLAG_OATH)
+RISE_VOW = [
+    # Tsukahagi, the Poisonous Mayakashi; Dakki, the Graceful Mayakashi
+    (r'You cannot Special Summon monsters from the Extra Deck the turn you activate this effect, except ("[^"]+") '
+     r"monsters\.", lambda m: f"noSpecial := true, spExcept := some {strict_filter(m[1])}, spExtra := true"),
+    # Gogogo Gigas
+    (r"You cannot conduct your Battle Phase the turn you activate this effect\.", lambda m: "noBattle := true"),
+]
+
+
 def rise_on_match(c: dict, sent: str) -> dict | None:
-    """The fields of the `Rise` of the trigger effect `sent` of `c` (RISE_ON; without "once"), or None."""
+    """The fields of the `Rise` of the trigger effect `sent` of `c` (RISE_ON; without "once"), or None: also with a cost
+    ("You can <cost>; Special Summon this card", `Watch.cost`, as in `trig_pays`) or a second half (RISE_ON_THEN)."""
+    # Gogogo Gigas; Green Baboon's kin: "you can remove from play 2 ... to Special Summon this card"
+    sent = re.sub(rf"^While this card is in your ({RISE_IN}), if (.+?)( \(except during the Damage Step\))?: ",
+                  r"If \2, while this card is in your \1\3: ", sent)
+    sent = sent.replace(", and if you do, banish it when it leaves the field.",
+                        ", but banish it when it leaves the field.")
+    sent = re.sub(r" you can remove from play (\d+ [^:;.]+?) in your Graveyard to Special Summon this card",
+                  r" you can banish \1 from your GY; Special Summon this card", sent)
+    if r := rise_on_plain(c, sent):
+        return r
+    for y, cost in trig_pays(sent):
+        if (r := rise_on_plain(c, y)) and not r["on"].get("lure"):
+            r["on"]["cost"] = cost
+            return r
+    for pat, make in RISE_ON_THEN:
+        if len(ms := list(re.finditer(pat + r"(?=\.)", sent))) == 1 and \
+                (r := rise_on_plain(c, sent[:ms[0].start()] + sent[ms[0].end():])) and "follow" not in r:
+            return r | {"follow": make(ms[0])}
+    return None
+
+
+def rise_on_plain(c: dict, sent: str) -> dict | None:
+    """`rise_on_match` without a cost and a second half."""
+    THIS_CARD[0] = c["name"]["en"]
     m = template_re(RISE_ON).fullmatch(sent)
     if not m:
         return None
@@ -11531,9 +11662,11 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
     """The text `text` of `c` without its effect that Special Summons the card itself (RISE_RE, RISE_OTHERS) and the
     `Rise` (as a dict), or `text` and None. "You can only use each effect of "X" once per turn." at the end is about
     this effect and the others (each counted apart): the rest has "this effect" instead, which means the same if it has
-    one effect (`classify_monster` checks that)."""
+    one effect (`classify_monster` checks that). "You can only use 1 "X" effect per turn, and only once that turn."
+    counts them together (`Rise.shared`): the rest keeps it (`grave_more`). Rose Girl"""
     en = c["name"]["en"]
     each = f' You can only use each effect of "{en}" once per turn.'
+    one = f' You can only use 1 "{en}" effect per turn, and only once that turn.'
     # Cursed Fire King Doom Burst: "A. You can only use each of the following effects of "X" once per turn. B. C.", with
     # this effect as B: the same as B, C and A with the limit on B and C
     follows = f' You can only use each of the following effects of "{en}" once per turn. '
@@ -11544,7 +11677,8 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
         rest, r = rise_of(c, two[0])
         return f'{text.split(follows)[0]} {two[1]} You can only use this effect of "{en}" once per turn.'.lstrip(), \
             r and r | {"once": True}
-    body = text.removesuffix(each)
+    ends = next((x for x in (each, one) if text.endswith(x)), "")
+    body = text.removesuffix(ends)
     sents = sentences(body)
     for i in range(len(sents)):
         for j in range(i + 1, min(i + 3, len(sents)) + 1):
@@ -11552,6 +11686,8 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
             if r is None or (j < len(sents) and sents[j].startswith(
                     ("If Summoned this way", "If you do, ", "This card cannot be destroyed by that battle"))):
                 continue
+            if "on" in r and j < len(sents) and (o := first_vow(sents[j])):
+                r["vow"], j = o, j + 1
             # (not sentence by sentence: "T.G. Gear Zombie")
             after = " ".join(sents[j:])
             o = re.match(RISE_ONCE + r"(?: |$)", after)
@@ -11560,13 +11696,24 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
             rest = " ".join(x for x in (*sents[:i], after) if x)
             if "on" in r and (o := re.match(RISE_NOMI, rest)):
                 r["nomi"], rest = True, rest[o.end():]
+            if ends == one and "on" not in r:       # the rest keeps the sentence (Trickstar Corobane)
+                return (rest + one).lstrip(), r
             if body != text:
                 if r.get("once"):
                     return text, None
-                r["once"] = True
-                rest += f' You can only use this effect of "{en}" once per turn.' if rest else ""
+                r["once"], r["shared"] = True, ends == one
+                last = one if ends == one else f' You can only use this effect of "{en}" once per turn.'
+                rest += last if rest else ""
             return rest, r
     return text, None
+
+
+def first_vow(sent: str) -> str | None:
+    """The fields of the `Oath` of the sentence `sent` (RISE_VOW), or None."""
+    for pat, make in RISE_VOW:
+        if m := re.fullmatch(pat, sent):
+            return make(m)
+    return None
 
 
 # When a trigger effect of a card with "but banish it when it leaves the field" can come: never on leaving the field
@@ -11602,7 +11749,14 @@ def with_rise(c: dict, r: tuple | None, fx: dict, rest: str) -> tuple | None:
             return None
         need = [f"need := {fx['need']}"]
         KEYWORD_ZH_DYN[need[0]] = "发动时和处理时都要满足：" + fx["needZh"]
-    return ["nomi"] * bool(fx.get("nomi")) + r[0] + ["rise := some " + lean_rise(fx)] + need, *r[1:]
+    if fx.get("shared") and not any("share := true" in k for k in r[0] if k.startswith("graveFx := ")):
+        return None
+    k = "rise := some " + lean_rise(fx)
+    RISE_ROWS[k] = fx
+    return ["nomi"] * bool(fx.get("nomi")) + r[0] + [k] + need, *r[1:]
+
+
+RISE_ROWS: dict[str, dict] = {}  # the `rise` field -> its parts (`with_burial`)
 
 
 # The trigger effect of a monster on the field that watches other cards (`MonsterSpec.watch`, `Watch`): a time
@@ -11930,6 +12084,8 @@ def watch_zh(w: dict) -> str:
 def rise_row(c: dict) -> dict | None:
     """The effect that Special Summons the card itself (`rise_of`) of a card the model covers, if it has one."""
     text = in_turn(drop_need(c).get("text", {}).get("en", "")) if c["cardType"] == "Monster" else ""
+    if m := re.match(ALWAYS_TREATED, text):         # Tellarknight Lyran
+        text = text[m.end():]
     for x in (text, reword(text)):
         if (r := rise_of(c, x)[1]):
             return r
@@ -11948,6 +12104,8 @@ def lean_rise(r: dict) -> str:
     fields += [f"on := some {lean_watch(r['on'])}"] if r.get("on") else []
     fields += ["old := true"] if r.get("old") else []
     fields += [f"{k} := {r[k]}" for k in ("did", "fee") if r.get(k)]
+    fields += [f"vow := {{ {r['vow']} }}"] if r.get("vow") else []
+    fields += ["shared := true"] if r.get("shared") else []
     return "{ " + ", ".join(fields) + follow_field(r) + " }"
 
 
@@ -11992,7 +12150,7 @@ def rise_cost_zh(r: dict) -> str:
 
 def rise_notes_zh(r: dict) -> str:
     """The other fields of a `Rise` for COVERAGE.md."""
-    o = tuple(x for x in re.findall(r"(\w+) := (some \{.*?\}|true)(?=, |$)", r.get("oath", "")))
+    o, v = (tuple(re.findall(r"(\w+) := (some \{.*?\}|true)(?=, |$)", r.get(k, ""))) for k in ("oath", "vow"))
     return "、".join(x for x in (
         "里侧守备表示" if r.get("down") else "守备表示" if r.get("dfn") else "攻击表示" if r.get("atk") else "",
         "送去墓地的回合不能发动" if r.get("old") else "",
@@ -12001,7 +12159,8 @@ def rise_notes_zh(r: dict) -> str:
         follow_zh(r.get("follow")).removeprefix("，"),
         "上升作为代价的怪兽的等级" if r.get("fee") == ".level" else
         f"作为代价的是 `{r['fee'][7:-1]}` 才处理" if r.get("fee") else "",
-        "这回合不能攻击" if r.get("lim") else "", "这回合自己" + oath_zh(o) if o else "") if x)
+        "这回合不能攻击" if r.get("lim") else "", "这回合自己" + oath_zh(o) if o else "",
+        "发动的回合自己" + oath_zh(v) if v else "") if x)
 
 
 def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[str], dict | None, dict] | None:
@@ -12811,6 +12970,17 @@ BURY_BROKE = {None: ".broken", "battle": "(.broke true false)", "battle or card 
               "battle, or if this card in its owner's possession is destroyed by an opponent's card effect":
               "(.broke true true true)"}
 BURY_WHEN = [
+    # Rose Fairy ...: EVENT_TO_HAND with REASON_EFFECT and `IsPreviousLocation(LOCATION_DECK)` (`Burial.hand`),
+    # activated in the hand; R-Genex Oracle, Mementotlan Ghattic and Pinecono name the source (`re:GetHandler()`,
+    # `Burial.src`)
+    (r"(?P<pre>When|If) this card is added from your Deck to your hand by (?:a card effect|the effect of an? "
+     r"(?P<src>\"[^\"]+\") monster)(?:: |, )",
+     lambda m: {"hand": True, "grave": False, "src": m["src"] and strict_filter(m["src"])}),
+    # Pinecono (`re:GetHandler():IsCode(...)`), Mementotlan Ghattic
+    (rf"(?P<pre>When|If) this card is sent to the {GY_RE} by the effect of (?P<nm>\"[^\"]+\"): ",
+     lambda m: {"how": ".effect", "src": name_filter(m["nm"].strip('"'))}),
+    (rf"(?P<pre>When|If) this card is sent to the {GY_RE} by an? (?P<src>\"[^\"]+\") monster's effect: ",
+     lambda m: {"how": ".effect", "src": strict_filter(m["src"])}),
     # Frightfur Sheep
     (BURY_HEAD + rf"destroyed by battle and sent to the {GY_RE}, or if this card in your possession is destroyed by an "
      rf"opponent's card effect and sent to your {GY_RE}: ",
@@ -12865,9 +13035,11 @@ EXILE_OR_BURY = (r"If this card is (?:banished, or sent (?P<a>from the field )?t
                  r"sent (?P<b>from the field )?to the GY(?:,)? or banished): ")
 # `IsPreviousControler(tp)` in the script without a word about it in the text
 BURY_HOME = ("Wattdragonfly",)
+# "If ...: You can" without EFFECT_FLAG_DELAY in the script
+BURY_MISS = ("Pinecono",)
 # `IsPreviousPosition(POS_FACEUP)` in the script without a word about it in the text
 EXILE_UP = ("Elemental HERO Absolute Zero",)
-BURY_SELF = (r"(?P<opt>[Yy]ou can )?[Ss]pecial Summon (?:this card|it)(?: from (?:your|the) (?:GY|Graveyard))?"
+BURY_SELF = (r"(?P<opt>[Yy]ou can )?[Ss]pecial Summon (?:this card|it)(?: from (?:your|the) (?:GY|Graveyard|hand))?"
              r"(?: in (?:face-up |(?P<down>face-down (?=Defense)))?(?P<pos>Attack|Defense) Position)?"
              r"(?P<ban>, but banish it when it leaves the field| \(but banish it when it leaves the field\))?"
              r"(?:, and if you do, (?P<then>[^.]+))?\.")
@@ -12909,8 +13081,8 @@ def burial_match(c: dict, x: str) -> dict | None:
         b["up"] = b.get("up") or bool(b.get("away")) and c["name"]["en"] in EXILE_UP
         if s := re.fullmatch(BURY_SELF, body):
             b["optional"] = bool(s["opt"])
-            b["rise"] = {"grave": True, "dfn": s["pos"] == "Defense", "down": bool(s["down"]),
-                         "atk": s["pos"] == "Attack", "ban": bool(s["ban"])}
+            b["rise"] = {"hand": bool(b.get("hand")), "grave": not b.get("hand"), "dfn": s["pos"] == "Defense",
+                         "down": bool(s["down"]), "atk": s["pos"] == "Attack", "ban": bool(s["ban"])}
             if s["then"]:
                 try:
                     b["follow"] = first_match(BURY_THEN, s["then"])
@@ -12932,7 +13104,9 @@ def burial_match(c: dict, x: str) -> dict | None:
                     any(k in r[2]["effect"] for k in OWN_ONLY) or b.get("has"):
                 return None
             b |= {k: r[2][k] for k in ("effect", "optional", "cond")} | {k: r[2].get(k) for k in ("follow", "cost")}
-        b["canMiss"] = b["optional"] and m["pre"] == "When"
+        b["canMiss"] = b["optional"] and (m["pre"] == "When" or c["name"]["en"] in BURY_MISS)
+        if b.get("hand") and "rise" not in b:
+            return None
         return b
     return None
 
@@ -12971,7 +13145,8 @@ def lean_burial(b: dict) -> str:
     """The `Burial` as a Lean structure instance. "twin": the same `Burial.key` as the effect when the card is sent to
     the GY (nothing to write there, and nothing with `Burial.shared`)."""
     fields = [f"«from» := {b['from']}"] * bool(b["from"]) + [f"how := {b['how']}"] * (b["how"] != ".any") + \
-        ["grave := false"] * (not b["grave"]) + [f"{k} := true" for k in ("ban", "away", "up") if b.get(k)] + \
+        ["grave := false"] * (not b["grave"]) + [f"{k} := true" for k in ("ban", "away", "hand", "up") if b.get(k)] + \
+        [f"src := some {b.get('src')}"] * bool(b.get("src")) + \
         ["twin := true"] * bool(b.get("ban") and b.get("twin") and not b.get("shared")) + \
         ["home := true"] * bool(b["home"]) + ["born := some .extra"] * b["born"] + \
         [f"effect := {b['effect']}"] * ("rise" not in b)
@@ -12984,13 +13159,14 @@ def lean_burial(b: dict) -> str:
 
 def exile_key(b: dict) -> str:
     """The field of `MonsterSpec` for the effect `b`."""
-    return "exile" if b.get("ban") or b.get("away") else "burial"
+    return "exile" if b.get("ban") or b.get("away") or b.get("hand") else "burial"
 
 
 def add_burial(keys: list[str], b: dict) -> list[str]:
     """The abilities `keys` with the effect `b` (noted for COVERAGE.md)."""
     k = f"{exile_key(b)} := some " + lean_burial(b)
     KEYWORD_ZH_DYN[k] = "被除外时的效果" if b.get("ban") else "离场时的效果" if b.get("away") else \
+        "从卡组加入手卡时的效果" if b.get("hand") else \
         "被送去墓地时的效果" if b["grave"] else "被解放时的效果" if b["how"] == ".released" else "被破坏时的效果"
     BURY_ROWS[k] = b
     return keys + [k]
@@ -13014,7 +13190,16 @@ def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
         if not one_effect(r):
             return None
         other = [k for k in keys if k.startswith(("burial := ", "exile := "))]
-        if other:
+        rise = [k for k in keys if k.startswith("rise := ")]
+        if rise:                    # Chiwen, Light of the Yang Zing
+            fx = RISE_ROWS[rise[0]]
+            if other or r[1] or any(r[2:]) or not fx.get("once") or "on" not in fx:
+                return None
+            fx = fx | {"shared": True}
+            k = "rise := some " + lean_rise(fx)
+            RISE_ROWS[k] = fx
+            keys = [k if x == rise[0] else x for x in keys]
+        elif other:
             if not (o := BURY_ROWS[other[0]]).get("once"):
                 return None
             keys = add_burial([k for k in keys if k != other[0]], o | {"shared": True})
@@ -13223,6 +13408,10 @@ def burial_zh(b: dict) -> str:
            "[.hand, .field, .zone]": "从手卡、场上", "[.hand, .grave]": "从手卡、墓地"}[b["from"]]
     if b["how"] in (".broken",) or b["how"].startswith("(.broke"):
         src = "在场上" if src else ""
+    if b.get("hand"):
+        src = "因为效果从卡组加入手卡"
+    elif b.get("src"):
+        src = f"因为 `{b['src']}` 的效果" + src
     end = "除外" if b.get("ban") else "离场" if b.get("away") else "送去墓地" if b["grave"] else ""
     return "、".join(x for x in (src + BURY_HOW_ZH[b["how"]] + end, "表侧表示的" if b.get("up") else "",
                                  "自己控制的" if b["home"] else "",
@@ -13564,8 +13753,11 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
     if "Gemini" in tl:
         return classify_gemini(c)
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
-        # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
         text = c.get("text", {}).get("en", "")
+        # Tellarknight Lyran: the archetype is among the card's archetypes, as in `hard_once`
+        if (x := re.match(ALWAYS_TREATED, text)) and all(a in c.get("archetypes", []) for a in x.groups() if a):
+            return classify_monster(dict(c, text=dict(c["text"], en=text[x.end():])))
+        # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
         if (rest := in_turn(text)) != text:
             r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
             # "You can only use each effect of ..." of one effect that is left: Guard Ghost, Dinowrestler Systegosaur
@@ -13605,7 +13797,8 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         if fx:
             this, each = (f' You can only use {x} effect of "{c["name"]["en"]}" once per turn.'
                           for x in ("this", "each"))
-            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest), shared=bool(fx.get("shared")))) if rest \
+                else ([], None, None, None, None)
             if text.endswith(each) and rest.endswith(this) and (r is None or not one_effect(r)):
                 # Archfiend's Origin: two effects are left, and the limit is on each of them
                 rest = rest.removesuffix(this) + each
@@ -13963,6 +14156,9 @@ def summon_only(kind: str, text: str) -> tuple[str, bool]:
     return text, False
 
 
+ALWAYS_TREATED = r'\(This card is always treated as an? "([^"]+)"(?: and "([^"]+)")? card\.\)\s+'
+
+
 def hard_once(c: dict) -> tuple[str, bool]:
     """The English text without a closing `You can only use this effect of "<this card>" once per turn.` (or the
     older wording `You can only use the effect of "<this card>" once per turn.`), and
@@ -13970,7 +14166,7 @@ def hard_once(c: dict) -> tuple[str, bool]:
     `QuickAbility.nameOnce`). A leading `(This card is always treated as an "Archfiend" card.)` is dropped when the
     archetype is among the card's archetypes (`Card.series` already has it)."""
     text = c.get("text", {}).get("en", "")
-    t = re.match(r'\(This card is always treated as an? "([^"]+)"(?: and "([^"]+)")? card\.\)\s+', text)
+    t = re.match(ALWAYS_TREATED, text)
     if t and all(x in c.get("archetypes", []) for x in t.groups() if x):
         text = text[t.end():]
     for suffix in (f' You can only use this effect of "{c["name"]["en"]}" once per turn.',
@@ -15249,7 +15445,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "在哪里诱发", "时点", "代价", "另外的效果", "特殊召唤之后", "1 回合 1 次"), [
         (zh_name(c), c["name"]["en"], "、".join(z for k, z in (("hand", "手卡"), ("grave", "墓地")) if x[k]),
          watch_zh(x["on"]), rise_cost_zh(x), "" if x["on"]["effect"] == ".gainLP 0" else f'`{x["on"]["effect"]}`',
-         rise_notes_zh(x), "按卡名" if x.get("once") else "") for c, x in risers if "on" in x])
+         rise_notes_zh(x), "和别的效果一共 1 次" if x.get("shared") else "按卡名" if x.get("once") else "")
+        for c, x in risers if "on" in x])
     out += ["", "### 怪兽看别的卡的诱发效果", "",
             "怪兽表侧表示在场上的时候，别的怪兽召唤、反转召唤、特殊召唤成功，被破坏或者送去墓地，对方怪兽攻击宣言时诱发的效果"
             "（`Watch`、`State.notice`），或者自己召唤、特殊召唤成功时的第二个诱发效果（`Watch.me`）；怪兽的其他效果在上面别的表里。", ""]
@@ -15265,9 +15462,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "时点和条件", "效果"), [
         (zh_name(c), c["name"]["en"], burial_zh(BURY_ROWS[k]), burial_fx_zh(BURY_ROWS[k]))
         for c, r in monsters + [(c, r) for c, (r, _) in extras] for k in r[0] if k.startswith("burial := ")])
-    out += ["", "### 被除外时、从场上离开时的效果", "",
-            "这张卡被除外（「除外」），从场上离开（「离场」：送去墓地、除外、回到手卡都算，回到卡组、额外卡组的话不诱发）时诱发的效果"
-            "（`MonsterSpec.exile`、`Card.exileFx`；`Burial.ban`、`Burial.away`），在它去了的地方发动。"
+    out += ["", "### 被除外时、从场上离开时、加入手卡时的效果", "",
+            "这张卡被除外（「除外」），从场上离开（「离场」：送去墓地、除外、回到手卡都算，回到卡组、额外卡组的话不诱发），"
+            "因为效果从卡组加入手卡时诱发的效果（`MonsterSpec.exile`、`Card.exileFx`；`Burial.ban`、`Burial.away`、`Burial.hand`），"
+            "在它去了的地方发动。"
             "「被除外或者从场上送去墓地的场合」的效果在上面的表里也有一行。", ""]
     out += table(("卡名", "英文名", "时点和条件", "效果"), [
         (zh_name(c), c["name"]["en"], burial_zh(BURY_ROWS[k]), burial_fx_zh(BURY_ROWS[k]))

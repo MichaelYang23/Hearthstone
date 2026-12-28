@@ -1999,7 +1999,7 @@ theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action
             refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq), ?_⟩)
             rw [hq]
             simp only [Option.map_some, Option.getD_some]
-            refine List.mem_flatMap.2 ⟨cs, State.mem_feeWays hok.1.2.1, List.mem_map.2 ⟨t, ?_, rfl⟩⟩
+            refine List.mem_flatMap.2 ⟨cs, State.mem_feeWays hok.1.2.1.1, List.mem_map.2 ⟨t, ?_, rfl⟩⟩
             simp only [State.pendChoices]
             by_cases hl : q.lies t = true
             · simp only [Pend.lies, Bool.and_eq_true, beq_iff_eq] at hl

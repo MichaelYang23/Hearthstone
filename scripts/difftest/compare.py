@@ -999,6 +999,10 @@ class Run:
             # the choice is a hand card to discard (`More.toss`) or an Xyz Material (`More.stack`): the position is that
             # of the monster the first half of the effect summons (Charge into a Dark World, Xyz Revenge)
             return False
+        if any(self.ctx.code(x["name"]) == q["code"] for x in self.risen):
+            # the card of the link has summoned itself (`Rise`), the choice is what comes after ("then you can ...":
+            # Cataclysmic Crusted Calcifida)
+            return False
         # (a trigger's link does not name its card)
         return link["chooses"] and SIDE[link["chooser"]] == q["player"] and \
             (link["card"] is None or self.ctx.code(link["card"]) == code)

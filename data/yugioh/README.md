@@ -497,6 +497,12 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 「treat it as a Tuner this turn」是 `.setStat { tune := true, … }`：脚本里不能选已经是调整的怪兽（`notType := some .tuner`）。
 「while this card is face-up on the field, … cannot Special Summon monsters, except Zombie monsters」（疯狂杀人小丑、溟界之滓-努尔）是 `.setStat { bar := some …, … }`。
 「You can only use this effect of "…" once per Duel」（孢子、黑羽-精锐之泽费洛斯）记为 `once := true`：模型只有一个回合。
+
+「If a Normal Monster(s) is sent to your GY」「Each time a monster(s) is sent to your opponent's GY」这样看别的卡的时点是 `.sent { f := 条件, whose := 谁的墓地, … }`（`SentWatch`；`rise.on`、`fieldTrig` 的 `when`）：
+「from your hand or field」是 `from := [.hand, .field], held := some .mine`，「by a card effect」是 `how := .effect`，「If a card(s) is banished」是 `ban := true`（要看是什么卡的话另外写 `shown := true`：里侧表示除外的不算），
+「Gain 500 LP for each」是 `each := true`。从场上送去墓地的魔法陷阱卡不算在里面，要看它们的卡不收录。
+「If this card is added from your Deck to your hand by a card effect」是 `exile := some { grave := false, hand := true, … }`，「by the effect of a "Genex" monster」另外写 `src := some 条件`；「If this card is sent to the GY by a "Memento" monster's effect」是 `burial` 的 `src`。
+「You cannot … the turn you activate this effect」写在 `rise.vow`；「You can only use 1 "…" effect per turn, and only once that turn」是 `shared := true`；「If 2 or more Machine monsters are Special Summoned at the same time」是 `least := 2`。
 融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
 `m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
 别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，
