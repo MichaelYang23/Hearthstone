@@ -4104,8 +4104,16 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
       have h1 := State.modifyPlayer_core_add s who (·.dupe _) 0 (Player.dupe_weight _ _ hc)
       exact h1
     · exact Nat.le_refl _
+  -- 选场上的 1 张卡（`More.wreck`）：给与伤害，送去墓地；选了手卡的话送去墓地
+  · exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
+  · exact Nat.le_trans (State.removeMonsters_core _ _ _ false true) (State.removeMonsters_core _ _ _ false true)
+  · exact Nat.le_trans (State.removeSpellTraps_core _ _ _ false true) (State.removeSpellTraps_core _ _ _ false true)
+  · rename_i hs
+    have h1 := State.modifyPlayer_core_sub s who (·.toss .send hs) _ ((s.player who).toss_weight .send hs)
+    simp only [reduceCtorEq, or_self, ↓reduceIte] at h1
+    omega
   · -- 破坏场上的 1 张卡（`More.wreck`），给与伤害
-    rename_i id
+    rename_i id _ _
     dsimp only
     have h1 : ((s.removeMonsters .mine (s.breaks src .mine fun x => x.id == id)).removeMonsters .opp
         (s.breaks src .opp fun x => x.id == id)).core ≤ s.core :=
@@ -5760,6 +5768,9 @@ theorem State.goNext_core (t s : State) (l : Link) (n : Next) : (t.goNext s l n)
     · split <;> exact h _ _ _ rfl
     · exact Nat.le_refl _
   · split <;> exact h _ _ _ rfl
+  · split
+    · exact h _ _ _ rfl
+    · exact Nat.le_refl _
   · split
     · exact h _ _ _ rfl
     · exact Nat.le_refl _
@@ -8653,7 +8664,8 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
                   chain := { who := s.priority, card := none, effect := g.effect.bound r c.name, speed := g.speed,
                              isTrap := false, ref := r, spellFx := !c.isMonster, follow := g.follow,
                              body := some { card := c, place := .grave, here := g.stay || g.me },
-                             after := ((s.gravePaid i c g d).pending ++ fires).filter fun p => !p.misses } ::
+                             after := ((s.gravePaid i c g d).pending ++ fires).filter fun p => !p.misses,
+                             cues := s.cuesOf (s.gravePaid i c g d) s.priority } ::
                     s.chain.map (Link.leaveGrave s.priority i),
                   window := some (s.window.getD .activation), priority := s.priority.other, passes := 0,
                   pending := [],

@@ -1479,6 +1479,10 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
     · exact State.ZonesOk.modifyPlayer (fun p => by unfold Player.dupe; dsimp only; split <;> rfl)
         (fun p => by unfold Player.dupe; dsimp only; split <;> rfl) h
     · exact h
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h.removeMonsters.removeMonsters
+  · exact h.removeSpellTraps.removeSpellTraps
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   · dsimp only
     split
     · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h.removeMonsters.removeMonsters.missTiming
@@ -2345,6 +2349,9 @@ theorem State.ZonesOk.goNext {t : State} (s : State) (l : Link) (n : Next) (h : 
     · split <;> exact State.ZonesOk.resolveOn _ _ _ _ h
     · exact h
   · exact State.ZonesOk.resolveOn _ _ _ _ h
+  · split
+    · exact State.ZonesOk.resolveOn _ _ _ _ h
+    · exact h
   · split
     · exact State.ZonesOk.resolveOn _ _ _ _ h
     · exact h

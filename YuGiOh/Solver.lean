@@ -1205,18 +1205,27 @@ theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Tar
       refine ⟨_, rfl, List.mem_append_left _ ?_⟩
       simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
-  -- 结算时选场上的 1 张卡破坏（`More.wreck`）
+  -- 结算时选场上（手卡）的 1 张卡破坏（`More.wreck`）
   · rename_i side i
     cases hc : (s.player side).monsters[i]? with
     | none => simp [hc] at h
     | some m =>
-      refine ⟨_, rfl, List.mem_append_right _ (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩)⟩
+      refine ⟨_, rfl, List.mem_append_right _ (List.mem_append_left _
+        (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩))⟩
       exact List.mem_append_left _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)
+  · rename_i i
+    cases hc : (s.player who).hand[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_right _ (List.mem_append_right _ ?_)⟩
+      simp only [↓reduceIte, List.mem_map, List.mem_range]
+      exact ⟨i, lt_length_of_getElem? hc, rfl⟩
   · rename_i side i
     cases hc : (s.player side).spellTraps[i]? with
     | none => simp [hc] at h
     | some c =>
-      refine ⟨_, rfl, List.mem_append_right _ (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩)⟩
+      refine ⟨_, rfl, List.mem_append_right _ (List.mem_append_left _
+        (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩))⟩
       exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)
   -- 结算时再选卡（`more`）
   · rename_i hw1 hw2

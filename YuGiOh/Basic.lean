@@ -828,6 +828,8 @@ inductive NegAlt where
   | monster
   /-- 包含特殊召唤怪兽效果的魔法·陷阱卡、怪兽的效果的发动（`Effect.spSummons`）。神之警告 -/
   | summons
+  /-- 魔法·陷阱卡、怪兽的效果的发动，哪种都可以。神之忠告 -/
+  | both
   deriving Repr, DecidableEq
 
 /-- 「怪兽召唤之际」的时点（`Trigger.summoning`）：哪几种召唤（`SumKind`）可以无效，`opp` 为真时只限对方的召唤，
@@ -854,6 +856,9 @@ inductive Aimed where
   | mine (sets : Bool := false)
   /-- 对象里有墓地的卡。英雄规则2 -/
   | grave
+  /-- 对象里有发动的一方场上的卡，它是满足 `f` 的表侧表示的卡，或者是里侧表示的卡（怪兽、魔法·陷阱卡都可以）。
+  神碑之翼 穆宁（「神碑」卡、盖放的卡） -/
+  | ownOr (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 发动效果的卡，发动的时候在哪里（`Link.place`；ygopro 的 `CHAININFO_TRIGGERING_LOCATION`） -/
@@ -894,6 +899,28 @@ inductive Deed where
   | robs
   /-- 把怪兽的召唤无效。角笛粉碎 -/
   | foils
+  /-- 特殊召唤怪兽（`Effect.spSummons`，把自己特殊召唤的效果也算）。珠泪哀歌族·鲁莎卡人鱼 -/
+  | calls
+  /-- 让发动的一方丢弃自己的手卡（`Effect.rakes`）。守墓的监视者 -/
+  | rakes
+  /-- 把怪兽的召唤无效，或者把魔法·陷阱卡的发动无效。失速倒转 -/
+  | denies
+  deriving Repr, DecidableEq
+
+/-- **这次发动怎么来的、什么时候发动的**（`Chaining.cue`、`Cue.ok`）：前三种发动时记在那一环上（`Link.cues`） -/
+inductive Cue where
+  /-- 支付了基本分发动的（代价是支付基本分；ygopro 的 `EVENT_PAY_LPCOST`）。现金返还 -/
+  | lp
+  /-- 取除了发动的怪兽自己的超量素材发动的（ygopro 的 `EVENT_DETACH_MATERIAL`）。纹章的记录 -/
+  | mats
+  /-- 怪兽特殊召唤成功时诱发的怪兽的效果（这张卡自己的、看别的怪兽的都算；ygopro 的 `re:GetCode()==
+  EVENT_SPSUMMON_SUCCESS`）。燕返 -/
+  | landed
+  /-- 在伤害步骤里发动的。真剑胜负 -/
+  | inStep
+  /-- 在要发动的一方的怪兽向对方怪兽攻击宣言的时候发动的（ygopro 的 `Duel.CheckEvent(EVENT_ATTACK_ANNOUNCE)`）。
+  纠错小松狮 -/
+  | clash
   deriving Repr, DecidableEq
 
 /-- 「……发动时」的时点（`Trigger.chaining`）：连锁上最后一环是什么样的发动。卡的发动（魔法·陷阱卡、发动到灵摆区的
@@ -931,6 +958,8 @@ structure Chaining where
   twin : Bool := false
   /-- 作为代价丢弃（送去墓地）的手卡要和那张卡是同一种类（怪兽、魔法、陷阱；`State.kinOk`）。神之摄理、梅尔卡巴 -/
   kin : Bool := false
+  /-- 只限这样发动的、这时候发动的（`Cue`）。现金返还、纹章的记录、燕返、真剑胜负、纠错小松狮 -/
+  cue : Option Cue := none
   deriving Repr, DecidableEq
 
 /-- 自己的怪兽战斗的伤害步骤里才能发动的时点（`Trigger.brawl`、`State.brawlOk`）。攻击对象是里侧表示的话，这时已经翻开了
@@ -1084,6 +1113,10 @@ structure Control where
   emz : Option Bool := none
   /-- 只算有超量素材的怪兽。超量复仇（对方场上有持有超量素材的超量怪兽） -/
   mats : Bool := false
+  /-- 只算有等级的、场上还有别的表侧表示的同等级怪兽的怪兽（`Player.paired`）。共同战线（「相同等级的怪兽 2 只以上」） -/
+  paired : Bool := false
+  /-- 不数怪兽，只数魔法与陷阱区的里侧表示的卡（看不到是什么卡，`filter` 不看）。神之忠告（盖放的只有这张卡：不到 2 张） -/
+  sets : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`；后半句、处理的条件也用它：`Follow.piles`、
@@ -2041,6 +2074,16 @@ def Way.digs (w : Way) : Bool :=
   | .call src _ => src.fromDeck
   | _ => true
 
+/-- 结算时选好场上（手卡）的 1 张卡之后对它做什么（`More.wreck`） -/
+inductive Touch where
+  /-- 破坏 -/
+  | kill
+  /-- 送去墓地。珠泪哀歌族·鲁莎卡人鱼 -/
+  | send
+  /-- 对那张卡什么都不做，给与对方它的攻击力数值的伤害。征服斗魂 龙帝之枪 -/
+  | scorch
+  deriving Repr, DecidableEq
+
 /-- 结算时再选卡、选做不做的效果（`Effect.more`、`State.more`） -/
 inductive More where
   /-- 自己从手卡选 1 张满足 `f` 的卡丢弃、送去墓地或者放回卡组最下面、最上面（`Toss`）。手卡没有这样的卡的话什么都不做。
@@ -2052,8 +2095,11 @@ inductive More where
   不能发动）。苦涩的决断（4 星以下的通常怪兽） -/
   | dupe (f : CardFilter)
   /-- 选场上的 1 张满足 `f` 的卡破坏（不取对象；没有这样的卡的话什么都不做）。`burn` 为真时，破坏的是怪兽的话给与对方
-  它的攻击力数值的伤害。只作为后半句（`Next.pick`）：龙星的九支、阿努比斯的裁决（`burn`） -/
-  | wreck (f : FieldFilter) (burn : Bool := false)
+  它的攻击力数值的伤害。`hand` 为真时自己手卡的满足 `f.card` 的卡也可以选。`how` 是对选的卡做什么（`Touch`，默认是破坏）。
+  `others` 为真时发动的怪兽自己不能选（「另外 1 只」）：`but` 是它的编号（处理时写上，`Effect.sparing`）。
+  只作为后半句（`Next.pick`）：龙星的九支、阿努比斯的裁决（`burn`）、炎王兽 甘尼许（手卡、场上的炎属性怪兽，`others`） -/
+  | wreck (f : FieldFilter) (burn : Bool := false) (hand : Bool := false) (how : Touch := .kill)
+      (others : Bool := false) (but : Option Nat := none)
   /-- 双方场上（`f.side`）满足 `f`、现在的攻击力（`dfn` 为真的话是守备力；连接怪兽没有守备力，不满足）在 `cap` 以下的怪兽全部破坏
   （没有对象，结算时看；没有这样的怪兽的话不能发动）。`cap` 是按代价算的（`Meter`）。
   摩门、爆裂龙息（双方场上，守备力） -/
@@ -2828,6 +2874,8 @@ inductive Next where
   | burnAtk (both : Bool := false) (w : BurnBy := .printed)
   /-- 发动被无效、破坏的那张卡是怪兽卡的话，自己回复它的原本攻击力数值（卡上写的）。吸血鬼的支配 -/
   | healAtk
+  /-- 效果被无效、破坏的那只怪兽的攻击力和守备力里高的那个数值（卡上写的）的伤害，给与对方。我我我突击 -/
+  | burnTop
   /-- 特殊召唤的那只怪兽的攻击力上升它的原本攻击力数值。力量结合 -/
   | boost
   /-- 和对象同名的卡从对方墓地全部除外。因果切断 -/
@@ -3435,6 +3483,9 @@ structure QuickAbility where
   mat : Option CardFilter := none
   /-- 效果的数值按代价算（`Meter`，`QuickAbility.eval`）。假面英雄 光牙 -/
   meter : Option Meter := none
+  /-- 从手卡也能发动的同一个效果（从手卡发动的写在 `MonsterSpec.handTrap`）：「1 回合只能使用 1 次」两边合起来算
+  （`Player.handSpent`、`State.fieldSpent`）。六花精 铁筷子 -/
+  hand : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
@@ -4180,9 +4231,9 @@ inductive FieldWhen where
   /-- 自己的满足 `f` 的怪兽攻击宣言，或者被选为攻击对象（`both` 为真的话，直接攻击不算：「自己的怪兽和对方怪兽之间的
   攻击宣言时」）。增援部队（战士族）；V形蛇T301（`both`） -/
   | attack (f : MonsterFilter) (both : Bool := false)
-  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算）。拦截恶魔、美西螈绅士；
-  No.39 希望皇 霍普·源望（`any`） -/
-  | foeAttack (direct : Bool := false) (any : Bool := false)
+  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算；`came`：攻击的怪兽是怎么出场的）。
+  拦截恶魔、美西螈绅士；No.39 希望皇 霍普·源望（`any`）；幻变骚灵·拖拽山妪（特殊召唤的怪兽） -/
+  | foeAttack (direct : Bool := false) (any : Bool := false) (came : Came := .any)
   /-- 自己的满足 `f` 的怪兽攻击宣言（被攻击的不算）。驱动勇士（电子界族） -/
   | declares (f : MonsterFilter)
   /-- 「这张卡攻击宣言时」（`direct`：`some true` 只看直接攻击，`some false` 只看对怪兽的攻击）：只看这只怪兽自己
@@ -5551,6 +5602,8 @@ structure Pend where
   mon : Option Nat := none
   /-- 通常召唤成功时诱发的效果（叠返只能无效这种效果） -/
   onSummon : Bool := false
+  /-- 怪兽特殊召唤成功时诱发的怪兽的效果（`Cue.landed`；燕返只能无效这种效果） -/
+  onSpecial : Bool := false
   /-- 发动条件（`TrigAbility.cond`） -/
   cond : TrigCond := .free
   /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：不是怪兽的效果（`Link.spellFx`） -/
@@ -5754,6 +5807,8 @@ structure Link where
   mon : Option Nat := none
   /-- 通常召唤成功时诱发的怪兽效果（`Pend.onSummon`） -/
   onSummon : Bool := false
+  /-- 这次发动支付了基本分、取除了自己的超量素材吗，是怪兽特殊召唤成功时诱发的吗（`Cue`、`State.cuesOf`） -/
+  cues : List Cue := []
   /-- 怪兽效果发动时记下的誓约（`IgnAbility.oath`）：这一环的发动被无效的话去掉它（魔法陷阱卡的誓约在 `card` 上） -/
   oath : Oath := {}
   /-- 发动时那只怪兽（`mon`）的效果已经无效（`Monster.negate`）：这一环不处理效果，那只怪兽之后离场了也一样

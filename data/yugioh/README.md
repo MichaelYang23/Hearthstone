@@ -343,6 +343,17 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「whose combined original ATK/DEF equals …」（魂之造型家）是 `total := true`。
 代价是「up to 2」「up to 3」的写 `PickCost.most`，「any number of」的只写 `more := true`，从墓地除外的写 `grave := true`，丢弃手卡的写 `how := .discard`。
 
+「……发动时」的更多条件（`Chaining`）：
+「by paying their Life Points」（现金返还）是 `cue := some .lp`，「by detaching its own Xyz Material(s)」（纹章的记录）是 `.mats`，「that activates when a monster is Special Summoned」（燕返）是 `.landed`，
+「during the Damage Step」（真剑胜负）是 `.inStep`，「in response to your monster's attack declaration targeting an opponent's monster」（纠错小松狮）是 `.clash`。
+「that includes an effect that Special Summons a monster(s)」（珠泪哀歌族·鲁莎卡人鱼）是 `does := some .calls`，「that makes them discard a card(s)」（守墓的监视者）是 `.rakes`，「that negates the Summon OR the activation of a Spell/Trap Card」（失速倒转）是 `.denies`。
+「that targets a "Runick" card(s) you control or a Set card(s) you control」（神碑之翼 穆宁）是 `aims := some (.ownOr …)`。
+「while you control 2 or more face-up monsters with the same Level」（共同战线）是 `Control.paired`；「If this is the only Set card in your Spell & Trap Zone」（神之忠告）是 `Control.sets`，盖放着的这张卡自己也数，所以写不到 2 张。
+无效之后的句子（`More.wreck`）：「destroy 1 other FIRE monster in your hand or face-up field」（炎王兽 甘尼许、炎王兽 哈奴曼）是 `hand := true` 和 `others := true`，「send 1 "Tearlaments" card from your hand or face-up field to the GY」是 `how := .send`，
+「inflict damage … equal to the ATK of 1 "Vanquish Soul" monster you control」（征服斗魂 龙帝之枪）是 `how := .scorch`；「equal to the destroyed monster's ATK or DEF in the Graveyard (whichever is higher)」（我我我突击）是 `Next.burnTop`。
+「When an opponent's Special Summoned monster declares an attack」（幻变骚灵·拖拽山妪）是 `.foeAttack false false .special`；「this card is targeted for an attack: you can … to negate the attack」（X-剑士 加拉哈德、魔轰神兽 鲁比拉达）是 `.targeted` 和 `.negateAttack`。
+「Tribute this card from your hand or face-up field」（六花精 铁筷子）写两个效果，`QuickAbility.hand := true` 让它们合起来 1 回合 1 次。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

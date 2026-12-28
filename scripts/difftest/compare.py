@@ -126,6 +126,8 @@ class Context:
 # `Birth`: the location a monster was Special Summoned from
 BORN_AT = {"hand": "LOCATION_HAND", "deck": "LOCATION_DECK", "grave": "LOCATION_GRAVE", "extra": "LOCATION_EXTRA",
            "banished": "LOCATION_REMOVED", "other": "0"}
+SUMMON_WAYS = ((ocg.TYPE_FUSION, "FUSION"), (ocg.TYPE_SYNCHRO, "SYNCHRO"), (ocg.TYPE_XYZ, "XYZ"),
+               (ocg.TYPE_LINK, "LINK"))
 
 
 def emz_seq(player: int, right: bool) -> int:
@@ -215,7 +217,12 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
                 # a Special Summoned monster (`Monster.sp`): `card::summon_info`, the summon type and where it was
                 # summoned from (none for a Token and for a monster that was turned face-down)
                 born = "0" if m["pos"] == "faceDown" else BORN_AT[m["sp"]]
-                out.append(f"Debug.PreSummon(c{m['id']}, SUMMON_TYPE_SPECIAL, {born})")
+                how = "SPECIAL"
+                if m["sp"] == "extra" and m["pos"] != "faceDown":
+                    # from the Extra Deck: the way its card says ("If this Fusion Summoned card ...")
+                    kind = ctx.engine.card_type(ctx.code(m["name"]))
+                    how = next((h for t, h in SUMMON_WAYS if kind & t), how)
+                out.append(f"Debug.PreSummon(c{m['id']}, SUMMON_TYPE_{how}, {born})")
             if m["foreign"]:
                 # ygopro gives a monster back to its owner unless an effect says otherwise: the one that
                 # `Duel.GetControl` registers (`field::set_control`)
@@ -505,6 +512,9 @@ class Run:
             # the model's window at the start of the Battle Phase begins with the opponent's chance at the end of the
             # Main Phase (`State.mainEnd`), which is a question of its own in ygopro
             return bool(self.timing(q) & (TIMING_MAIN_END | WINDOW_TIMINGS[w]))
+        if w in ("summoning", "flipSummoning", "spSummoning"):
+            # after a Summon that nobody could negate: ygopro asks nothing before it, `q` comes after its success
+            return not self.timing(q) & WINDOW_TIMINGS["summoned"]
         return bool(self.timing(q) & WINDOW_TIMINGS[w]) if w in WINDOW_TIMINGS else True
 
     def chain_over(self) -> bool:
@@ -1830,10 +1840,10 @@ class Run:
                     return      # declined, or nothing more to choose (Synchro Creed: drawing)
                 self.advance()
                 q = self.q
+                if not any(i["what"] in ("choice", "discard") for i in self.plan):
+                    return      # `advance` has answered the selection (the duel may be over: damage)
                 if q is None:
                     raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
-                if not any(i["what"] in ("choice", "discard") for i in self.plan):
-                    return      # `advance` has answered the selection
                 qn, mine = q["name"], q.get("player") == p
             if isinstance(t, dict) and t["kind"] == "many" and qn == "SELECT_YESNO" and mine and where and \
                     q["desc"] >> 4 in {self.ctx.code(n) for n in s[s["actor"]][where]}:
