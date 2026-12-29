@@ -386,6 +386,16 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「target 1 monster in your opponent's GY; Special Summon it to your field in Attack Position, and equip it with this card.」是 `Effect.reborn`（`foe`）；「When this card leaves the field, destroy the equipped monster.」是 `Bond`，没有这一句的是 `Bond.loose`。
 只有 1 个回合，到不了的句子不写：自己准备阶段支付基本分的维持、「3rd End Phase」、结束阶段回到卡组。
 
+原本的攻击力：
+「whose current ATK is different from its original ATK」是对象的条件 `gap := some .changed`（`AtkGap`；脚本 `not c:IsAttack(c:GetBaseAttack())`），「Destroy each monster whose ATK is higher than its original ATK.」是 `.up`，「with an original ATK or DEF of 0」是 `.zero`。
+「inflict damage to your opponent equal to the difference between its original ATK and current ATK, and if you do, this card gains ATK equal to the damage inflicted.」是接着处理的 `Next.gapBurn`（No.33 先史遗产-超兵器 气能）。
+召唤的时候决定的数值写在 `matMade`、召唤规则的 `made`（`ProcMade`）：「This card's ATK/DEF become …」是 `.both`，「The original ATK/DEF of this card become …」是 `.base`；
+「the combined original ATK of the 2 materials」「the total original ATK of the materials」是 `.atk`，「twice the original ATK of 1 monster that you Tributed」是 `.twice`，「the number of monsters banished for its Special Summon x 500」是 `.each 500`；「banishing all LIGHT Machine monsters from your field and GY」的「all」是代价的 `whole := true`。
+「You can Normal Summon this card without Tributing.」「its original ATK becomes 1900」是 `freeSummon` 和 `madeStat`；「You can Normal Summon this card with 1 Tribute. If you do, it becomes Level 5 and its original ATK and DEF are halved.」是 `oneTribute` 的 `level`、`made`。
+「switch the original ATK of those targets」是两个对象的处理方法 `Kick.barter`，「the ATK of the first target becomes equal to the original ATK of the second target」是 `.mimic`。
+「If this face-down Defense Position card is destroyed and sent to the GY」是 `burial` 的 `down := true`，「switch its original ATK/DEF」是 `RiseMade.swap`，「its original ATK/DEF become halved」是 `.half`。
+要用这张卡的效果才能特殊召唤的怪兽（`ONLY_WITH_RE`，幻影之骑士），把它特殊召唤的效果也要写 `calls`（`own_calls`，黑炎之骑士）。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

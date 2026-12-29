@@ -950,8 +950,8 @@ local elab "to_expr_for " ts:ident* : command => do
     Command.elabCommand (← `(deriving instance ToExpr for $t))
 
 to_expr_for
-  Side Race Attribute MonType Birth Came MonsterFilter Position PosMap FxKind Source Immune Ward
-  NoHurt Relief WardFor SpellType TrapType CardSort SpHow SpecCond CardFilter Oath NegAlt SumWhen
+  Side Race Attribute MonType Birth Came AtkGap MonsterFilter Position PosMap FxKind Source Immune
+  Ward NoHurt Relief WardFor SpellType TrapType CardSort SpHow SpecCond CardFilter Oath NegAlt SumWhen
   Aimed Place Harm Deed Cue Chaining Brawl Trigger FoeStat Gag ChainLimit AtkLimit Control GraveCond
   MatSrc MatTo Stock Melt RankUp Call TakeIf TakeHow Take SummonFrom Deal Swarm FieldFilter Sweep
   TokenSpec FoeDo HideWho Hide Pump Fate Tally Grow ThanStat Than Send Raise SetVal LvOp LvVal
@@ -961,7 +961,7 @@ to_expr_for
   TrigEffect TrigCond Among PickHow PickCost IgnCost TrigAbility IgnEffect IgnAbility QuickAbility Cost
   Arrow ExtraKind StatSum StatPer ProcCond ProcCost ProcVal ProcMade OneTribute Proc Boost FluxWhen
   Flux Exempt BattleProof Shield Screen DirectCond NoDirect BattleWhen BattleMod LeaveFx Bond Hold
-  Gone Origin BuryHow SumWatch LossHow LossWatch SentWatch WornWhen FieldWhen Watch GraveFx RiseFee
+  Gone Origin BuryHow SumWatch LossHow LossWatch SentWatch WornWhen FieldWhen Watch GraveFx RiseFee RiseMade
   Rise Burial Need Hush MatBan Over AtkLock AtkNeed Sole HandUse MonsterSpec Clash GagFor Aura
   CardKind LPCond FieldTime FieldFx FieldTrig Card Special Zone OwnStat Fix Monster SetCard Player
   Phase AttackStep Mods Attack Base RiseAt Ability Riser Pend SumKind Lost Event Marks Ref Body

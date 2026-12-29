@@ -2182,6 +2182,8 @@ theorem State.setVals_pot (s : State) (side : Side) (z : SetStat) (m : Monster) 
   · rfl
   · rfl
   · rfl
+  · cases z.dfn <;> rfl
+  · rfl
   · rfl
   · cases z.atk <;> cases z.dfn <;> rfl
 
@@ -2286,6 +2288,13 @@ theorem State.brawl_core (s : State) (who : Side) (z : SetStat) (k : Fight) (src
         omega
   · rfl
 
+/-- 两边都不超过 `n` 的话，按条件选一边也不超过 -/
+theorem State.core_ite {b : Bool} {t u : State} {n : Nat} (hu : u.core ≤ n) (ht : t.core ≤ n) :
+    (if b = true then u else t).core ≤ n := by
+  cases b
+  · exact ht
+  · exact hu
+
 /-- 「攻击力变成……」（`Effect.setStat`）结算时预算不会增加 -/
 theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option Ref) (src : Option Source) :
     (s.applySet who z r src).core ≤ s.core := by
@@ -2295,15 +2304,22 @@ theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option R
   unfold State.applySet
   split
   · rename_i mine opp f _ _
-    cases mine <;> cases opp <;> simp only [Bool.false_eq_true, ↓reduceIte]
-    · exact Nat.le_refl _
-    · exact hs _ _ _
-    · exact hs _ _ _
-    · exact Nat.le_trans (hs _ _ _) (hs _ _ _)
+    dsimp only
+    have h1 := State.core_ite (b := mine) (hs s who (s.reach src who (f.matches who who))) (Nat.le_refl s.core)
+    generalize (if mine = true then _ else s) = t at h1 ⊢
+    have h2 := State.core_ite (b := opp)
+      (Nat.le_trans (hs t who.other (s.reach src who.other (f.matches who who.other))) h1) h1
+    generalize (if opp = true then _ else t) = u at h2 ⊢
+    refine State.core_ite ?_ h2
+    have h3 := State.core_ite (b := mine) (Nat.le_trans (State.reposAll_core u { atk := true } who
+      (s.cower who (s.reach src who (f.matches who who)))) h2) h2
+    generalize (if mine = true then _ else u) = v at h3 ⊢
+    exact State.core_ite (Nat.le_trans (State.reposAll_core _ _ _ _) h3) h3
   · exact Nat.le_of_eq (State.brawl_core _ _ _ _ _)
+  · exact Nat.le_trans (hs _ _ _) (hs _ _ _)
   · exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m))
       (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m))
-  · rename_i t x _ _
+  · rename_i t x _ _ _
     split
     · rename_i side m _
       split
@@ -3024,6 +3040,39 @@ theorem State.melt_core (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs 
     simp only [hb, Bool.toNat_true, Bool.toNat_false, Nat.mul_zero, Nat.mul_one, Nat.add_zero]
       at h1 h2 k1 k2 ⊢ <;> omega
 
+/-- 召唤规则、素材给召唤的怪兽的变化（`ProcMade.on`）只改变攻击力、守备力、等级和原本的攻击力·守备力 -/
+theorem ProcMade.on_shape (x : ProcMade) (cs : List Card) (m : Monster) :
+    ∃ fa fd ab al db dl o l w, x.on cs m = { m with
+      fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
+      made := w } := by
+  cases x with
+  | level n =>
+    unfold ProcMade.on Monster.relevel
+    dsimp only
+    split <;> exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
+  | _ => exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
+
+/-- 所以不改变卡名、编号、卡上写的、表示形式、格子、超量素材、怎么来的，也是这回合召唤的 -/
+theorem ProcMade.on_facts (x : ProcMade) (cs : List Card) (m : Monster) :
+    (x.on cs m).name = m.name ∧ (x.on cs m).id = m.id ∧ (x.on cs m).spec = m.spec ∧ (x.on cs m).pos = m.pos ∧
+      (x.on cs m).zone = m.zone ∧ (x.on cs m).xyzMats = m.xyzMats ∧ (x.on cs m).summoned = m.summoned ∧
+      (x.on cs m).sp = m.sp := by
+  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, h⟩ := x.on_shape cs m
+  rw [h]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 融合召唤的怪兽（`State.newFusion`）：卡上写的、表示形式、格子和融合怪兽卡、选的一样，没有超量素材 -/
+theorem State.newFusion_facts (s : State) (who : Side) (c : Card) (spec : MonsterSpec) (lim : AtkLimit) (d : Bool)
+    (z : Zone) (hs fs xs : List Nat) :
+    (s.newFusion who c spec lim d z hs fs xs).name = c.name ∧
+      (s.newFusion who c spec lim d z hs fs xs).id = s.nextId ∧
+      (s.newFusion who c spec lim d z hs fs xs).spec = spec ∧
+      (s.newFusion who c spec lim d z hs fs xs).pos = (if d then .defense else .attack) ∧
+      (s.newFusion who c spec lim d z hs fs xs).zone = z ∧ (s.newFusion who c spec lim d z hs fs xs).xyzMats = [] ∧
+      (s.newFusion who c spec lim d z hs fs xs).summoned = true ∧
+      (s.newFusion who c spec lim d z hs fs xs).sp = some .extra :=
+  ProcMade.on_facts _ _ _
+
 /-- 素材离场之后召唤一只这回合上场的怪兽（素材离场的那一步减少 82，或者增加的不超过 `g`） -/
 theorem State.summonTail_growth {how : SpHow} {s s2 : State} {who : Side} {m : Monster} {n g : Nat}
     (hm : m.summoned = true) (hx : m.xyzMats = []) (hp : m.pos ≠ .faceDown) (h : s2.core + 82 ≤ s.core + g) :
@@ -3057,7 +3106,8 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (m : Melt) (
     generalize s.melt who m i hs fs xs = s2 at h2 ⊢
     split
     · split
-      · exact State.summonTail_growth rfl rfl (Position.ite_ne_faceDown d) h2
+      · obtain ⟨-, -, -, hp, -, hx, hm, -⟩ := s.newFusion_facts who ‹_› ‹_› m.lim d z hs fs xs
+        exact State.summonTail_growth hm hx (hp ▸ Position.ite_ne_faceDown d) h2
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
   · exact Nat.le_add_right _ _
@@ -4244,13 +4294,46 @@ theorem State.bounceAll_core (s : State) (src : Option Source) (xs : List (Field
   have := h1 (xs.filterMap s.liftOf) s
   omega
 
+/-- 原本的攻击力的交换、借用（`State.barter`）不改变预算 -/
+theorem State.barter_core (s : State) (i j : Nat) (copy : Bool) : (s.barter i j copy).core = s.core := by
+  have h1 : ∀ (x : Fix) (m : Monster), (m.fixAtk x).pot = m.pot := fun _ _ => rfl
+  have h2 : ∀ (n : Option Nat) (m : Monster), ({ m with batk := n, fatk := none } : Monster).pot = m.pot :=
+    fun _ _ => rfl
+  unfold State.barter
+  split
+  · split
+    · split
+      · rw [State.updateMonster_core _ _ _ _ (h1 _)]
+      · rw [State.updateMonster_core _ _ _ _ (h2 _), State.updateMonster_core _ _ _ _ (h2 _)]
+    · rfl
+  · rfl
+
+/-- 回到手卡的那只怪兽（`State.wreathe`）：每只 +86 -/
+theorem State.wreathe_core (s : State) (ids : List Nat) (j : Nat) (src : Option Source) :
+    (s.wreathe ids j src).core ≤ s.core + 86 * ids.length := by
+  have hp : ∀ (n : Nat) (m : Monster), (m.wreathed n).pot = m.pot := fun n m => by
+    unfold Monster.wreathed
+    split <;> rfl
+  unfold State.wreathe
+  dsimp only
+  rw [State.updateMonster_core _ _ _ _ (hp _), State.updateMonster_core _ _ _ _ (hp _)]
+  refine Nat.le_trans (State.bounceAll_core _ _ _ _) ?_
+  rw [List.length_map]
+  exact Nat.le_refl _
+
 /-- 两个对象处理方法不同的效果（`Duo`）的前一半（`State.kick`）：破坏、除外、攻击力下降不会让预算增加，回到卡组最多
 +86，墓地的卡和 `Effect.graves` 一样 -/
-theorem State.kick_core (s : State) (who : Side) (d : Duo) (a : Marks) (src : Option Source) :
-    (s.kick who d a src).core ≤ s.core + 86 * d.extra := by
+theorem State.kick_core (s : State) (who : Side) (d : Duo) (a b : Marks) (src : Option Source) :
+    (s.kick who d a b src).core ≤ s.core + 86 * d.extra := by
   unfold State.kick Duo.extra
   dsimp only
   split
+  · exact Nat.le_trans (Nat.le_of_eq (State.barter_core _ _ _ _)) (Nat.le_add_right _ _)
+  · exact Nat.le_trans (Nat.le_of_eq (State.barter_core _ _ _ _)) (Nat.le_add_right _ _)
+  · rename_i hd
+    refine Nat.le_trans (State.wreathe_core _ _ _ _) ?_
+    simp only [hd, List.length_take]
+    omega
   · rename_i hd
     split
     · rename_i g hg
@@ -4280,7 +4363,7 @@ theorem State.moreDuo_core (s : State) (who : Side) (d : Duo) (r : Option Ref) (
   | none => exact Nat.le_add_right _ _
   | some r =>
     cases r with
-    | duo a b => exact State.kick_core s who d a src
+    | duo a b => exact State.kick_core s who d a b src
     | _ => exact Nat.le_add_right _ _
 
 /-- 自己墓地的 1 张卡加入手卡（`More.salvage`）的结算（`State.more_core`） -/
@@ -4355,6 +4438,21 @@ theorem State.moreLay_core (s : State) (who : Side) (z : Lay) (r : Option Ref) (
       · exact Nat.le_add_right _ _
     | _ => exact Nat.le_add_right _ _
 
+/-- 送去墓地、对方回复基本分（`State.atone`）：预算不会增加 -/
+theorem State.atone_core (s : State) (who : Side) (id : Nat) (src : Option Source) :
+    (s.atone who id src).core ≤ s.core := by
+  unfold State.atone
+  dsimp only
+  have h1 := Nat.le_trans (State.removeMonsters_core (s.removeMonsters .mine
+    (s.breaks (killer true src) .mine (·.id == id)) false true) .opp (s.breaks (killer true src) .opp (·.id == id))
+    false true) (State.removeMonsters_core s .mine (s.breaks (killer true src) .mine (·.id == id)) false true)
+  generalize (s.removeMonsters .mine _ false true).removeMonsters .opp _ false true = t at h1 ⊢
+  split
+  · split
+    · exact State.core_modifyPlayer (fun _ => rfl) (State.core_missTiming h1)
+    · exact h1
+  · exact h1
+
 /-- 结算时再选卡、选做不做的效果（`Effect.more`）：预算最多增加 `86 * More.extra`（墓地的卡成为超量素材的话 +4） -/
 theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.more m) r src).core ≤ s.core + 86 * m.extra := by
@@ -4398,6 +4496,7 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
     · exact Nat.le_refl _
   -- 选场上的 1 张卡（`More.wreck`）：给与伤害，送去墓地；选了手卡的话送去墓地
   · exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
+  · exact State.atone_core _ _ _ _
   · exact Nat.le_trans (State.removeMonsters_core _ _ _ false true) (State.removeMonsters_core _ _ _ false true)
   · exact Nat.le_trans (State.removeSpellTraps_core _ _ _ false true) (State.removeSpellTraps_core _ _ _ false true)
   · rename_i hs
@@ -4405,7 +4504,7 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
     simp only [reduceCtorEq, or_self, ↓reduceIte] at h1
     omega
   · -- 破坏场上的 1 张卡（`More.wreck`），给与伤害
-    rename_i id _ _
+    rename_i id _ _ _
     dsimp only
     have h1 : ((s.removeMonsters .mine (s.breaks src .mine fun x => x.id == id)).removeMonsters .opp
         (s.breaks src .opp fun x => x.id == id)).core ≤ s.core :=
@@ -6001,6 +6100,24 @@ theorem State.lured_core (s : State) (n : Nat) (l : Link) : (s.lured n l).core �
   · exact State.lureTo_core _ _ _ _
   · exact Nat.le_refl _
 
+/-- 给与攻击力的差的伤害、攻击力上升那个差（`State.gapBurn`）不改变预算 -/
+theorem State.gapBurn_core (s : State) (who : Side) (x : Option (Side × Monster)) (id : Option Nat) :
+    (s.gapBurn who x id).core = s.core := by
+  have hp : ∀ (d : Nat) (m : Monster), (if m.faceUp then m.plus d true else m).pot = m.pot := fun d m => by
+    split <;> rfl
+  have hd : ∀ n : Nat, (s.modifyPlayer who.other (·.damage n)).core = s.core := fun n =>
+    State.modifyPlayer_core_eq _ _ _ fun _ => rfl
+  unfold State.gapBurn
+  split
+  · dsimp only
+    split
+    · split
+      · exact hd _
+      · rw [State.updateMonster_core _ _ _ _ (hp _), State.updateMonster_core _ _ _ _ (hp _)]
+        exact hd _
+    · exact hd _
+  · rfl
+
 /-- 接着处理的后半句（`State.goNext`）让预算最多增加 `Follow.tail`（要再选一次卡的在 `State.sequel`，`Follow.held`） -/
 theorem State.goNext_core (t s : State) (l : Link) (f : Follow) :
     (t.goNext s l f.next).core + f.held ≤ t.core + f.tail := by
@@ -6032,6 +6149,7 @@ theorem State.goNext_core (t s : State) (l : Link) (f : Follow) :
         · exact Nat.le_refl _
       · exact Nat.le_refl _
     · exact State.core_modifyPlayer (fun p => Player.draw_weight p _) (Nat.le_refl _)
+    · exact Nat.le_of_eq (State.gapBurn_core _ _ _ _)
     · exact Nat.le_refl _
   unfold Follow.held Follow.tail
   cases hn : f.next with
@@ -7416,6 +7534,60 @@ theorem potential_layers (ts : List Nat) (l : List Monster) (base : Nat) :
     simp only [dropIdxs, pickIdxs]
     split <;> simp only [potential_cons, List.flatMap_cons, List.length_append] at this ⊢ <;> omega
 
+/-- 从额外卡组召唤（同调、超量、连接）的怪兽（`State.newExtra`）：卡上写的、表示形式、格子和额外卡组的卡、选的一样，超量素材是
+`ExtraKind.layers` -/
+theorem State.newExtra_facts (s : State) (c : Card) (spec : MonsterSpec) (k : ExtraKind) (d : Bool) (z : Zone)
+    (ts : List Nat) :
+    (s.newExtra c spec k d z ts).name = c.name ∧ (s.newExtra c spec k d z ts).id = s.nextId ∧
+      (s.newExtra c spec k d z ts).spec = spec ∧
+      (s.newExtra c spec k d z ts).pos = (if d then .defense else .attack) ∧
+      (s.newExtra c spec k d z ts).zone = z ∧
+      (s.newExtra c spec k d z ts).xyzMats = k.layers (pickIdxs ts s.me.monsters) ∧
+      (s.newExtra c spec k d z ts).summoned = true ∧ (s.newExtra c spec k d z ts).sp = some .extra :=
+  ProcMade.on_facts _ _ _
+
+/-- 通常召唤、盖放的怪兽（`State.newNormal`）：除了攻击力、守备力、等级和原本的攻击力·守备力，和刚从手卡放到场上的怪兽一样 -/
+theorem State.newNormal_shape (s : State) (c : Card) (spec : MonsterSpec) (ts : List Nat) (pos : Position) :
+    ∃ fa fd ab al db dl o l w, s.newNormal c spec ts pos = { Monster.doze
+      { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true, normalUp := pos == .attack,
+        proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
+        tribs := (pickIdxs ts s.me.monsters).length } with
+      fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
+      made := w } := by
+  have h1 : ∀ (cs : List Card) (m y : Monster) (b : Bool), y = (if b then spec.matMade.on cs m else m) →
+      ∃ fa fd ab al db dl o l w, y = { m with
+        fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
+        made := w } := by
+    intro cs m y b hy
+    subst hy
+    cases b
+    · exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
+    · exact spec.matMade.on_shape cs m
+  have h2 : ∀ (y : Monster) (k : Option Nat), ∃ l,
+      (match k with | some n => y.relevel (some (.to n)) true | none => y) = { y with lvs := l } := by
+    intro y k
+    cases k with
+    | none => exact ⟨_, rfl⟩
+    | some n => dsimp only; unfold Monster.relevel; split <;> exact ⟨_, rfl⟩
+  unfold State.newNormal MonsterSpec.bear
+  dsimp only
+  generalize hy : (if (Monster.doze _).pos == .attack then _ else _) = y
+  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, h⟩ := h1 _ _ y _ hy.symm
+  obtain ⟨l', h'⟩ := h2 y ((if s.tributeOk c spec.level ts then none else s.ownWay spec ts).bind (·.level))
+  refine ⟨fa, fd, ab, al, db, dl, o, l', w, h'.trans ?_⟩
+  rw [h]
+  rfl
+
+/-- 所以卡名、编号、表示形式、格子和手卡的那张、选的一样，没有超量素材 -/
+theorem State.newNormal_facts (s : State) (c : Card) (spec : MonsterSpec) (ts : List Nat) (pos : Position) :
+    (s.newNormal c spec ts pos).name = c.name ∧ (s.newNormal c spec ts pos).id = s.nextId ∧
+      (s.newNormal c spec ts pos).pos = pos ∧ (s.newNormal c spec ts pos).zone = .main ∧
+      (s.newNormal c spec ts pos).xyzMats = [] ∧ (s.newNormal c spec ts pos).summoned = true ∧
+      (s.newNormal c spec ts pos).token = false := by
+  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, h⟩ := s.newNormal_shape c spec ts pos
+  rw [h]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- 同调、超量、连接召唤的素材（`potential_mats`、`ExtraKind.matFires`）：超量召唤的成为超量素材（`Monster.layers`） -/
 theorem potential_extraMats (k : ExtraKind) (x : Monster) (ts : List Nat) (l : List Monster) :
     potential (dropIdxs ts l) +
@@ -7475,11 +7647,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           subst h
           have hl := length_eraseIdx_of_lt (lt_length_of_getElem? hc)
           have hst := stCount_eraseIdx_le s.me.hand i
-          let m : Monster := Monster.doze
-            { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-              normalUp := pos == .attack, made := s.madeBy c spec ts,
-              proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
-              tribs := (pickIdxs ts s.me.monsters).length }
+          obtain ⟨-, -, hmp, -, hmx, hms, -⟩ := s.newNormal_facts c spec ts pos
+          generalize s.newNormal c spec ts pos = m at hmp hmx hms ⊢
           let F := fun (m : Monster) => m.fires .mine (.toGrave (m.gone false))
           let ps := matFires .mine .tribute (pickIdxs ts s.me.monsters) m
           let cs := (pickIdxs ts s.me.monsters).map Monster.toCard
@@ -7502,8 +7671,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
               .mine (pickIdxs ts s.me.monsters) false false .released
             simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
             exact State.core_missTiming (Nat.le_trans (State.mourn_core _) (State.core_detach (Nat.le_of_eq this)))
-          have hm := Monster.summon_pot m .mine cs rfl
-          simp only [show m.xyzMats.length = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hm
+          have hm := Monster.summon_pot m .mine cs hms
+          simp only [hmx, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
           let s3 : State := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] } with
             nextId := s.nextId + 1 }
           have h3 : s3.core = s2.core + m.pot :=
@@ -7526,7 +7695,6 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
                 s.beginSummon s3 [s.nextId] .normal (ps ++ m.fires .mine (.normalSummon cs))
               else (s3.addPending (ps ++ m.fires .mine (.normalSummon cs))).summonSuccess s.nextId)
             else if s3.hasPending then s3.openTriggers false else s3).budget < s.core + chainWeight s.chain
-          have hmp : m.pos = pos := rfl
           rw [hmp] at hm
           split
           · rename_i hpos
@@ -8562,9 +8730,8 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
             subst h
             have hi := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
             have hi' := lt_length_of_getElem? hc
-            let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
-                                 pos := if d then .defense else .attack, summoned := true, zone := z,
-                                 sp := some .extra, xyzMats := k.layers (pickIdxs ts s.me.monsters) }
+            obtain ⟨-, -, -, hmp, -, hmx, hms, -⟩ := s.newExtra_facts c spec k d z ts
+            generalize s.newExtra c spec k d z ts = m at hmp hmx hms ⊢
             have hp := potential_extraMats k m ts s.me.monsters
             have hme : (s.markOver c spec (pickIdxs ts s.me.monsters)).me = s.me := State.markOver_player _ _ _ _ .mine
             let s1 := (s.markOver c spec (pickIdxs ts s.me.monsters)).modifyPlayer .mine fun p =>
@@ -8579,10 +8746,10 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
                 ((pickIdxs ts s.me.monsters).flatMap fun m => m.fires .mine (.toGrave (m.gone false .material))).length
                 + n) ≤ s.core := by
               have h0 := State.markOver_core s c spec (pickIdxs ts s.me.monsters)
-              have hm : m.xyzMats.length = (k.layers (pickIdxs ts s.me.monsters)).length := rfl
+              have hm : m.xyzMats.length = (k.layers (pickIdxs ts s.me.monsters)).length := by rw [hmx]
               simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hme] at h0 ⊢
               omega
-            refine State.extraTail_budget_add rfl (Position.ite_ne_faceDown d) h1 ?_ (State.notice_core _ _)
+            refine State.extraTail_budget_add hms (hmp ▸ Position.ite_ne_faceDown d) h1 ?_ (State.notice_core _ _)
               (State.notice_wc _ _).1 (State.notice_wc _ _).2 ?_ ?_
             · have hD := State.detach_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
                 (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))
@@ -8593,8 +8760,8 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
                 (pred := SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id)) (Nat.le_of_eq hT)))
               change _ + _ + pendWeight (k.matFires (pickIdxs ts s.me.monsters) m) ≤ _
               rw [hn]
-              have hm : (k.layers (pickIdxs ts s.me.monsters)).length = m.xyzMats.length := rfl
-              simp only [s1, hm] at hD hT hT' ⊢
+              have hm : (k.layers (pickIdxs ts s.me.monsters)).length = m.xyzMats.length := by rw [hmx]
+              simp only [s1] at hD hT hT' ⊢
               cases k <;> dsimp only <;> omega
             · have hc1 : s1.chain = s.chain := State.markOver_chain s c spec _
               split
@@ -8740,15 +8907,6 @@ theorem State.payProc_wc (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc
   | pay c _ =>
     have h1 := State.payTributes_wc (s.modifyPlayer .mine (c.pay cs)) .mine c cs
     exact State.wc_notice (State.wc_missTiming ⟨h1.1, h1.2.1, h1.2.2⟩)
-
-/-- 召唤规则给召唤的怪兽的变化（`ProcMade.on`）不改变卡名、编号、卡上写的、表示形式、格子、超量素材，也是这回合召唤的 -/
-theorem ProcMade.on_facts (x : ProcMade) (cs : List Card) (m : Monster) :
-    (x.on cs m).name = m.name ∧ (x.on cs m).id = m.id ∧ (x.on cs m).spec = m.spec ∧ (x.on cs m).pos = m.pos ∧
-      (x.on cs m).zone = m.zone ∧ (x.on cs m).xyzMats = m.xyzMats ∧ (x.on cs m).summoned = m.summoned ∧
-      (x.on cs m).made = m.made := by
-  cases x with
-  | level n => unfold ProcMade.on Monster.relevel; dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem State.payProc_chain (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc c cs).chain = s.chain :=
   (s.payProc_wc c cs).2.1

@@ -450,10 +450,24 @@ def Came.ok : Came → Option Birth → Bool
 
 @[simp] theorem Came.ok_any (o : Option Birth) : Came.ok .any o = true := rfl
 
+/-- 现在的攻击力和原本的攻击力的关系（`MonsterFilter.gap`，`State.gapOk`） -/
+inductive AtkGap where
+  /-- 和原本的攻击力不同。No.103 神葬零娘 暮零、No.33 先史遗产-超兵器 气能、暗黑骑士 盖亚本源 -/
+  | changed
+  /-- 比原本的攻击力高。性能过剩 -/
+  | up
+  /-- 原本的攻击力或者原本的守备力是 0（连接怪兽没有守备力，只看攻击力）。死亡甜甜圈 -/
+  | zero
+  deriving Repr, DecidableEq
+
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
 「自己」「对方」都是相对于这张卡的控制者。 -/
 structure MonsterFilter where
   races : List Race := []
+  /-- 攻击力和原本攻击力的关系（`AtkGap`）。和 `minAtk` 一样，`MonsterFilter.matches` 不看它，只用在破坏的对象
+  （`Effect.destroyMonster`）、「全部破坏」（`More.raze`）、什么都不做的对象（`More.aim`）、「攻击力变成……」的对象
+  （`State.setHits`）里 -/
+  gap : Option AtkGap := none
   attrs : List Attribute := []
   /-- 只限这个系列的怪兽（`Monster.series`）。总剑司令 加特姆士（「剑士」怪兽） -/
   series : Option String := none
@@ -736,6 +750,9 @@ inductive SpecCond where
   | links (n : Nat)
   /-- 这几种怪兽中的一种（`MonsterSpec.madeBy`；只有一种的话用 `CardFilter.how`）。淘气仙星·胡蒂（融合·连接怪兽） -/
   | kinds (ks : List SpHow)
+  /-- 「额外卡组的怪兽以外的怪兽」（不是融合、同调、超量、连接怪兽；ygopro 的 `not IsExtraDeckMonster`）。
+  淘气仙星的花束（回到手卡的「淘气仙星」怪兽） -/
+  | main
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -1110,6 +1127,8 @@ structure Control where
   faceDown : Bool := false
   /-- 现在的攻击力（`State.atkOf`，不是卡上原本的数值）至少是多少；0：不看。朱罗纪冲击（2500 以上的恐龙族怪兽） -/
   minAtk : Nat := 0
+  /-- `minAtk` 看的是现在的攻击力比原本的攻击力高多少（`State.sizeOf`）。笑容药水（只要比原本的高：1） -/
+  grown : Bool := false
   /-- 反过来：没有 `count` 张才能发动。同调控制（自己场上没有同调怪兽） -/
   no : Bool := false
   /-- 怪兽区的怪兽只算特殊召唤的、从额外卡组特殊召唤的。战友的誓言（自己场上没有从额外卡组特殊召唤的怪兽） -/
@@ -1707,6 +1726,10 @@ inductive SetVal where
   | swapOrig
   /-- 原本的数值变成 `n`（和 `halfOrig` 一样：上升下降照样算，之前「变成……」的不再算）。六武众之影-紫炎（2000） -/
   | origTo (n : Nat)
+  /-- 原本的数值上升 `n`（和 `halfOrig` 一样）。千之能量（1000）、三角力量（2000） -/
+  | origUp (n : Nat)
+  /-- 守备力变成自己场上的表侧表示怪兽原本守备力的合计（`State.wall`；连接怪兽没有守备力，不算）。团结 UNITY -/
+  | allies
   deriving Repr, DecidableEq
 
 /-- 等级的一次变化（`Monster.lvs`；ygopro 的 `EFFECT_CHANGE_LEVEL`、`EFFECT_UPDATE_LEVEL`） -/
@@ -1773,6 +1796,8 @@ inductive SetWho where
   | attacked
   /-- 进行中的战斗里战斗的怪兽（`Fight`、`State.brawl`；没有对象，结算时看）。黑羽-月影之卡鲁特、突进战士 -/
   | fight (k : Fight)
+  /-- 刚特殊召唤成功的那些怪兽（`State.summonedNow`；不是对象，发动的时候记下，结算时看还表侧表示在场上的）。黏着的落穴 -/
+  | fresh
   deriving Repr, DecidableEq
 
 /-- 「攻击力变成……」（`Effect.setStat`；ygopro 的 `EFFECT_SET_ATTACK_FINAL`、`EFFECT_SET_BASE_ATTACK_FINAL`）：`who` 的
@@ -1827,6 +1852,8 @@ structure SetStat where
   tune : Bool := false
   /-- 只要那只怪兽在场上表侧表示存在，发动的一方不能做这些（`Monster.bar`）。疯狂杀人小丑、溟界之滓-努尔 -/
   bar : Option Oath := none
+  /-- 那些怪兽先变成表侧守备表示，变了的才变化数值（全部的怪兽，`SetWho.all`）。阿努比斯的诅咒 -/
+  turn : Bool := false
   deriving Repr, DecidableEq
 
 /-- 攻击力和守备力都要看的：没有守备力的连接怪兽不受影响，也不能作为对象（ygopro：`IsDefenseAbove(0)`） -/
@@ -2184,6 +2211,12 @@ inductive Kick where
   /-- 攻击力正好下降 `n`（攻击力不到 `n` 的话什么都不做）；`kinds` 不是空的话，发动时对象还要满足里面的一个条件
   （「「龙辉巧」怪兽或者仪式怪兽」）。星彩之龙辉巧 -/
   | lose (n : Nat) (kinds : List MonsterFilter := [])
+  /-- 两只怪兽的原本攻击力交换（两只都还表侧表示在场上的话，直到回合结束；`State.barter`）。亚马逊诅咒师 -/
+  | barter
+  /-- 前一只的攻击力变成后一只的原本攻击力（两只都还表侧表示在场上的话，直到回合结束）。极星宝 布里希嘉·曼 -/
+  | mimic
+  /-- 前一只回到持有者的手卡，那样做的话后一只的攻击力上升前一只的原本攻击力数值（卡上写的）。淘气仙星的花束 -/
+  | hand
   deriving Repr, DecidableEq
 
 /-- 后一半的对象发动时另外要满足的（前一半的对象已经离开场上的话算起，`State.without`） -/
@@ -2210,7 +2243,7 @@ structure Duo where
 /-- 前一半让预算多几张卡的（`More.extra`）：回到卡组的那一张、`Graves.extra` -/
 def Duo.extra (d : Duo) : Nat :=
   match d.how with
-  | .deck => 1
+  | .deck | .hand => 1
   | .graves => (d.fst.g.map Graves.extra).getD 0
   | _ => 0
 
@@ -2222,6 +2255,8 @@ inductive Touch where
   | send
   /-- 对那张卡什么都不做，给与对方它的攻击力数值的伤害。征服斗魂 龙帝之枪 -/
   | scorch
+  /-- 送去墓地，那之后对方回复那只怪兽原本的攻击力、守备力中高的数值（卡上写的）。念力抹除光 -/
+  | atone
   deriving Repr, DecidableEq
 
 /-- 结算时再选卡、选做不做的效果（`Effect.more`、`State.more`） -/
@@ -3030,6 +3065,9 @@ inductive Next where
   | boost
   /-- 和对象同名的卡从对方墓地全部除外。因果切断 -/
   | twins
+  /-- 给与对方对象的攻击力和原本攻击力的差的伤害，给与了伤害的话发动的这只怪兽的攻击力上升那个数值
+  （`State.gapOf`、`State.gapBurn`）。No.33 先史遗产-超兵器 气能 -/
+  | gapBurn
   /-- 自己场上每有 1 张满足 `k` 的卡（`Player.ctlCount`）抽 1 张。魔装机关车 迪科伊奇（魔货物车辆 博科伊奇） -/
   | drawPer (k : Control)
   /-- **接着再选一次卡**（`State.sequel`）：前半句处理完之后，发动的一方选卡处理效果 `e`：从手卡丢弃、从卡组送去墓地、
@@ -3444,6 +3482,8 @@ structure PickCost where
   all : Bool := false
   /-- 起动效果的代价（`IgnCost.pick`）：不能选发动的怪兽自己（「这张卡以外的」）。霞之谷的祈祷师 -/
   others : Bool := false
+  /-- 满足条件的卡要全部选上，至少 1 张（`more` 也是真的）。电子天龙头（自己场上·墓地的光属性机械族怪兽全部除外） -/
+  whole : Bool := false
   deriving Repr, DecidableEq
 
 /-- 起动效果的代价 -/
@@ -3953,6 +3993,8 @@ inductive ProcVal where
   | atk
   /-- 原本的等级的合计 × `n`。合成龙（300） -/
   | level (n : Nat)
+  /-- 原本的攻击力的合计的 2 倍。伟大魔兽 加泽特 -/
+  | twice
   deriving Repr, DecidableEq
 
 /-- 用召唤规则特殊召唤的这张卡变成什么样（`Proc.made`）。是这张卡自己的效果：效果被无效、变成里侧表示的话消失 -/
@@ -3964,6 +4006,11 @@ inductive ProcMade where
   | atkTo (v : ProcVal)
   /-- 等级变成 `n` 星。半月龙 半径龙（8 星）、怒怒怒破坏者（4 星） -/
   | level (n : Nat)
+  /-- 攻击力·守备力变成。电子天龙头、邪龙 阿难陀（除外的数量 × 500、× 600）、朱罗纪伶盗龙（同调素材原本攻击力的合计） -/
+  | both (v : ProcVal)
+  /-- **原本的**攻击力·守备力变成（不是 0 的话；`Monster.made`）。巨岩龙（除外的数量 × 700）、
+  飞碟机人战士（融合素材原本攻击力的合计） -/
+  | base (v : ProcVal)
   deriving Repr, DecidableEq
 
 /-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`MonsterSpec.oneTribute`）：条件 `cond` 成立的话，7 星以上的这张卡
@@ -3974,6 +4021,10 @@ structure OneTribute where
   f : CardFilter := {}
   cond : ProcCond := .free
   set : Bool := false
+  /-- 「这个方法召唤的这张卡的原本攻击力·守备力变成……」（`State.madeBy`）。来自地狱的使者（1300/900） -/
+  made : Option (Nat × Nat) := none
+  /-- 「这个方法召唤的这张卡变成 `n` 星」。来自地狱的使者（5 星） -/
+  level : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
@@ -4184,6 +4235,8 @@ inductive BattleWhen where
   | attacksAttr (attrs : List Attribute)
   /-- 这张卡攻击守备表示怪兽的场合（`Duel.GetAttackTarget():IsDefensePos()`，里侧守备表示的也算）。黑羽-兵翼鸦 -/
   | attacksDefense
+  /-- 这张卡和对方怪兽战斗的伤害计算时（`Duel.GetCurrentPhase()==PHASE_DAMAGE_CAL and c:GetBattleTarget()`）。幻影之骑士 -/
+  | calc
   deriving Repr, DecidableEq
 
 /-- 怪兽自己的「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）：`when` 的场合攻击力上升 `atkUp`、
@@ -4193,6 +4246,8 @@ structure BattleMod where
   atkUp : Nat := 0
   atkDown : Nat := 0
   defUp : Nat := 0
+  /-- 攻击力再上升和它战斗的对方怪兽的原本攻击力数值（`State.origAtkOf`）。幻影之骑士 -/
+  foe : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`；除外不算，见 `Card.leaveFires`）。
@@ -4555,6 +4610,8 @@ structure GraveFx where
   once : Bool := false
   myTurn : Bool := false
   oppTurn : Bool := false
+  /-- 双方的战斗阶段才能发动。暗黑骑士 盖亚本源 -/
+  battle : Bool := false
   ifGrave : Option CardFilter := none
   send : Bool := false
   cond : ProcCond := .free
@@ -4584,6 +4641,21 @@ inductive RiseFee where
   /-- 作为代价的卡满足 `f` 的话才处理。盟军·次世代鸟人兵（风属性怪兽回到手卡的话攻击力上升 500） -/
   | only (f : CardFilter)
   deriving Repr, DecidableEq
+
+/-- 用效果把自己特殊召唤的这张卡原本的攻击力·守备力变成什么（`Rise.made`，`Riser.monster`） -/
+inductive RiseMade where
+  | none
+  /-- 原本的攻击力和守备力交换。沙沼怪 -/
+  | swap
+  /-- 原本的攻击力·守备力变成一半（小数进位）。重机货列车 起重货车 -/
+  | half
+  deriving Repr, DecidableEq
+
+/-- 卡上写着 `x`（攻击力、守备力）的怪兽原本的攻击力·守备力变成多少 -/
+def RiseMade.on : RiseMade → Nat × Nat → Option (Nat × Nat)
+  | .none, _ => Option.none
+  | .swap, x => some (x.2, x.1)
+  | .half, x => some ((x.1 + 1) / 2, (x.2 + 1) / 2)
 
 /-- **把自己特殊召唤的效果**：回合玩家在自己的主要阶段、开放状态下发动手卡（`hand`）或者墓地（`grave`）的这张卡，
 速度 1（`Action.rise`、`State.rise`）。是怪兽的效果的发动，不是召唤规则的特殊召唤（`Proc`）：组成连锁，可以被响应、
@@ -4641,6 +4713,8 @@ structure Rise where
   /-- 「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」（诱发效果，要有 `once`）：和别的效果记在一起（`Pend.mark`）。
   光龙星-螭吻、蔷薇少女 -/
   shared : Bool := false
+  /-- 这样特殊召唤的这张卡原本的攻击力·守备力变化（`RiseMade`） -/
+  made : RiseMade := .none
   deriving Repr, DecidableEq
 
 /-- 发动一次用掉多少 `Player.effectsLeft`：特殊召唤 1 次，另外的效果让局面变大的话再加上它的（`Effect.units`）；
@@ -4677,6 +4751,8 @@ structure Burial where
   src : Option CardFilter := none
   /-- 「表侧表示的这张卡」：离场之前是表侧表示（ygopro 的 `IsPreviousPosition(POS_FACEUP)`）。轮回天狗 -/
   up : Bool := false
+  /-- 「里侧守备表示的这张卡」（ygopro 的 `IsPreviousPosition(POS_FACEDOWN_DEFENSE)`）。沙沼怪 -/
+  down : Bool := false
   /-- 和「送去墓地的场合」的效果（`MonsterSpec.burial`）是同一个效果，「1 回合 1 次」记在一起（`Burial.key`）：
   「这张卡被除外的场合，或者从场上送去墓地的场合」 -/
   twin : Bool := false
@@ -4985,6 +5061,10 @@ structure MonsterSpec where
   特殊召唤（`proc`）时记进 `Monster.made`。可变机兽 炮手龙（1400/1000）、恶龙（1000/1200）、
   地狱大百足（只有攻击力，1300；守备力写原本的） -/
   madeStat : Option (Nat × Nat) := none
+  /-- 「这张卡的攻击力变成作为素材（为上级召唤解放）的怪兽原本的攻击力……」（`ProcMade`）：上级召唤（表侧表示，
+  `State.normalSummon`）、同调召唤、融合召唤（`State.extraSummon`、`Effect.fusion`）时按素材算一次。合成魔兽 加泽特、
+  伟大魔兽 加泽特、朱罗纪伶盗龙、飞碟机人战士 -/
+  matMade : ProcMade := .none
   /-- 「这张卡不能从卡组特殊召唤」：从卡组选怪兽特殊召唤的效果选不到（`State.pickMonster`；「任意数量的同名卡」
   （`Effect.swarm`）是按卡名、系列选的，没有这样的卡）。深夜急行骑士 -/
   noSpDeck : Bool := false

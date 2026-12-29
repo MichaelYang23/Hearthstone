@@ -443,6 +443,7 @@ class Run:
         self.attack_choices: list[tuple[tuple, str]] | None = None
         self.direct_choice: bool | None = None   # whether that monster may attack directly on the Lean side
         self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
+        self.duos: list[list[tuple]] = []     # the two monsters or cards each `Target.duo` of the chain names (refs)
         self.want_zone: object = "main"       # where the next summoned monster goes
         # where the monsters of `Effect.swap` links go (by the player who gets the monster), when it matters
         self.swap_zones: list[dict[int, object]] = []
@@ -870,6 +871,12 @@ class Run:
                 # free Main Monster Zones): leave the question unanswered (ygopro cannot summon them all either)
                 names = [self.ctx.name(c["code"]) for c in offered]
                 self.cost_refused = f"ygopro takes at most {q['max']} of {names}, the Lean action names {len(picks)}"
+                return False
+            if self.checking_illegal and n == "SELECT_TRIBUTE" and len(picks) > q["max"]:
+                # more tributes than ygopro takes (Great Maju Garzett takes exactly 1): leave the question
+                # unanswered (ygopro cannot take them all either)
+                self.cost_refused = (f"ygopro takes at most {q['max']} tributes, the Lean action names "
+                                     f"{[self.ctx.name(offered[i]['code']) for i in picks]}")
                 return False
             if n == "SELECT_UNSELECT_CARD":
                 picks, used = picks[:1], used[:1]
@@ -1669,6 +1676,7 @@ class Run:
                     n = len(fst["spots"])
                     refs = (self.half_refs(fst, s, grave_after, refs[:n]) +
                             self.half_refs(snd, s, grave_after, refs[n:]))
+                self.duos = (self.duos if s["chain"] else []) + [list(refs)]
                 # the Link Monster that changes sides or comes back from the GY goes to this zone
                 t = {**t, "zone": next((h["zone"] for h in t["halves"] if h["zone"] != "main"), "main")}
             if refs or t["kind"] not in ("many", "alt"):
@@ -2082,12 +2090,31 @@ class Run:
                     self.note("field", f"{side} {key}: Lean {a}, ygopro {b}")
                     raise Desync(f"the field differs ({side} {key})")
 
+    def first_half(self, q: dict) -> int | None:
+        """ygopro asks for one of the two targets of a `Target.duo`: the place of the first one among those offered."""
+        if q["name"] != "SELECT_CARD" or q["max"] != 1 or len(q["cards"]) != 2:
+            return None
+        for refs in self.duos:
+            if len(refs) == 2:
+                at = [next((i for i, c in enumerate(q["cards"]) if self.matches(r, c)), None) for r in refs]
+                if None not in at and at[0] != at[1]:
+                    return at[0]
+        return None
+
     def at_rest(self) -> None:
         """Both sides should be at rest now: compare the field."""
         s = self.s
         self.hand_declined = set()
         q = self.q
-        while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or self.replay_question()):
+        while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or self.replay_question() or
+                                 self.first_half(q) is not None):
+            if self.first_half(q) is not None:
+                # either target can be the first one: the script asks at resolution which of them it is (Trickstar
+                # Bouquet), the Lean action has named it (`Target.duo`)
+                self.respond([1, self.first_half(q)])
+                self.advance()
+                q = self.q
+                continue
             if self.replay_question():
                 self.note("replay", "ygopro offers a replay, in the model the attack is over")
                 self.respond(0)
@@ -2373,6 +2400,9 @@ class Run:
                 return "illegal on both sides (ygopro attacks directly without asking for a target)"
         if resolved:
             return "illegal in Lean, inconclusive in ygopro (it has resolved the chain already without asking)"
+        if any(i["what"] == "tributes" for i in self.plan):
+            # Charging Gaia the Fierce Knight with 1 monster: ygopro summons it without asking for tributes
+            return "illegal on both sides (ygopro asks for no tributes, the Lean action names some)"
         self.note("lean-only rule", f"Lean forbids {a['repr']}; ygopro allows it")
         return "illegal in Lean only"
 

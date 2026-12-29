@@ -1325,6 +1325,8 @@ theorem State.setMon_id (s : State) (who side : Side) (z : SetStat) (m : Monster
     · rfl
     · rfl
     · rfl
+    · cases z.dfn <;> rfl
+    · rfl
     · rfl
     · cases z.atk <;> cases z.dfn <;> rfl
   · rfl
@@ -1368,6 +1370,12 @@ theorem State.ZonesOk.brawl {s : State} {who : Side} {z : SetStat} {k : Fight} {
       · exact State.ZonesOk.updateMonster (fun _ => rfl) (State.ZonesOk.players h rfl rfl)
   · exact h
 
+theorem State.ZonesOk.ite {t u : State} {b : Bool} (hu : u.ZonesOk) (ht : t.ZonesOk) :
+    (if b = true then u else t).ZonesOk := by
+  cases b
+  · exact ht
+  · exact hu
+
 theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} {src : Option Source}
     (h : s.ZonesOk) : (s.applySet who z r src).ZonesOk := by
   have hm := fun side => State.setMon_id s who side z
@@ -1375,14 +1383,22 @@ theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Optio
   unfold State.applySet
   split
   · rename_i mine opp f _ _
-    cases mine <;> cases opp <;> simp only [Bool.false_eq_true, ↓reduceIte]
-    · exact h
-    · exact State.ZonesOk.updateMonsters (hm _) h
-    · exact State.ZonesOk.updateMonsters (hm _) h
-    · exact State.ZonesOk.updateMonsters (hm _) (State.ZonesOk.updateMonsters (hm _) h)
+    dsimp only
+    have h1 : (if mine = true then
+        s.updateMonsters who (s.reach src who (f.matches who who)) (s.setMon who who z) else s).ZonesOk :=
+      State.ZonesOk.ite (State.ZonesOk.updateMonsters (hm _) h) h
+    generalize (if mine = true then _ else s) = t at h1 ⊢
+    have h2 : (if opp = true then t.updateMonsters who.other (s.reach src who.other (f.matches who who.other))
+        (s.setMon who who.other z) else t).ZonesOk :=
+      State.ZonesOk.ite (State.ZonesOk.updateMonsters (hm _) h1) h1
+    generalize (if opp = true then _ else t) = u at h2 ⊢
+    refine State.ZonesOk.ite (State.ZonesOk.ite ?_ ?_) h2
+    · exact State.ZonesOk.reposAll (State.ZonesOk.ite (State.ZonesOk.reposAll h2) h2)
+    · exact State.ZonesOk.ite (State.ZonesOk.reposAll h2) h2
   · exact h.brawl
+  · exact State.ZonesOk.updateMonsters (hm _) (State.ZonesOk.updateMonsters (hm _) h)
   · exact State.ZonesOk.updateMonster (hm _) (State.ZonesOk.updateMonster (hm _) h)
-  · rename_i t x _ _
+  · rename_i t x _ _ _
     split
     · rename_i side m _
       split
@@ -1519,12 +1535,46 @@ theorem State.ZonesOk.stack {s : State} (who : Side) (k : Stack) (r : Option Ref
       · exact h
   · exact h
 
+/-- 原本的攻击力的交换、借用（`State.barter`） -/
+theorem State.ZonesOk.barter {s : State} (i j : Nat) (copy : Bool) (h : s.ZonesOk) : (s.barter i j copy).ZonesOk := by
+  unfold State.barter
+  split
+  · split
+    · split
+      · exact h.updateMonster (fun _ => rfl)
+      · exact State.ZonesOk.updateMonster (fun _ => rfl) (h.updateMonster (fun _ => rfl))
+    · exact h
+  · exact h
+
+/-- 对象回到手卡、别的怪兽攻击力上升（`State.wreathe`） -/
+theorem State.ZonesOk.wreathe {s : State} (ids : List Nat) (j : Nat) (x : Option Source) (h : s.ZonesOk) :
+    (s.wreathe ids j x).ZonesOk := by
+  have hz : ∀ (n : Nat) (m : Monster), (m.wreathed n).id = m.id := fun n m => by
+    unfold Monster.wreathed
+    split <;> rfl
+  unfold State.wreathe
+  exact State.ZonesOk.updateMonster (hz _) (State.ZonesOk.updateMonster (hz _) h.bounceAll)
+
+/-- 送去墓地、对方回复基本分（`State.atone`） -/
+theorem State.ZonesOk.atone {s : State} (who : Side) (id : Nat) (x : Option Source) (h : s.ZonesOk) :
+    (s.atone who id x).ZonesOk := by
+  unfold State.atone
+  dsimp only
+  split
+  · split
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h.removeMonsters.removeMonsters.missTiming
+    · exact h.removeMonsters.removeMonsters
+  · exact h.removeMonsters.removeMonsters
+
 /-- 两个对象处理方法不同的效果的前一半（`State.kick`） -/
-theorem State.ZonesOk.kick {s : State} (who : Side) (d : Duo) (a : Marks) (x : Option Source) (h : s.ZonesOk) :
-    (s.kick who d a x).ZonesOk := by
+theorem State.ZonesOk.kick {s : State} (who : Side) (d : Duo) (a b : Marks) (x : Option Source) (h : s.ZonesOk) :
+    (s.kick who d a b x).ZonesOk := by
   unfold State.kick
   dsimp only
   split
+  · exact h.barter _ _ _
+  · exact h.barter _ _ _
+  · exact h.wreathe _ _ _
   · split
     · exact h.workGraves
     · exact h
@@ -1549,6 +1599,7 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
         (fun p => by unfold Player.dupe; dsimp only; split <;> rfl) h
     · exact h
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h.atone who _ x
   · exact h.removeMonsters.removeMonsters
   · exact h.removeSpellTraps.removeSpellTraps
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
@@ -1575,7 +1626,7 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
     · exact State.ZonesOk.layOne
         (State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h))
     · exact h
-  · exact h.kick who _ _ x
+  · exact h.kick who _ _ _ x
   · exact h
 
 set_option maxHeartbeats 1000000 in
@@ -2424,6 +2475,23 @@ theorem State.ZonesOk.lured {s : State} (n : Nat) (l : Link) (h : s.ZonesOk) : (
   · exact State.ZonesOk.lureTo _ _ _ h
   · exact h
 
+/-- 给与攻击力的差的伤害、攻击力上升那个差（`State.gapBurn`） -/
+theorem State.ZonesOk.gapBurn {s : State} (who : Side) (x : Option (Side × Monster)) (id : Option Nat) (h : s.ZonesOk) :
+    (s.gapBurn who x id).ZonesOk := by
+  have hz : ∀ (d : Nat) (m : Monster), (if m.faceUp then m.plus d true else m).id = m.id := fun d m => by
+    split <;> rfl
+  have hd : ∀ n : Nat, (s.modifyPlayer who.other (·.damage n)).ZonesOk := fun n =>
+    State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  unfold State.gapBurn
+  split
+  · dsimp only
+    split
+    · split
+      · exact hd _
+      · exact State.ZonesOk.updateMonster (hz _) (State.ZonesOk.updateMonster (hz _) (hd _))
+    · exact hd _
+  · exact h
+
 /-- 接着处理的后半句（`State.goNext`、`State.followed`） -/
 theorem State.ZonesOk.goNext {t : State} (s : State) (l : Link) (n : Next) (h : t.ZonesOk) :
     (t.goNext s l n).ZonesOk := by
@@ -2449,6 +2517,7 @@ theorem State.ZonesOk.goNext {t : State} (s : State) (l : Link) (n : Next) (h : 
       · exact h
     · exact h
   · zones_tac
+  · exact h.gapBurn _ _ _
   · exact h
 
 theorem State.ZonesOk.followed {t : State} (s : State) (neg : List Nat) (pos : Nat) (l : Link) (h : t.ZonesOk) :
@@ -2743,11 +2812,7 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
           have h2 : s2.ZonesOk := State.ZonesOk.mourn
             (State.ZonesOk.tributeRelease (who := .mine) (off := s.auraOff) (fun _ => rfl) (fun _ => rfl) rfl h)
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
-            { p with monsters := p.monsters ++ [Monster.doze
-              { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-                normalUp := pos == .attack, made := s.madeBy c spec ts,
-                proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
-                tribs := (pickIdxs ts s.me.monsters).length }] } with
+            { p with monsters := p.monsters ++ [s.newNormal c spec ts pos] } with
               nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split

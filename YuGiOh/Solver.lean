@@ -1892,7 +1892,7 @@ theorem PickCost.mem_choices {k : PickCost} {p : Player} {d : List Nat} (h : (Co
     · exact List.mem_flatMap.2 ⟨d.length, List.mem_range.2 (Nat.lt_succ_of_le (length_le_of_sorted hp hinc hm)), h1⟩
     · rename_i hmore
       simp only [PickCost.lenOk, hmore, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hlen
-      rw [← hlen.1]
+      rw [← hlen.1.1]
       exact h1
   unfold PickCost.choices
   refine hl _ (List.pairwise_lt_range.filter _) fun j hj => ?_
