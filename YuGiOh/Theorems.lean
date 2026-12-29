@@ -68,7 +68,8 @@ import YuGiOh.TurnBound
   所以同一个连锁上先结算的效果拿走的卡不能再选，也不能靠「选一张会被拿走的卡」躲开强制检索。
   条件是怪兽的（增援、古之规则……）只有怪兽卡满足（`CardFilter.matches_monster`），「通常怪兽」只有通常怪兽满足
   （`CardFilter.matches_normal`），「某个系列的卡」只有这个系列的卡满足，怪兽卡、魔法陷阱卡都一样
-  （`CardFilter.matches_series`、`CardFilter.matches_not_series`），「场地魔法」「装备魔法」只有这种魔法卡满足
+  （`CardFilter.matches_series`、`CardFilter.matches_not_series`；「「相剑」怪兽或者「阿不思的落胤」」：
+  `CardFilter.matches_series_orName`；「仪式怪兽或者仪式魔法卡」：`CardFilter.matches_rite`），「场地魔法」「装备魔法」只有这种魔法卡满足
   （`CardFilter.matches_spell`），「通常陷阱」这样的条件只有这种陷阱卡满足（`CardFilter.matches_trap_type`），
   陷阱卡、魔法陷阱卡的条件选不到怪兽（`CardFilter.matches_trap`、`CardFilter.matches_not_monster`），
   「「卡通」卡」这样哪种卡都可以的条件也选得到这个系列的魔法陷阱卡（`CardFilter.matches_any_spellTrap`），
@@ -455,7 +456,10 @@ import YuGiOh.TurnBound
   结算时选手卡里满足条件的仪式怪兽和解放的手卡·场上的怪兽（`State.choiceRef_ritual`），解放的怪兽不包括它自己、
   至少 1 只、都有等级，等级合计在仪式怪兽的等级以上而且没有多余的怪兽（`ritualSum_greater`；与奈落的契约这样的是
   正好等于，`ritualSum_exact`），这回合能仪式召唤这张卡（`State.ritualOk_spec`）。结算后仪式怪兽和解放的怪兽离开手卡、
-  怪兽区，仪式怪兽放在自己场上最后，记作仪式召唤（`State.resolve_ritual`）。没有正规召唤过的仪式怪兽（在手卡、卡组里，
+  怪兽区，仪式怪兽放在自己场上最后，记作仪式召唤（`State.resolve_ritual`；从卡组、墓地仪式召唤的也一样，
+  `State.resolve_rite`）。素材从别的地方出（墓地里的除外、卡组里的送去墓地……）的话，每一只都来自能用的地方、
+  满足那里的条件，仪式怪兽写着「不能用……仪式召唤」的不能用（`State.ritualOk_mats`）；支付基本分代替素材的
+  （遗式的写魂镜）基本分要比等级 × 500 多（`State.ritualOk_toll`）。没有正规召唤过的仪式怪兽（在手卡、卡组里，
   或者没有在场上出现过就进了墓地）不能用效果特殊召唤（`Card.canSpecial_ritual`、`State.pickMonster_ritual`、
   `State.pickGrave_ritual`）；在场上出现过、之后送去墓地或除外的可以（`Monster.toCard_canSpecial`），
   回到手卡就又不行了（`Card.reset_proper`）。
@@ -702,7 +706,8 @@ import YuGiOh.TurnBound
   （`Link.leaveGrave`），连锁的咒文速度还是合法的（`State.activateGrave_WF`）。每发动一次用掉一次「还能发动的次数」
   （`Player.effectsLeft`），所以回合还是有限的（`State.activateGrave_budget`）。
   有的有发动的条件（武神器-丛云、英豪使者：`State.graveOk_cond`；对方发动的话看的是对方自己，
-  `State.graveCond_noMonsters`）；有的还要除外墓地别的卡（熔岩炎湖畔的淑女：`Player.fromGrave_banishBoth`），
+  `State.graveCond_noMonsters`）；有的不是除外、是回到卡组（遗式的仪水镜：`Player.fromGrave_home`）；
+  有的还要除外墓地别的卡（熔岩炎湖畔的淑女：`Player.fromGrave_banishBoth`），
   有的自己留在墓地、只除外别的卡（纹章兽 阿伯康韦龙、神剑-凤凰剑：`Player.fromGrave_banishGY`），这两种不能在连锁上发动
   （`State.graveOk_chain`）；「把这张卡加入手卡」的不选对象（`State.graveRef_me`）；「1 回合只能有 1 次使用其中任意
   1 个」的用了以后这个卡名的卡也不能发动（妖怪筑巢的祠堂：`Player.fromGrave_share`）。
@@ -763,7 +768,7 @@ import YuGiOh.TurnBound
   右手持盾左手持剑用两次就换回来了（`State.setVals_swapOrig_twice`）。自己的效果给自己的变化在效果无效时消失
   （`Monster.negate_fixAtk_own`），别的卡给的还在（`Monster.negate_fixAtk`）；电控魔术师以自己为对象的话是自己给自己的
   （`State.applySet_own`）。里侧表示的怪兽不变（`State.setMon_faceDown`），连接怪兽没有守备力可以换（`State.setMon_link`）；
-  「变成 0」不能以攻击力是 0 的怪兽为对象（`State.setHits_zero`），对象离场了什么也不变（`State.applySet_gone`）。
+  「变成 0」不能以攻击力是 0 的怪兽为对象（`State.setHits_zero`；效果能无效的也可以的话 `State.setHits_orMute`），对象离场了什么也不变（`State.applySet_gone`）。
   哈里肯变成对象的攻击力，对象不变（`State.applySet_copy`、`State.setSelf_copy`）；暗叛逆超量龙上升对象失去的数值
   （`State.setSelf_gain`）。狡猾的落穴、墓地墓地的怨恨看墓地的卡（`State.condOk_graveNone`、`GraveCond.holds_least`），
   上弦式神的墓地里只能有机械族怪兽（`State.procCond_graveOnly_empty`、`State.procCond_graveOnly_other`），娱乐伙伴 鞭子蛇
@@ -2473,10 +2478,10 @@ theorem Player.deliver_eqs (p : Player) (to : MatTo) (cs : List Card) :
       (p.deliver to cs).normalSummoned = p.normalSummoned ∧ (p.deliver to cs).cannotAttack = p.cannotAttack := by
   cases to <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
-theorem Player.melt_eqs (p : Player) (m : Melt) (i : Nat) (hs fs xs : List Nat) :
-    (p.melt m i hs fs xs).monsters = dropIdxs fs p.monsters ∧ (p.melt m i hs fs xs).spellTraps = p.spellTraps ∧
-      (p.melt m i hs fs xs).normalSummoned = p.normalSummoned ∧
-      (p.melt m i hs fs xs).cannotAttack = p.cannotAttack := by
+theorem Player.melt_eqs (p : Player) (m : Melt) (i : Nat) (hs fs xs : List Nat) (x : MatSrc) :
+    (p.melt m i hs fs xs x).monsters = dropIdxs fs p.monsters ∧ (p.melt m i hs fs xs x).spellTraps = p.spellTraps ∧
+      (p.melt m i hs fs xs x).normalSummoned = p.normalSummoned ∧
+      (p.melt m i hs fs xs x).cannotAttack = p.cannotAttack := by
   unfold Player.melt
   simp only [Player.deliver_eqs, and_self]
 
@@ -2488,8 +2493,8 @@ theorem Player.melted_eqs (p : Player) (m : Melt) (xs : List Nat) :
 
 /-- 一方的素材离开（`State.meltField`）：怪兽区只少了那些素材 -/
 theorem State.meltField_monsters (s : State) (side side' : Side) (f : Player → Player) (ts : List Nat) (to : MatTo)
-    (off : SetCard → Bool) (hf : ∀ p, (f p).monsters = dropIdxs ts p.monsters) :
-    ((s.meltField side f ts to off).player side').monsters =
+    (off : SetCard → Bool) (why : Gone) (hf : ∀ p, (f p).monsters = dropIdxs ts p.monsters) :
+    ((s.meltField side f ts to off why).player side').monsters =
       if side' = side then dropIdxs ts (s.player side').monsters else (s.player side').monsters := by
   have hp : ∀ (p : Player) (b : Bool) (cs : List Card), (p.put b cs).monsters = p.monsters := fun p b cs => by
     unfold Player.put; split <;> rfl
@@ -2498,7 +2503,7 @@ theorem State.meltField_monsters (s : State) (side side' : Side) (f : Player →
     intro u q
     cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, hp]
   have hg : ∀ (u : State) (ms : List Monster) (b : Bool),
-      ((u.toGrave side ms b false .material).player side').monsters = (u.player side').monsters := by
+      ((u.toGrave side ms b false why).player side').monsters = (u.player side').monsters := by
     intro u ms b
     cases b <;> cases side <;> cases side' <;>
       simp [State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other, hp, hb]
@@ -2521,51 +2526,61 @@ theorem State.meltField_monsters (s : State) (side side' : Side) (f : Player →
   case deck => rw [hf', hh, hr]
   all_goals rw [hg, hf', hr]
 
-theorem State.melt_monsters (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs : List Nat) :
-    ((s.melt who m i hs fs xs).player who).monsters = dropIdxs fs (s.player who).monsters ∧
-      ((s.melt who m i hs fs xs).player who.other).monsters =
+theorem State.melt_monsters (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs : List Nat) (x : MatSrc)
+    (why : Gone) : ((s.melt who m i hs fs xs x why).player who).monsters = dropIdxs fs (s.player who).monsters ∧
+      ((s.melt who m i hs fs xs x why).player who.other).monsters =
         dropIdxs (srcIdxs 0 xs) (s.player who.other).monsters := by
   have hne : who ≠ who.other := by cases who <;> decide
   have hm : ∀ (u : State) (w : Side), (u.missTiming.player w).monsters = (u.player w).monsters := fun u w => by
     cases w <;> rfl
   unfold State.melt
-  rw [hm, hm, State.meltField_monsters _ _ _ _ _ _ _ (fun p => (Player.melted_eqs p m xs).1),
-    State.meltField_monsters _ _ _ _ _ _ _ (fun p => (Player.melted_eqs p m xs).1),
-    State.meltField_monsters _ _ _ _ _ _ _ (fun p => (Player.melt_eqs p m i hs fs xs).1),
-    State.meltField_monsters _ _ _ _ _ _ _ (fun p => (Player.melt_eqs p m i hs fs xs).1)]
+  rw [hm, hm, State.meltField_monsters _ _ _ _ _ _ _ _ (fun p => (Player.melted_eqs p m xs).1),
+    State.meltField_monsters _ _ _ _ _ _ _ _ (fun p => (Player.melted_eqs p m xs).1),
+    State.meltField_monsters _ _ _ _ _ _ _ _ (fun p => (Player.melt_eqs p m i hs fs xs x).1),
+    State.meltField_monsters _ _ _ _ _ _ _ _ (fun p => (Player.melt_eqs p m i hs fs xs x).1)]
   simp [hne, hne.symm]
 
 theorem State.Frame.meltField {s t : State} {side : Side} {f : Player → Player} {ts : List Nat} {to : MatTo}
-    {off : SetCard → Bool} (hf : ∀ p : Player, p.Le (f p)) (h : s.Frame t) :
-    s.Frame (t.meltField side f ts to off) := by
+    {off : SetCard → Bool} {why : Gone} (hf : ∀ p : Player, p.Le (f p)) (h : s.Frame t) :
+    s.Frame (t.meltField side f ts to off why) := by
   unfold State.meltField
   refine State.Frame.detach ?_
   cases to with
   | grave | banish => exact State.Frame.toGrave (State.Frame.modifyPlayer hf (State.Frame.releaseWith h))
   | deck => exact State.Frame.modifyPlayer hf (State.Frame.toHand (State.Frame.releaseWith h))
 
-/-- 融合召唤的素材离开（`State.melt`）不改变框架 -/
-theorem State.Frame.melt {s t : State} {who : Side} {m : Melt} {i : Nat} {hs fs xs : List Nat} (h : s.Frame t) :
-    s.Frame (t.melt who m i hs fs xs) := by
+/-- 融合召唤、仪式召唤的素材离开（`State.melt`）不改变框架 -/
+theorem State.Frame.melt {s t : State} {who : Side} {m : Melt} {i : Nat} {hs fs xs : List Nat} {x : MatSrc}
+    {why : Gone} (h : s.Frame t) : s.Frame (t.melt who m i hs fs xs x why) := by
   unfold State.melt
   refine State.Frame.missTiming (State.Frame.meltField (fun p => ?_) (State.Frame.meltField (fun p => ?_) h))
   · have he := Player.melted_eqs p m xs
     exact ⟨he.2.2.1, fun h => he.2.2.2.trans h, he.1 ▸ List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩
-  · have he := Player.melt_eqs p m i hs fs xs
+  · have he := Player.melt_eqs p m i hs fs xs x
     exact ⟨he.2.2.1, fun h => he.2.2.2.trans h, he.1 ▸ List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩
 
 /-- 仪式召唤合法的话，场上的素材离场之后主要怪兽区放得下 -/
-theorem State.ritualOk_room {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs : List Nat}
-    (hok : s.ritualOk who f e i hs fs = true) :
-    placeOk who (dropIdxs fs (s.player who).monsters) (s.player who.other).monsters false false .main = true := by
-  unfold State.ritualOk at hok
-  dsimp only at hok
-  split at hok
-  · split at hok
-    · simp only [Bool.and_eq_true] at hok
-      exact hok.1.1.1.2
-    · contradiction
-  · contradiction
+theorem State.ritualOk_room {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs xs : List Nat}
+    {m : Rite} {x : MatSrc} (hok : s.ritualOk who f e i hs fs m x xs = true) :
+    placeOk who (dropIdxs fs (s.player who).monsters) (dropIdxs (srcIdxs 0 xs) (s.player who.other).monsters)
+      false false .main = true := by
+  obtain ⟨_, _, -, -, -, -, -, -, -, h, -⟩ := State.ritualOk_parts hok
+  exact h
+
+/-- 仪式召唤支付的基本分（`State.riteToll`）不改变框架，怪兽也不变 -/
+theorem State.Frame.riteToll {s t : State} {who : Side} {m : Rite} {spec : MonsterSpec} (h : s.Frame t) :
+    s.Frame (t.riteToll who m spec) := by
+  unfold State.riteToll
+  split
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
+  · exact h
+
+theorem State.riteToll_monsters (s : State) (who side : Side) (m : Rite) (spec : MonsterSpec) :
+    ((s.riteToll who m spec).player side).monsters = (s.player side).monsters := by
+  unfold State.riteToll
+  split
+  · cases who <;> cases side <;> rfl
+  · rfl
 
 /-- 把怪兽送去墓地（`State.sendOff`）不改变框架 -/
 theorem State.sendOff_frame (s : State) (who : Side) (h : Send) (id : Nat) (x : Option Source) :
@@ -3020,7 +3035,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       split
       · split
         · have hr := State.fusionOk_room hok
-          rw [← (s.melt_monsters who m i hs fs xs).1] at hr
+          rw [← (s.melt_monsters who m i hs fs xs .extra .material).1] at hr
           exact State.Frame.addPending <| State.Frame.addSpecial (link := false) (extra := true)
             (State.Frame.melt (State.Frame.refl s)) ((congrArg (placeOk who _ _ false true)
               (State.newFusion_facts _ _ _ _ _ _ _ _ _ _).2.2.2.2.1).trans hr)
@@ -3053,19 +3068,20 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
         · frame_tac
       · frame_tac
     · frame_tac
-  | ritual f e =>
+  | ritual f e m =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨fi, fhs, ffs, fdd, fz⟩ |
-        ⟨i, hs, fs, d⟩ <;>
+        ⟨i, hs, fs, d, x, xs⟩ <;>
       simp only [State.resolve] <;> try frame_tac
     split
     · rename_i hok
       split
       · split
-        · have hr := State.ritualOk_room hok
-          refine State.Frame.addPending <| State.Frame.addSpecial (os := (s.player who.other).monsters) (link := false) (extra := false)
-            (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.releaseWith
-            (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)))))) ?_
-          cases who <;> exact hr
+        · rename_i spec _
+          have hr := State.ritualOk_room hok
+          rw [← s.riteToll_monsters who who m spec,
+            ← ((s.riteToll who m spec).melt_monsters who m.melt i hs fs xs x .released).1] at hr
+          exact State.Frame.addPending <| State.Frame.addSpecial (link := false) (extra := false)
+            (State.Frame.melt (State.Frame.riteToll (State.Frame.refl s))) hr
         · frame_tac
       · frame_tac
     · frame_tac
@@ -5342,19 +5358,26 @@ theorem State.burialNotices_misses {s : State} {who : Side} {h : Happening} {p :
       simp [State.burialOk, ho, hc, h2] at h1
   · contradiction
 
-/-- 从手卡、卡组送去墓地的卡（`State.spilled`）都是持有者自己的，记着错过时点没有、是不是被破坏的 -/
+/-- 从手卡、卡组送去墓地的卡（`State.spilled`）都是持有者自己的，记着错过时点没有、是不是被破坏的；
+为仪式召唤从卡组送去墓地的不是解放 -/
 theorem State.mem_spilled {t s : State} {who : Side} {why : Gone} {missed draws : Bool} {x : Fell}
     (h : x ∈ t.spilled s who why missed draws) :
-    x.who = who ∧ x.side = who ∧ x.why = why ∧ x.missed = missed ∧ x.grave = true ∧
-      x.broke = (why == .effect) ∧ x.id = none ∧ (x.from = .hand ∨ x.from = .deck) := by
+    x.who = who ∧ x.side = who ∧ (x.why = why ∨ why = .released ∧ x.why = .sent) ∧ x.missed = missed ∧
+      x.grave = true ∧ x.broke = (why == .effect) ∧ x.id = none ∧ (x.from = .hand ∨ x.from = .deck) := by
   unfold State.spilled at h
   simp only [List.mem_append, List.mem_map] at h
   rcases h with ⟨c, -, rfl⟩ | ⟨c, -, rfl⟩
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl rfl⟩
-  · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-    cases draws
-    · exact .inr rfl
-    · exact .inl rfl
+  · exact ⟨rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, .inl rfl⟩
+  · split
+    · rename_i hw
+      refine ⟨rfl, rfl, .inr ⟨by simpa using hw, rfl⟩, rfl, rfl, rfl, rfl, ?_⟩
+      cases draws
+      · exact .inr rfl
+      · exact .inl rfl
+    · refine ⟨rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, ?_⟩
+      cases draws
+      · exact .inr rfl
+      · exact .inl rfl
 
 /-- 取除的超量素材（`State.detached`）：记着为什么取除、错过时点没有 -/
 theorem State.mem_detached {t s : State} {side : Side} {why : Gone} {missed : Bool} {x : Fell}
@@ -7626,7 +7649,13 @@ theorem Card.refunds_of_noGrave {c : Card} (h : c.graveFx = none) (hu : c.usedUp
     c.refunds = c.once := by
   simp [Card.refunds, h, hu, he]
 
-/-- **「这个卡名的效果 1 回合只能使用 1 次」**（魔女术的创造，`Card.usedUp`）：发动被无效了也算用过 -/
+/-- **「这个卡名的卡 1 回合只能发动 1 张」的卡有墓地的效果、那个效果没有次数限制**（永火妄想、暗黑界的傀儡）：
+发动被无效的话不算 -/
+theorem Card.refunds_grave {c : Card} {g : GraveFx} (h : c.graveFx = some g) (hg : g.once = false)
+    (hs : g.share = false) (hu : c.usedUp = false) (he : c.exileFx = none) : c.refunds = c.once := by
+  simp [Card.refunds, h, hg, hs, hu, he]
+
+/-- **「这个卡名的效果 1 回合只能使用 1 次」**（魔女术的创造、影灵衣的返魂术，`Card.usedUp`）：发动被无效了也算用过 -/
 theorem Card.refunds_usedUp {c : Card} (hu : c.usedUp = true) : c.refunds = false := by
   simp [Card.refunds, hu]
 
@@ -8223,10 +8252,10 @@ theorem State.pickGrave_oath (s : State) (who : Side) (f : CardFilter) (pos : Op
 从卡组、手卡、墓地特殊召唤的效果、融合召唤和仪式召唤，结算时选不到卡（所以发动时也不能发动：`State.refFor` 要有
 可以选的卡） -/
 theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f : CardFilter}
-    {pos : Option Position} {m : Melt} {e : Bool} {t : Option Target}
+    {pos : Option Position} {m : Melt} {r : Rite} {e : Bool} {t : Option Target}
     (hn : ∀ c how, (s.player who).maySpecial c how = false) :
     s.choiceRef who (.summonCard src f pos) t = none ∧ s.choiceRef who (.fusion f m) t = none ∧
-      s.choiceRef who (.ritual f e) t = none := by
+      s.choiceRef who (.ritual f e r) t = none := by
   replace hn : ∀ c how, s.maySpecial who c how = false := fun c how => State.maySpecial_of_player (hn c how)
   refine ⟨?_, ?_, ?_⟩
   · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨_⟩ <;>
@@ -8244,9 +8273,9 @@ theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f
         · rfl
       · rfl
     simp [this]
-  · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, hs, fs, dd⟩ <;>
+  · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, hs, fs, dd, x, xs⟩ <;>
       simp only [State.choiceRef, State.choiceOf]
-    have : s.ritualOk who f e i hs fs = false := by
+    have : s.ritualOk who f e i hs fs r x xs = false := by
       unfold State.ritualOk
       dsimp only
       split
@@ -9506,41 +9535,65 @@ theorem CardFilter.matches_except {f : CardFilter} {c : Card} (he : c.call ∈ f
   simp [he]
 
 /-- **魔法陷阱卡的条件选不到怪兽**（虹之桥梁：「宝玉」魔法陷阱卡）：卡的种类是魔法卡、陷阱卡、魔法陷阱卡的话，
-满足条件的一定不是怪兽卡 -/
+满足条件的一定不是怪兽卡（「仪式怪兽或者仪式魔法卡」的 `CardSort.rite` 不算） -/
 theorem CardFilter.matches_not_monster {f : CardFilter} {c : Card} (hf : f.sort ≠ .monster) (ha : f.sort ≠ .any)
-    (h : f.matches c = true) : ∀ spec, c.kind ≠ .monster spec := by
+    (hr : f.sort ≠ .rite) (h : f.matches c = true) : ∀ spec, c.kind ≠ .monster spec := by
   intro spec hk
   unfold CardFilter.matches at h
   rw [hk] at h
   cases hs : f.sort with
   | monster => exact hf hs
   | any => exact ha hs
+  | rite => exact hr hs
   | _ => simp [hs] at h
 
 /-- **按系列选卡**（E-紧急呼唤、宝石犰狳、卡通目录、虹之桥梁）：条件里有系列的话，不管选的是哪种卡，
 满足条件的一定属于这个系列 -/
 theorem CardFilter.matches_series {f : CardFilter} {c : Card} {x : String} (hx : f.series = some x)
-    (ho : f.orSeries = none) (h : f.matches c = true) : x ∈ c.series := by
+    (ho : f.orSeries = none) (hn : f.orName = none) (h : f.matches c = true) : x ∈ c.series := by
   unfold CardFilter.matches at h
   rw [hx] at h
   simp only [Bool.and_eq_true] at h
-  simpa [ho] using h.1.2
+  simpa [ho, hn] using h.1.2
+
+/-- **「「某系列」怪兽或者「某卡」」**（白之圣女 艾克莉西娅：「相剑」怪兽或者「阿不思的落胤」）：满足条件的卡
+属于这个系列，或者是这张卡 -/
+theorem CardFilter.matches_series_orName {f : CardFilter} {c : Card} {x y : String} (hx : f.series = some x)
+    (ho : f.orSeries = none) (hn : f.orName = some y) (h : f.matches c = true) : x ∈ c.series ∨ c.call = y := by
+  unfold CardFilter.matches at h
+  rw [hx] at h
+  simp only [Bool.and_eq_true] at h
+  have h2 := h.1.2
+  simp only [ho, hn, Option.any_none, Bool.or_false, Bool.or_eq_true, List.contains_iff_mem, Bool.and_eq_true,
+    beq_iff_eq, Option.some.injEq] at h2
+  exact h2.imp id fun h => h.2.symm
 
 /-- **两个系列都可以**（多样进化：「进化虫」或「进化龙」）：满足条件的卡一定属于其中一个 -/
 theorem CardFilter.matches_orSeries {f : CardFilter} {c : Card} {x y : String} (hx : f.series = some x)
-    (hy : f.orSeries = some y) (h : f.matches c = true) : x ∈ c.series ∨ y ∈ c.series := by
+    (hy : f.orSeries = some y) (hn : f.orName = none) (h : f.matches c = true) : x ∈ c.series ∨ y ∈ c.series := by
   unfold CardFilter.matches at h
   rw [hx] at h
   simp only [Bool.and_eq_true] at h
-  simpa [hy] using h.1.2
+  simpa [hy, hn] using h.1.2
 
 /-- 不属于这个系列的卡不满足条件（「元素英雄」怪兽的条件选不了卡名里没有「元素英雄」的怪兽，
 「卡通」卡的条件选不了不是「卡通」的魔法卡） -/
 theorem CardFilter.matches_not_series {f : CardFilter} {c : Card} {x : String}
-    (hx : f.series = some x) (ho : f.orSeries = none) (hs : x ∉ c.series) : f.matches c = false := by
+    (hx : f.series = some x) (ho : f.orSeries = none) (hn : f.orName = none) (hs : x ∉ c.series) :
+    f.matches c = false := by
   cases h : f.matches c with
   | false => rfl
-  | true => exact absurd (CardFilter.matches_series hx ho h) hs
+  | true => exact absurd (CardFilter.matches_series hx ho hn h) hs
+
+/-- **「仪式怪兽或者仪式魔法卡」**（万手神、遗式纹身者）：选得到的怪兽是仪式怪兽，选不到陷阱卡 -/
+theorem CardFilter.matches_rite {f : CardFilter} {c : Card} (hf : f.sort = .rite) (h : f.matches c = true) :
+    (∃ spec, c.kind = .monster spec ∧ spec.ritual = true) ∨ ∃ e o a, c.kind = .spell .ritual e o a := by
+  unfold CardFilter.matches at h
+  rw [hf] at h
+  cases hk : c.kind with
+  | monster spec => exact Or.inl ⟨spec, rfl, by simp only [hk, Bool.and_eq_true] at h; exact h.2.1⟩
+  | spell t e o a => cases t <;> simp [hk] at h ⊢
+  | trap => simp [hk] at h
 
 /-- **按系列选卡，包括魔法陷阱卡**（卡通目录：「卡通」卡）：卡的种类是“哪种卡都可以”、条件里没有卡名的话，
 属于这个系列的魔法卡、陷阱卡（不在「除了……以外」里的）都满足条件 -/
@@ -13351,15 +13404,15 @@ theorem State.noRelease_self {s : State} {i : Nat} {ts : List Nat} {m : Monster}
   simp [State.ignTributesOk, State.player, Monster.payable, hm, hn]
 
 /-- 不能解放的怪兽不能作为仪式召唤的解放 -/
-theorem State.noRelease_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs : List Nat}
-    (hok : s.ritualOk who f e i hs fs = true) :
+theorem State.noRelease_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs xs : List Nat}
+    {r : Rite} {x : MatSrc} (hok : s.ritualOk who f e i hs fs r x xs = true) :
     ∀ m ∈ pickIdxs fs (s.player who).monsters, m.noRelease = false := by
   unfold State.ritualOk at hok
   dsimp only at hok
   split at hok
   · split at hok
-    · simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
-      exact hok.2
+    · rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at hok
+      exact fun m hm => by simpa using List.all_eq_true.1 hok.1.1.2 m hm
     · contradiction
   · contradiction
 
@@ -14150,42 +14203,63 @@ theorem ritualSum_greater (lv : Nat) (lvs : List Nat) :
 theorem ritualSum_exact (lv : Nat) (lvs : List Nat) : ritualSum true lv lvs = true ↔ lvs.sum = lv := by
   simp [ritualSum]
 
-/-- **仪式召唤的条件**（`State.ritualOk`）：选的是手卡里满足条件的仪式怪兽，解放的怪兽不包括它、至少 1 只、
-都是有等级的怪兽，等级合计满足 `ritualSum`；这回合能仪式召唤这张卡 -/
-theorem State.ritualOk_spec {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs : List Nat}
-    (hok : s.ritualOk who f e i hs fs = true) :
-    ∃ c spec, (s.player who).hand[i]? = some c ∧ c.kind = .monster spec ∧ spec.ritual = true ∧ f.matches c = true ∧
-      i ∉ hs ∧ 0 < hs.length + fs.length ∧
-      (pickIdxs hs (s.player who).hand ++ (pickIdxs fs (s.player who).monsters).map Monster.seen).all
-        (·.ritualLevel.isSome) = true ∧
-      ritualSum e spec.level ((pickIdxs hs (s.player who).hand ++
-        (pickIdxs fs (s.player who).monsters).map Monster.seen).filterMap Card.ritualLevel) = true ∧
+/-- **仪式召唤的条件**（`State.ritualOk`）：选的是能选的地方（`Rite.srcs`，一般是手卡）里满足条件的仪式怪兽，
+素材不包括它、至少 1 只、都是有等级的怪兽，等级合计满足 `ritualSum`；这回合能仪式召唤这张卡 -/
+theorem State.ritualOk_spec {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs xs : List Nat}
+    {m : Rite} {x : MatSrc} (hok : s.ritualOk who f e i hs fs m x xs = true) (ht : m.toll = none) :
+    ∃ c spec, s.riteCard who x i = some c ∧ x ∈ m.srcs ∧ c.kind = .monster spec ∧ spec.ritual = true ∧
+      f.matches c = true ∧ (x = .hand → i ∉ hs) ∧ s.matList who hs fs xs ≠ [] ∧
+      (∀ y ∈ s.matList who hs fs xs, y.2.ritualLevel.isSome = true) ∧
+      ritualSum e spec.level (((s.matList who hs fs xs).map Prod.snd).filterMap Card.ritualLevel) = true ∧
       s.maySpecial who c .ritual = true := by
-  unfold State.ritualOk at hok
-  dsimp only at hok
-  split at hok
-  · rename_i c hc
-    split at hok
-    · rename_i spec hk
-      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, hf⟩, hni⟩, -⟩, -⟩, -⟩, -⟩, hpos⟩, hall⟩, hsum⟩, -⟩, hmay⟩, -⟩, -⟩ := hok
-      refine ⟨c, spec, hc, hk, hr, hf, ?_, hpos, hall, hsum, hmay⟩
-      intro hm
-      simp [hm] at hni
-    · contradiction
-  · contradiction
+  obtain ⟨c, spec, hc, hk, hr, hf, hni, -, -, -, hmay, hl, -, h8⟩ := State.ritualOk_parts hok
+  simp only [ht, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_map, List.all_eq_true]
+    at hl
+  refine ⟨c, spec, hc, by simpa using (State.riteOk_parts h8).1, hk, hr, hf, ?_, hl.1.1, hl.1.2, hl.2, hmay⟩
+  rintro rfl hm
+  simp [hm] at hni
+
+/-- **不用素材的仪式召唤**（`Rite.toll`；遗式的写魂镜）：没有素材，基本分比仪式怪兽的等级 × 那么多还多 -/
+theorem State.ritualOk_toll {s : State} {who : Side} {f : CardFilter} {e : Bool} {i n : Nat} {hs fs xs : List Nat}
+    {m : Rite} {x : MatSrc} (hok : s.ritualOk who f e i hs fs m x xs = true) (ht : m.toll = some n) :
+    ∃ c spec, s.riteCard who x i = some c ∧ c.kind = .monster spec ∧ s.matList who hs fs xs = [] ∧
+      n * spec.level < (s.player who).lp := by
+  obtain ⟨c, spec, hc, hk, -, -, -, -, -, -, -, hl, -⟩ := State.ritualOk_parts hok
+  simp only [ht, Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq] at hl
+  exact ⟨c, spec, hc, hk, hl⟩
+
+/-- **仪式召唤的素材**（`State.riteOk`）：每一只都来自能用的地方、满足那里的条件（`Melt.stock`）；`Rite.each` 的每一个条件都有
+1 只满足；没有仪式怪兽写着「不能用……仪式召唤」的（`MonsterSpec.riteNot`） -/
+theorem State.ritualOk_mats {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs xs : List Nat}
+    {m : Rite} {x : MatSrc} (hok : s.ritualOk who f e i hs fs m x xs = true) :
+    ∃ c spec, s.riteCard who x i = some c ∧ c.kind = .monster spec ∧
+      (∀ y ∈ s.matList who hs fs xs, ∃ k, m.melt.stock y.1 = some k ∧ k.f.matches y.2 = true) ∧
+      (∀ g ∈ m.each, ∃ y ∈ s.matList who hs fs xs, g.matches y.2 = true) ∧
+      ∀ g, spec.riteNot = some g → ∀ y ∈ s.matList who hs fs xs, g.matches y.2 = false := by
+  obtain ⟨c, spec, hc, hk, -, -, -, -, -, -, -, -, -, h8⟩ := State.ritualOk_parts hok
+  obtain ⟨-, -, -, h4, h5, h6⟩ := State.riteOk_parts h8
+  refine ⟨c, spec, hc, hk, fun y hy => ?_, h5, h6⟩
+  unfold State.meltOk at h4
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h4
+  have h7 := List.all_eq_true.1 h4.1.1.1.1.1 y hy
+  cases hst : m.melt.stock y.1 with
+  | none => simp [hst] at h7
+  | some k =>
+    simp only [hst, Option.any_some, Bool.and_eq_true] at h7
+    exact ⟨k, rfl, h7.1⟩
 
 /-- 结算时选仪式召唤：选法要合法（`State.ritualOk`），选好的就是那个选法 -/
-theorem State.choiceRef_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool} {t : Target} {r : Ref}
-    (h : s.choiceRef who (.ritual f e) (some t) = some r) :
-    ∃ i hs fs d, t = .ritual i hs fs d ∧ s.ritualOk who f e i hs fs = true ∧ r = .ritual i hs fs d := by
+theorem State.choiceRef_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool} {m : Rite} {t : Target} {r : Ref}
+    (h : s.choiceRef who (.ritual f e m) (some t) = some r) :
+    ∃ i hs fs d x xs, t = .ritual i hs fs d x xs ∧ s.ritualOk who f e i hs fs m x xs = true ∧
+      r = .ritual i hs fs d x xs := by
   cases t with
-  | ritual i hs fs d =>
+  | ritual i hs fs d x xs =>
     simp only [State.choiceRef, State.choiceOf] at h
     split at h
     · rename_i hok
       simp only [Option.some.injEq] at h
-      exact ⟨i, hs, fs, d, rfl, hok, h.symm⟩
+      exact ⟨i, hs, fs, d, x, xs, rfl, hok, h.symm⟩
     · contradiction
   | _ => simp [State.choiceRef, State.choiceOf] at h
 
@@ -14193,7 +14267,7 @@ theorem State.choiceRef_ritual {s : State} {who : Side} {f : CardFilter} {e : Bo
 仪式怪兽表侧表示（自己选的攻击表示或守备表示）放在自己场上最后，记作仪式召唤（`SpHow.ritual`） -/
 theorem State.resolve_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs : List Nat}
     {d : Bool} {c : Card} {spec : MonsterSpec} (hok : s.ritualOk who f e i hs fs = true)
-    (hc : (s.player who).hand[i]? = some c) (hk : c.kind = .monster spec) :
+    (hc : s.riteCard who .hand i = some c) (hk : c.kind = .monster spec) :
     let p := (s.resolve who (.ritual f e) (some (.ritual i hs fs d))).player who
     p.hand = dropIdxs (i :: hs) (s.player who).hand ∧
       p.monsters = dropIdxs fs (s.player who).monsters ++
@@ -14206,7 +14280,25 @@ theorem State.resolve_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool
   simp only [State.resolve, hok, ↓reduceIte, hc, hk]
   cases who <;>
     simp [State.modifyPlayer, State.player, State.missTiming, State.detach, State.dropSpellTraps, State.toGrave,
-      State.addPending, State.releaseWith, Player.put, Player.bury, Side.other, Monster.toCard, Monster.orig]
+      State.addPending, State.releaseWith, Player.put, Player.bury, Side.other, Monster.toCard, Monster.orig,
+      State.riteToll, State.melt, State.meltField, Player.melt, Player.melted, Player.deliver, Melt.toOf, Melt.stock,
+      MatSrc.at, MatSrc.birth, srcIdxs]
+
+/-- 别的地方的仪式怪兽、别的地方的素材（`Rite`）也一样：自己场上的素材离场，仪式怪兽放在自己场上最后，记着从哪里来
+（`Monster.sp`） -/
+theorem State.resolve_rite {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs xs : List Nat}
+    {m : Rite} {x : MatSrc} {d : Bool} {c : Card} {spec : MonsterSpec}
+    (hok : s.ritualOk who f e i hs fs m x xs = true) (hc : s.riteCard who x i = some c)
+    (hk : c.kind = .monster spec) :
+    ((s.resolve who (.ritual f e m) (some (.ritual i hs fs d x xs))).player who).monsters =
+      dropIdxs fs (s.player who).monsters ++
+        [{ id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
+           summoned := true, sp := some x.birth }] := by
+  simp only [State.resolve, hok, ↓reduceIte, hc, hk]
+  have h1 := ((s.riteToll who m spec).melt_monsters who m.melt i hs fs xs x .released).1
+  rw [s.riteToll_monsters who who m spec] at h1
+  rw [← h1]
+  cases who <;> simp [State.modifyPlayer, State.player, State.addPending]
 
 /-! ## 召唤无效（神之宣告、升天之角笛、反冲、混沌落穴） -/
 
@@ -19284,7 +19376,8 @@ theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.b
 只在自己的回合的话现在是自己的回合，「1 回合 1 次」的话这回合还没用过（用了之后记下），这张卡名没有被限制
 （`GraveFx.apart` 的不看），主要阶段发动的只能在自己的主要阶段、开放状态下发动；用掉还能发动的次数（至少 1 次，把几张卡
 拿回来的多用几次，`GraveFx.units`；作为代价离场的卡诱发的效果再用掉的不算在里面），
-`GraveFx.stay` 的话 `c` 还在墓地，是最后一张，不是的话 `c` 除外了（代价是从手卡、场上选的话这里没有写）；
+`GraveFx.stay` 的话 `c` 还在墓地，是最后一张；`GraveFx.home` 的话 `c` 回到了卡组（`Player.fromGrave_home`）；
+都不是的话 `c` 除外了（代价是从手卡、场上选的话这里没有写）；
 连锁上加了一环：没有发动的卡，是发动的一方的，魔法·陷阱卡的效果记成 `spellFx`，要用到对象的效果写上了对象
 （`Effect.bound`：圣剑 断钢湖中剑的升阶），把这张卡自己变成超量素材的写上这张卡的卡名 -/
 theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
@@ -19297,7 +19390,7 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
       0 < g.units ∧ g.units ≤ (s.player s.priority).effectsLeft ∧
       (x.player s.priority).effectsLeft ≤ (s.player s.priority).effectsLeft - g.units ∧
       (g.stay = true → (x.player s.priority).grave.getLast? = some c) ∧
-      (g.stay = false → (∀ k, g.cost ≠ .pick k) → c ∈ (x.player s.priority).banished) ∧
+      (g.stay = false → g.home = false → (∀ k, g.cost ≠ .pick k) → c ∈ (x.player s.priority).banished) ∧
       ∃ l ls, x.chain = l :: ls ∧ l.card = none ∧ l.who = s.priority ∧ l.spellFx = !c.isMonster ∧
         l.effect = g.effect.bound l.ref c.name := by
   unfold State.activateGrave at h
@@ -19341,11 +19434,11 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
               change ((s.gravePaid i c g d).player s.priority).grave.getLast? = some c
               simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte]
               simp [Player.graveAgain, hs]
-            · intro hs hp
+            · intro hs hh hp
               change c ∈ ((s.gravePaid i c g d).player s.priority).banished
               rw [State.gravePaid_eq s i c g d h10 hp]
               simp only [State.player_modifyPlayer, ↓reduceIte, Player.graveAgain, hs, Bool.false_eq_true]
-              exact Cost.pay_banished _ _ _ _ (by simp [Player.fromGrave, hs])
+              exact Cost.pay_banished _ _ _ _ (by simp [Player.fromGrave, hs, hh])
           · contradiction
       · contradiction
 
@@ -20424,15 +20517,22 @@ theorem SetStat.still_eq (z : SetStat) (a l : Nat) :
 
 /-- **「攻击力变成 0」的效果不能以攻击力已经是 0 的怪兽为对象**（`SetStat.nonzero`；ygopro 的 `aux.nzatk`） -/
 theorem State.setHits_zero (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (m : Monster)
-    (hz : z.nonzero = true) (hv : z.val = .const 0) (ha : z.atk = true) (h : s.atkOf side m = 0) :
-    s.setHits who side z f m = false := by
-  simp [State.setHits, hz, hv, ha, h, SetVal.moves]
+    (hz : z.nonzero = true) (ho : z.orMute = false) (hv : z.val = .const 0) (ha : z.atk = true)
+    (h : s.atkOf side m = 0) : s.setHits who side z f m = false := by
+  simp [State.setHits, hz, ho, hv, ha, h, SetVal.moves]
+
+/-- **「攻击力变成 0，效果无效」的效果**（`SetStat.orMute`；辉剑鸟之影灵衣）：攻击力已经是 0、效果又不能无效的怪兽
+（通常怪兽，效果已经无效的怪兽）不能作为对象 -/
+theorem State.setHits_orMute (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (m : Monster)
+    (hz : z.nonzero = true) (hv : z.val = .const 0) (ha : z.atk = true) (h : s.atkOf side m = 0)
+    (hm : m.live = false) : s.setHits who side z f m = false := by
+  simp [State.setHits, hz, hv, ha, h, hm, SetVal.moves]
 
 /-- **「守备力变成 0」的效果不能以守备力已经是 0 的怪兽为对象**（木天蓼猫；ygopro 的 `aux.nzdef`） -/
 theorem State.setHits_zeroDef (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (m : Monster)
-    (hz : z.nonzero = true) (hv : z.val = .const 0) (ha : z.atk = false) (hd : z.dfn = true)
-    (h : s.defOf side m = 0) : s.setHits who side z f m = false := by
-  simp [State.setHits, hz, hv, ha, hd, h, SetVal.moves]
+    (hz : z.nonzero = true) (ho : z.orMute = false) (hv : z.val = .const 0) (ha : z.atk = false)
+    (hd : z.dfn = true) (h : s.defOf side m = 0) : s.setHits who side z f m = false := by
+  simp [State.setHits, hz, ho, hv, ha, hd, h, SetVal.moves]
 
 /-- 能选作对象的都是表侧表示、满足条件的怪兽 -/
 theorem State.refFor_setStat (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (i : Nat) (r : Option Ref)
@@ -21118,14 +21218,14 @@ theorem State.aimOk_none (s : State) (x : Source) (e : Effect) (h : e.aimsEvent 
     (h2 : s.selfAim x e none = true) : s.aimOk x e none = true := by
   simp [State.aimOk, h, h2]
 
-/-- 不是「攻击力（等级）变成……」、「攻击对象变成这张卡」、「用包括这张卡的怪兽融合召唤」、「把这张卡以外的……变成里侧
-守备表示」、从额外卡组特殊召唤（这张卡作为素材的升阶）、变成超量素材（这张卡得到素材）、只选对象（除这张卡以外）、
+/-- 不是「攻击力（等级）变成……」、「攻击对象变成这张卡」、「用包括这张卡的怪兽融合召唤（仪式召唤）」、「把这张卡以外的……
+变成里侧守备表示」、从额外卡组特殊召唤（这张卡作为素材的升阶）、变成超量素材（这张卡得到素材）、只选对象（除这张卡以外）、
 破坏 1 只怪兽（除这张卡以外）的效果没有和发动的怪兽自己有关的条件 -/
 theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Monster) (h : ∀ z, e ≠ .setStat z)
     (h2 : e ≠ .redirect .me) (h3 : ∀ f z, e ≠ .fusion f z) (h4 : m = none ∨ ∀ z, e ≠ .toFaceDown z)
     (h5 : ∀ f k, e ≠ .fromExtra f k) (h6 : m = none ∨ ∀ k, e ≠ .more (.stack k))
-    (h7 : m = none ∨ ∀ f k, e ≠ .more (.aim f k)) (h8 : m = none ∨ ∀ f b, e ≠ .destroyMonster f b) :
-    s.selfAim x e m = true := by
+    (h7 : m = none ∨ ∀ f k, e ≠ .more (.aim f k)) (h8 : m = none ∨ ∀ f b, e ≠ .destroyMonster f b)
+    (h9 : ∀ f b k, e ≠ .ritual f b k) : s.selfAim x e m = true := by
   unfold State.selfAim
   split
   · rename_i z
@@ -21138,6 +21238,7 @@ theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Mon
     · exact absurd rfl (h8 _ _)
   · exact absurd rfl h2
   · exact absurd rfl (h3 _ _)
+  · exact absurd rfl (h9 _ _ _)
   · exact absurd rfl (h5 _ _)
   · rcases h6 with rfl | h6
     · simp
@@ -21238,6 +21339,7 @@ theorem State.aimOk_attacker (s : State) (x : Source) (e : Effect) (he : e.aimsE
   have hs := State.selfAim_free s x e none (fun z hz => by simp [hz, Effect.aimsEvent] at he)
     (fun h => by simp [h, Effect.aimsEvent] at he) (fun f z h => by simp [h, Effect.aimsEvent] at he) (.inl rfl)
     (fun f k h => by simp [h, Effect.aimsEvent] at he) (.inl rfl) (.inl rfl) (.inl rfl)
+    (fun f b k h => by simp [h, Effect.aimsEvent] at he)
   cases e with
   | destroySummoned k b a => exact absurd rfl (hd k b a)
   | smite z => simp_all [State.aimOk]
@@ -21789,8 +21891,9 @@ theorem State.fusionOk_immune (s : State) (who : Side) (f : CardFilter) (m : Mel
   repeat' split
   all_goals first | rfl | simp [h]
 
-theorem State.ritualOk_immune (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat) (hs fs : List Nat)
-    (h : s.canMelt who (pickIdxs fs (s.player who).monsters) = false) : s.ritualOk who f e i hs fs = false := by
+theorem State.ritualOk_immune (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat) (hs fs xs : List Nat)
+    (m : Rite) (x : MatSrc) (h : s.canMelt who (pickIdxs fs (s.player who).monsters) who m.melt.kind = false) :
+    s.ritualOk who f e i hs fs m x xs = false := by
   unfold State.ritualOk
   dsimp only
   repeat' split
@@ -23411,11 +23514,17 @@ theorem Player.fromGrave_banishGY (p : Player) (i : Nat) (c : Card) (g : GraveFx
 
 /-- 不留在墓地的（熔岩炎湖畔的淑女）：这张卡和选的卡都除外 -/
 theorem Player.fromGrave_banishBoth (p : Player) (i : Nat) (c : Card) (g : GraveFx) {n k : Nat} {f : CardFilter}
-    (hs : g.stay = false) (hc : g.cost = .banishGY n f k) (d : List Nat) :
+    (hs : g.stay = false) (hh : g.home = false) (hc : g.cost = .banishGY n f k) (d : List Nat) :
     ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).grave = dropIdxs d (p.grave.eraseIdx i) ∧
       ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).banished =
         p.banished ++ [c] ++ pickIdxs d (p.grave.eraseIdx i) := by
-  simp [Player.graveAgain, Player.fromGrave, hs, hc, Cost.pay]
+  simp [Player.graveAgain, Player.fromGrave, hs, hh, hc, Cost.pay]
+
+/-- **「让墓地的这张卡回到卡组才能发动」**（`GraveFx.home`：遗式的仪水镜）：这张卡到卡组的最下面，不除外 -/
+theorem Player.fromGrave_home (p : Player) (i : Nat) (c : Card) (g : GraveFx) (hh : g.home = true) :
+    (p.fromGrave i c g).grave = p.grave.eraseIdx i ∧ (p.fromGrave i c g).deck = p.deck ++ [c.reset] ∧
+      (p.fromGrave i c g).banished = p.banished := by
+  simp [Player.fromGrave, hh]
 
 /-- **「把墓地的这张卡加入手卡」**（`GraveFx.me`：神剑-凤凰剑、宝石骑士融合、魔轰神 库沙诺）：不选对象
 （选了别的卡的话不合法），这一环记着的就是墓地的最后一张——支付代价之后的这张卡（`State.activateGrave_facts`） -/

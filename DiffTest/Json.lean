@@ -78,8 +78,10 @@ def Target.toJson : Target → Json
   | .gy i d => Json.mkObj [("kind", "gy"), ("idx", js i), ("defense", js d)]
   | .fusion i h f d z xs => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
       ("more", nats xs), ("defense", js d), ("zone", Zone.toJson z)]
-  | .ritual i h f d => Json.mkObj [("kind", "ritual"), ("idx", js i), ("hand", nats h), ("field", nats f),
-      ("defense", js d)]
+  | .ritual i h f d x xs => Json.mkObj [("kind", "ritual"), ("idx", js i), ("hand", nats h), ("field", nats f),
+      ("defense", js d), ("src", js (match x with
+        | .hand => "hand" | .grave => "grave" | .deck => "deck" | .banished => "banished" | _ => "other")),
+      ("more", nats xs)]
   | .refill gs us => Json.mkObj [("kind", "refill"), ("gy", nats gs), ("ups", nats us)]
   | .discard hs => Json.mkObj [("kind", "discard"), ("hand", nats hs)]
   | .take side i z => Json.mkObj [("kind", "take"), ("side", Side.toJson side), ("idx", js i),

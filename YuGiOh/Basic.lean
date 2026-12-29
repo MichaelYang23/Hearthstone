@@ -679,6 +679,9 @@ inductive CardSort where
   | spellTrap
   /-- 哪种卡都可以；是怪兽卡的话要满足怪兽的条件（卡通目录：「卡通」卡） -/
   | any
+  /-- 仪式怪兽或者仪式魔法卡（ygopro 的 `IsType(TYPE_RITUAL)`），怪兽要满足怪兽的条件。
+  万手神（检索）、遗式纹身者（墓地的「遗式」仪式怪兽或者仪式魔法卡） -/
+  | rite
   deriving Repr, DecidableEq
 
 /-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
@@ -783,7 +786,8 @@ structure CardFilter where
   notAttrs : List Attribute := []
   /-- 卡名是这个（「同名卡」） -/
   name : Option String := none
-  /-- 有 `name` 的话，这个卡名的也可以。世界末日（「破灭之女神 露茵」或者「终焉之王 迪米斯」） -/
+  /-- 有 `name` 的话，这个卡名的也可以。世界末日（「破灭之女神 露茵」或者「终焉之王 迪米斯」）。没有 `name`、有 `series`
+  的话，不属于这个系列、卡名是这个的也可以。白之圣女 艾克莉西娅（「相剑」怪兽或者「阿不思的落胤」） -/
   orName : Option String := none
   /-- 只限通常怪兽（`MonsterSpec.normal`）。古之规则、召唤师的技艺 -/
   normal : Bool := false
@@ -1293,9 +1297,42 @@ def Melt.sinks (m : Melt) : Bool := m.stocks.any (·.to == .deck)
 /-- 素材只从手卡、自己场上来吗：选法不用另外列（`State.effectTargets`） -/
 def Melt.near (m : Melt) : Bool := m.stocks.all fun k => k.srcs.all fun x => x == .hand || x == .field
 
+/-- **仪式召唤怎么进行**（`Effect.ritual`）：不写的话是自己手卡的仪式怪兽，解放自己的手卡·场上的怪兽 -/
+structure Rite where
+  /-- 素材从哪里来、到哪里去，和融合召唤的一样（`Melt`）：手卡·场上的怪兽送去墓地是解放，卡组、额外卡组的送去墓地不是。
+  高等仪式术（卡组的通常怪兽）、降魔镜（墓地的「影灵衣」怪兽除外）、机械天使的绝对仪式（墓地的天使族·战士族怪兽回到卡组） -/
+  melt : Melt := {}
+  /-- 仪式怪兽在自己的哪里（手卡、墓地、卡组）。影灵衣的返魂术（手卡·墓地）、高尚仪式术（卡组） -/
+  srcs : List MatSrc := [.hand]
+  /-- 素材里要有这样的怪兽，每一个条件至少 1 只。超战士的萌芽（光属性、暗属性） -/
+  each : List CardFilter := []
+  /-- 不用素材，支付仪式怪兽的等级 × 这么多的基本分（结算时支付，要比自己的基本分少）。遗式的写魂镜（500） -/
+  toll : Option Nat := none
+  deriving Repr, DecidableEq
+
+/-- 只用手卡·场上的怪兽仪式召唤手卡的仪式怪兽吗：选法都在 `State.ritualTargets` 里 -/
+def Rite.near (m : Rite) : Bool :=
+  m.srcs == [.hand] && m.melt.stocks.all fun k => k.srcs.all fun x => x == .hand || x == .field
+
+/-- 仪式召唤让局面变大吗：有素材回到卡组，或者仪式怪兽不是从手卡、卡组来的（`Effect.growth`） -/
+def Rite.grows (m : Rite) : Bool := m.melt.sinks || !m.srcs.all fun x => x == .hand || x == .deck
+
+/-- 从 `x` 特殊召唤的怪兽记作从哪里特殊召唤的（`Monster.sp`） -/
+def MatSrc.birth : MatSrc → Birth
+  | .hand => .hand
+  | .grave => .grave
+  | .deck => .deck
+  | .banished => .banished
+  | .extra => .extra
+  | _ => .other
+
 /-- 素材回到卡组的融合召唤最多用几只素材（`State.fusionOk`；预算按这么多算，`Effect.growth`）。
 现在的融合怪兽最多 5 只（五神龙） -/
 def maxSunk : Nat := 5
+
+/-- 素材回到卡组的仪式召唤最多用几只素材（`State.ritualOk`；预算按这么多算，`Effect.growth`）：等级最多 12，每只素材至少 1 星，
+没有多余的素材（`ritualSum`） -/
+def maxRite : Nat := 12
 
 /-- 「场上的……全部回到手卡（卡组）」（`Sweep.back`）一次最多几张：双方各 7 只怪兽、8 张魔法陷阱卡（场地区、灵摆区也算） -/
 def maxSwept : Nat := 30
@@ -1834,6 +1871,9 @@ structure SetStat where
   /-- 只能以攻击力会变的怪兽为对象（`SetVal.moves`：攻击力大于 0，变成 2000 的话现在不是 2000；全部的话范围里要有一只；
   ygopro 的 `aux.nzatk`）。暗叛逆超量龙、电控魔术师 -/
   nonzero : Bool := false
+  /-- 有 `nonzero` 的话，攻击力不会变、但是效果能无效的怪兽（`Monster.live`）也能作为对象（ygopro 的 `GetAttack()>0 or
+  aux.NegateMonsterFilter(c)`）。辉剑鸟之影灵衣 -/
+  orMute : Bool := false
   /-- 结算时再看一次，不是的话什么也不做（`SetStat.still`）：攻击力大于 0（零鸟姬 冰鸟女妖、霞鸟 辉剑鸟）；等级下降 `k` 星的话
   是等级还大于 `k`（缓存猫娃L2：3 星以上才下降 2 星） -/
   again : Bool := false
@@ -2542,8 +2582,9 @@ inductive Effect where
   | fromExtra (f : CardFilter) (m : Call := {})
   /-- 仪式召唤：自己手卡 1 只满足 `f` 的仪式怪兽（`MonsterSpec.ritual`），解放自己的手卡·场上的怪兽，
   等级合计在那只怪兽的等级以上（`exact` 为真时：正好等于），表侧攻击表示或表侧守备表示（自己选）特殊召唤。
-  仪式怪兽和解放的怪兽都在结算时才选（`State.ritualOk`）。混沌的仪式（「混沌战士」）、与奈落的契约（暗属性，正好等于） -/
-  | ritual (f : CardFilter) (exact : Bool)
+  仪式怪兽和解放的怪兽都在结算时才选（`State.ritualOk`）。混沌的仪式（「混沌战士」）、与奈落的契约（暗属性，正好等于）。
+  别的地方的仪式怪兽、素材，不用素材的写在 `m` 里（`Rite`）；怪兽的效果也可以（巨石遗物·海基思） -/
+  | ritual (f : CardFilter) (exact : Bool) (m : Rite := {})
   /-- 从自己墓地的灵摆怪兽和额外卡组里表侧表示的灵摆怪兽（`Player.extraUp`）之中选合计 3 只回到卡组，
   之后自己从卡组抽 2 张。金满之壶。发动时要有 3 只可以选的灵摆怪兽，卡组要有 2 张；结算时才选，
   那时不到 3 只的话什么都不做。回到卡组的卡放在卡组最下面（卡组洗切不建模）。
@@ -2777,13 +2818,14 @@ def Effect.safe : Effect → Bool
   | .sweep w => w.back.isNone
   | .graves g => g.light
   | .fusion _ m => !m.sinks
+  | .ritual _ _ m => !m.grows
   | .more m => !m.gains
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
 可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
 能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组、
-一起特殊召唤（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`）、场上的卡全部回到手卡或者卡组（`Sweep.back`，`maxSwept`）也是
+一起特殊召唤（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`；`ritual`，`maxRite`）、场上的卡全部回到手卡或者卡组（`Sweep.back`，`maxSwept`）也是
 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
@@ -2797,6 +2839,7 @@ def Effect.growth (e : Effect) : Nat :=
   | .negateSummon _ .deck => 82 * 7
   | .negateActivation z => 86 * z.gives.toNat
   | .fusion _ m => 86 * maxSunk * m.sinks.toNat
+  | .ritual _ _ m => 82 * m.grows.toNat + 86 * maxRite * m.melt.sinks.toNat
   -- 每只怪兽最多 +8，每一方最多 7 只（`State.hideAll`）
   | .toFaceDown h => if h.who.single then 82 else 112
   | .more m => 86 * m.extra
@@ -3274,6 +3317,8 @@ inductive TrigEffect where
   | fromExtra (f : CardFilter) (m : Call)
   /-- 融合召唤（`Effect.fusion`）：素材见 `Melt`。古代的机械猎犬、幻奏的歌姬 索普拉诺 -/
   | fusion (f : CardFilter) (m : Melt)
+  /-- 仪式召唤（`Effect.ritual`）：素材、仪式怪兽在哪里见 `Rite`。巨石遗物·海基思、巨石遗物·奥菲尔 -/
+  | ritual (f : CardFilter) (exact : Bool) (m : Rite)
   /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（`Effect.destroyMonsters`）。
   狂怒大地（被战斗破坏送去墓地时，双方场上里侧表示的怪兽和地属性以外的怪兽）、电磁蚊（反转，双方场上表侧表示的机械族怪兽）、
   死之四星瓢虫（反转，对方场上表侧表示的 4 星怪兽） -/
@@ -3394,6 +3439,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .tokens t n o => .tokens t n o
   | .fromExtra f m => .fromExtra f m
   | .fusion f m => .fusion f m
+  | .ritual f e m => .ritual f e m
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
   | .banishFoe b => .banishFoe b
@@ -4652,6 +4698,7 @@ def Watch.units (w : Watch) : Nat := 1 + (w.effect.units + Follow.unitsOf w.foll
 `cond`：发动的条件（发动的一方看来，`State.graveCond`；支付代价之前看，效果处理时不看）。武神器-丛云（自己场上有兽战士族
 「武神」怪兽）、英豪使者（自己基本分 500 以下）、休眠龙（自己场上没有连接怪兽）；
 `stay`：这张卡不除外，留在墓地，代价是别的（`cost`）。纹章兽 阿伯康韦龙（除外另一张同名卡）；
+`home`：代价是这张卡回到卡组（最下面，和别的「回到卡组洗切」一样），不是除外。遗式的仪水镜；
 `me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`）。神剑-凤凰剑、宝石骑士融合、
 魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）、炼装融合（洗回卡组，那之后抽 1 张：`Effect.graves`）；
 `share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
@@ -4682,6 +4729,7 @@ structure GraveFx where
   send : Bool := false
   cond : ProcCond := .free
   stay : Bool := false
+  home : Bool := false
   me : Bool := false
   share : Bool := false
   apart : Bool := false
@@ -4693,7 +4741,8 @@ structure GraveFx where
 
 /-- 发动一次用掉多少 `Player.effectsLeft`：至少 1；效果让局面「变大」（`Effect.growth`）得多的话更多（摇海鱼 枯叶海龙：
 3 只怪兽回到卡组），加上后半句的（`Follow.tail`） -/
-def GraveFx.units (g : GraveFx) : Nat := max 1 ((g.effect.growth + Follow.tailOf g.follow + 85) / 86)
+def GraveFx.units (g : GraveFx) : Nat :=
+  max 1 ((g.effect.growth + Follow.tailOf g.follow + 86 * g.home.toNat + 85) / 86)
 
 /-- 墓地的卡（`old`：这回合开始时就在墓地里，`Card.old`）在这回合能用效果 `g` 吗：「送去墓地的回合不能发动」
 （`GraveFx.notFresh`），「只有送去墓地的这回合能发动」（`GraveFx.fresh`） -/
@@ -5057,6 +5106,9 @@ structure MonsterSpec where
   /-- 仪式怪兽：不能通常召唤、盖放；只能用仪式魔法的效果仪式召唤（`Effect.ritual`）。正规仪式召唤过、之后送去墓地或者
   除外的话（`Card.proper`）可以用别的效果特殊召唤。混沌战士、黑混沌之魔术师、假面魔兽 鬼面修道士 -/
   ritual : Bool := false
+  /-- 仪式召唤这只仪式怪兽不能用这样的怪兽作为素材（ygopro 的 `mat_filter`）。天枪龙之影灵衣（7 星）、
+  光枪龙之影灵衣（同名卡） -/
+  riteNot : Option CardFilter := none
   /-- 通常怪兽（没有效果的怪兽；卡的种类，由导入器按卡上写的种类填） -/
   normal : Bool := false
   /-- 通常怪兽以外的没有效果的怪兽：没有效果的融合、仪式、同调怪兽（由导入器按卡上写的种类填；`SpecCond.plain`）。
@@ -5536,8 +5588,9 @@ structure Card where
   timing : Option Trigger := none
   /-- 只能在主要阶段发动（双方的都可以；`State.condOk`）。秘异三变联体的产声 -/
   mainOnly : Bool := false
-  /-- 「这个卡名的各效果 1 回合各能使用 1 次」的卡，模型里只有发动这一个效果（别的效果在结束阶段）：发动被无效了也算用过
-  （`Card.refunds`）。魔女术的创造、白之烙印 -/
+  /-- 「这个卡名的各效果 1 回合各能使用 1 次」的卡，模型里只有发动这一个效果（别的效果在结束阶段），或者「这个卡名的这个
+  效果 1 回合只能使用 1 次」说的是发动时的效果：发动被无效了也算用过（`Card.refunds`）。魔女术的创造、白之烙印、
+  影灵衣的返魂术 -/
   usedUp : Bool := false
   /-- 怪兽从手卡发动的效果（`MonsterSpec.handTrap`，要有 `once`）和它别的效果 1 回合只能有 1 次使用其中任意 1 个：和从手卡
   把自己特殊召唤的效果一起数（淘气仙星·卡罗贝恩），和它在场上发动的诱发即时效果也一起数。用过别的就不能从手卡发动、不能把自己
@@ -6118,9 +6171,9 @@ inductive Ref where
   /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
   还有别的地方的 `more`（见 `Target.fusion`），`defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main) (more : List Nat := [])
-  /-- 仪式召唤：第 `idx` 张手卡，解放第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，`defense` 为真时守备表示。
-  结算时才选，选好之后马上处理 -/
-  | ritual (idx : Nat) (hand field : List Nat) (defense : Bool)
+  /-- 仪式召唤：`src` 的第 `idx` 张卡（一般是手卡），解放第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
+  还有别的地方的 `more`（见 `Target.fusion`），`defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
+  | ritual (idx : Nat) (hand field : List Nat) (defense : Bool) (src : MatSrc := .hand) (more : List Nat := [])
   /-- 自己墓地的第 `idx` 张卡 `card`，特殊召唤，`defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
   | gy (idx : Nat) (card : Card) (defense : Bool)
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张。结算时才选，选好之后马上处理 -/
@@ -6440,8 +6493,9 @@ inductive Target where
   `6 * i + 1`，对方墓地的 `6 * i + 2`，自己除外的 `6 * i + 3`，自己卡组的 `6 * i + 4`，自己额外卡组的 `6 * i + 5` -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main) (more : List Nat := [])
   /-- 仪式召唤第 `idx` 张手卡，解放第 `hand` 这几张手卡（编号从小到大，不含第 `idx` 张）和自己怪兽区的第 `field` 这几只怪兽
-  （编号从小到大），`defense` 为真时守备表示；只在结算时选卡用 -/
-  | ritual (idx : Nat) (hand field : List Nat) (defense : Bool)
+  （编号从小到大），`defense` 为真时守备表示；只在结算时选卡用。仪式怪兽在别的地方的话 `src` 是那个地方，
+  别的地方的素材写在 `more` 里（和 `fusion` 一样，见 `matSrc`） -/
+  | ritual (idx : Nat) (hand field : List Nat) (defense : Bool) (src : MatSrc := .hand) (more : List Nat := [])
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张（编号从小到大）；
   只在结算时选卡用 -/
   | refill (gy ups : List Nat)
@@ -6898,11 +6952,11 @@ def Card.graveAbility (c : Card) : Option GraveFx := c.tomb.filter (·.on.isNone
 def Card.graveTrig (c : Card) : Option Watch := c.tomb.bind (·.on)
 
 /-- 这张魔法·陷阱卡的发动被无效的话，这次发动不算：「这个卡名的卡 1 回合只能发动 1 张」（`Card.once`）。写着「这个卡名的
-各效果 1 回合各能使用 1 次」「1 回合只能有 1 次使用其中任意 1 个」的（`GraveFx.apart`、`GraveFx.share`，别的效果不在模型里的
-`Card.usedUp`）限制的是效果的使用，被无效了也算用过（ygopro 的 `SetCountLimit` 不带 `EFFECT_COUNT_CODE_OATH`）。英豪使者、
-妖怪筑巢的祠堂 -/
+各效果 1 回合各能使用 1 次」「1 回合只能有 1 次使用其中任意 1 个」的（`GraveFx.apart` 而且 `GraveFx.once`、`GraveFx.share`，
+别的效果不在模型里、没有次数限制的 `Card.usedUp`）限制的是效果的使用，被无效了也算用过（ygopro 的 `SetCountLimit` 不带
+`EFFECT_COUNT_CODE_OATH`）。英豪使者、妖怪筑巢的祠堂、影灵衣的返魂术 -/
 def Card.refunds (c : Card) : Bool :=
-  c.once && !(c.usedUp || c.exileFx.isSome || c.graveFx.any fun g => g.apart || g.share)
+  c.once && !(c.usedUp || c.exileFx.isSome || c.graveFx.any fun g => g.apart && g.once || g.share)
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的
 `Card.alt`）都是「安全」的（`Effect.safe`）的卡。诱发的效果本身会让局面「变大」的话（水舞台装置的特殊召唤），
@@ -6998,10 +7052,11 @@ def Card.fee (c : Card) : Nat :=
   c.alt.foldl (fun n e => max n (c.feeOf e)) ((c.kind.effect?.map c.feeOf).getD 0)
 
 /-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话发动 1 次的
-（`GraveFx.units`；发动时这张卡除外，不会回来），发动这张卡（`Card.fee`）、场上的魔法陷阱卡自己的效果
+（`GraveFx.units`；发动时这张卡除外，不会回来；回到卡组的 `GraveFx.home` 也算 16 次），发动这张卡（`Card.fee`）、场上的魔法陷阱卡自己的效果
 （`FieldFx.units`、`FieldTrig.units`）、从场上送去墓地时的效果（`Card.leaveFx`）的话每个算发动 16 次 -/
 def Card.uses (c : Card) : Nat :=
-  ((c.graveAbility.map GraveFx.units).getD 0) + 16 * ((c.graveTrig.map Watch.units).getD 0) + 16 * c.fee +
+  ((c.graveAbility.map fun g => if g.home then 16 * g.units else g.units).getD 0) +
+      16 * ((c.graveTrig.map Watch.units).getD 0) + 16 * c.fee +
       16 * (c.fieldFx.map FieldFx.units).sum + 16 * (c.fieldTrig.map FieldTrig.units).sum +
       16 * ((c.leaveFx.map LeaveFx.units).getD 0) + 16 * ((c.exileFx.map Burial.units).getD 0) + match c.kind with
     | .monster spec => 16 * spec.units

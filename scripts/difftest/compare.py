@@ -762,13 +762,18 @@ class Run:
 
     def nth_copy(self, ref: tuple, offered: list[dict], picks: list[int]) -> int | None:
         """The offered card that `ref` means. The k-th copy of a card in the Lean GY is the k-th in ygopro's (`where`);
-        when `ref` does not say which copy, or that one is not offered, the first one that matches."""
+        ygopro does not say where a card of the Deck lies, but it offers the copies of a card in their order from the
+        top (`card::card_operation_sort`), as `deck_ref` counts them. When `ref` does not say which copy, or that one
+        is not offered, the first one that matches."""
         match = [i for i, c in enumerate(offered) if i not in picks and self.matches(ref, c)]
         if len(match) > 1 and len(ref) > 5:
             # materials of the same name on one Xyz Monster (one of them may belong to the other player): the k-th one
             # in the Lean list is the k-th in ygopro's
             return match[min(ref[5], len(match) - 1)]
-        if len(match) > 1 and len(ref) > 4 and ref[3] != OVERLAY:
+        if len(match) > 1 and len(ref) > 4 and ref[3] == DECK:
+            copies = [i for i, c in enumerate(offered) if self.matches(ref, c)]
+            match = [i for i in copies[ref[4]:ref[4] + 1] if i in match] or match
+        elif len(match) > 1 and len(ref) > 4 and ref[3] != OVERLAY:
             seqs = sorted(c.seq for c in self.duel.query(ref[2], GRAVE) if c.code == ref[1])
             match = [i for i in match if ref[4] < len(seqs) and offered[i]["seq"] == seqs[ref[4]]] or match
         return match[0] if match else None
@@ -1389,7 +1394,12 @@ class Run:
         if k == "fusion":
             return [("code", self.ctx.code(s[side]["extra"][t["idx"]]), p, EXTRA)], "fusion monster"
         if k == "ritual":
-            return [("code", self.ctx.code(hand_after[t["idx"]]), p, HAND)], "ritual monster"
+            # the Ritual Monster can be in another place (`Rite.srcs`: Nekroz Cycle, High Ritual Art)
+            if t["src"] == "deck":
+                return [self.deck_ref(s, side, t["idx"])], "ritual monster"
+            src, loc = {"hand": (hand_after, HAND), "grave": (grave_after[side], GRAVE),
+                        "banished": (s[side]["banished"], REMOVED)}[t["src"]]
+            return [("code", self.ctx.code(src[t["idx"]]), p, loc)], "ritual monster"
         if k == "refill":
             return ([("code", self.ctx.code(grave_after[side][i]), p, GRAVE) for i in t["gy"]] +
                     [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
@@ -1414,6 +1424,14 @@ class Run:
             after = list(s[side]["hand"]) + list(s[side]["deck"][:drawn])
             return [("code", self.ctx.code(after[i]), p, HAND) for i in t["hand"]], "discard"
         raise Desync(f"unknown target {t}")
+
+    def deck_ref(self, s: dict, side: str, i: int) -> tuple:
+        """The card number `i` of the Deck of `side` (from the top) and how many copies of it lie above it: which copy
+        it is matters for the order of the cards that stay (`nth_copy`). For the materials of a Fusion or Ritual
+        Summon and a Ritual Monster from the Deck: those leave by their number (`dropIdxs`), a card chosen at
+        resolution as the topmost copy (`List.erase`)."""
+        deck = s[side]["deck"]
+        return ("code", self.ctx.code(deck[i]), SIDE[side], DECK, deck[:i].count(deck[i]))
 
     def mat_ref(self, side: str, j: int, s: dict) -> tuple:
         """The Xyz Material number `j` (`matIdx`, YuGiOh/Basic.lean): the j / 7-th one of the j % 7-th monster."""
@@ -1440,7 +1458,9 @@ class Run:
             sd = side if x % 6 == 1 else foe
             gy = grave_after[sd]
             return ("code", self.ctx.code(gy[i]), SIDE[sd], GRAVE, gy[:i].count(gy[i]))
-        key, loc = {3: ("banished", REMOVED), 4: ("deck", DECK), 5: ("extra", EXTRA)}[x % 6]
+        if x % 6 == 4:
+            return self.deck_ref(s, side, i)
+        key, loc = {3: ("banished", REMOVED), 5: ("extra", EXTRA)}[x % 6]
         return ("code", self.ctx.code(s[side][key][i]), p, loc)
 
     @staticmethod
@@ -1722,7 +1742,9 @@ class Run:
                 # (SELECT_UNSELECT_CARD: `Group.SelectSubGroup` in procedure.lua)
                 mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
                 mats += [self.monster_ref(side, i, s) for i in t["field"]]
-                self.plan.append({"what": "materials (ritual)", "refs": mats})
+                mats += [self.far_material(x, s, side, grave_after) for x in t["more"]]
+                if mats:  # Gishki Photomirror (`Rite.toll`) asks for none
+                    self.plan.append({"what": "materials (ritual)", "refs": mats})
             if not s["chain"]:
                 self.swap_zones = []
             if t["kind"] == "swap" and any(isinstance(t[x], dict) and "col" in t[x] for x in ("mineZone", "oppZone")):
@@ -2298,6 +2320,9 @@ class Run:
             return "illegal on both sides (ygopro does not offer the card the Lean action names)"
         if any(i["what"] == "materials (fusion)" and i["refs"] for i in self.plan):
             return "illegal on both sides (ygopro takes fewer Fusion Materials than the Lean action names)"
+        if any(i["what"] == "materials (ritual)" and i["refs"] for i in self.plan):
+            # Gishki Photomirror (`Rite.toll`): the Ritual Summon takes no monsters
+            return "illegal on both sides (ygopro Tributes fewer monsters than the Lean action names)"
         if isinstance(a.get("target"), dict) and a["target"]["kind"] == "fusion" and self.q and \
                 self.q["name"] in SELECTIONS and self.q.get("player") == p and \
                 not any(m["name"] == "SPSUMMONING" for m in self.duel.log[start:]):

@@ -1073,8 +1073,9 @@ theorem State.ZonesOk.pickDetach {s t : State} {side : Side} {ts : List Nat} {id
 
 /-- 一方的融合素材离开（`State.meltField`） -/
 theorem State.ZonesOk.meltField {s : State} {side : Side} {f : Player → Player} {ts : List Nat} {to : MatTo}
-    {off : SetCard → Bool} (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters)
-    (hfs : ∀ p, (f p).spellTraps = p.spellTraps) (h : s.ZonesOk) : (s.meltField side f ts to off).ZonesOk := by
+    {off : SetCard → Bool} {why : Gone} (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters)
+    (hfs : ∀ p, (f p).spellTraps = p.spellTraps) (h : s.ZonesOk) :
+    (s.meltField side f ts to off why).ZonesOk := by
   unfold State.meltField
   dsimp only
   have h0 := State.ZonesOk.releaseWith (ids := (pickIdxs ts (s.player side).monsters).map Monster.id) (b := true)
@@ -1097,13 +1098,21 @@ theorem State.ZonesOk.meltField {s : State} {side : Side} {f : Player → Player
     all_goals cases side <;> cases side' <;>
       simp [State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other, hfm]
 
-/-- 融合召唤的素材离开（`State.melt`） -/
-theorem State.ZonesOk.melt {s : State} {who : Side} {m : Melt} {i : Nat} {hs fs xs : List Nat} (h : s.ZonesOk) :
-    (s.melt who m i hs fs xs).ZonesOk := by
+/-- 融合召唤、仪式召唤的素材离开（`State.melt`） -/
+theorem State.ZonesOk.melt {s : State} {who : Side} {m : Melt} {i : Nat} {hs fs xs : List Nat} {x : MatSrc}
+    {why : Gone} (h : s.ZonesOk) : (s.melt who m i hs fs xs x why).ZonesOk := by
   unfold State.melt
   exact State.ZonesOk.missTiming (State.ZonesOk.meltField (fun p => (Player.melted_eqs p m xs).1)
-    (fun p => (Player.melted_eqs p m xs).2.1) (State.ZonesOk.meltField (fun p => (Player.melt_eqs p m i hs fs xs).1)
-      (fun p => (Player.melt_eqs p m i hs fs xs).2.1) h))
+    (fun p => (Player.melted_eqs p m xs).2.1) (State.ZonesOk.meltField (fun p => (Player.melt_eqs p m i hs fs xs x).1)
+      (fun p => (Player.melt_eqs p m i hs fs xs x).2.1) h))
+
+/-- 仪式召唤支付的基本分（`State.riteToll`） -/
+theorem State.ZonesOk.riteToll {s : State} {who : Side} {m : Rite} {spec : MonsterSpec} (h : s.ZonesOk) :
+    (s.riteToll who m spec).ZonesOk := by
+  unfold State.riteToll
+  split
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h
 
 /-- 编号的列表里都是 `x`、不是空的话，连着它们的卡就是连着 `x` 的卡 -/
 theorem SetCard.attachedTo_same {ids : List Nat} {x : Nat} (hx : x ∈ ids) (h : ∀ y ∈ ids, y = x) :
@@ -1874,18 +1883,15 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · zones_tac
       · zones_tac
     · zones_tac
-  | ritual f e =>
+  | ritual f e m =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨fi, fhs, ffs, fdd, fz⟩ |
-        ⟨i, hs, fs, d⟩ <;>
+        ⟨i, hs, fs, d, x, xs⟩ <;>
       simp only [State.resolve] <;> try zones_tac
     split
     · split
       · split
-        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
-            (State.ZonesOk.tributeRelease (who := who) (ts := fs) (off := s.auraOff) (f := fun p =>
-              { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
-                       monsters := dropIdxs fs p.monsters })
-              (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h))) rfl rfl
+        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who)
+            (State.ZonesOk.melt (State.ZonesOk.riteToll h))) rfl rfl
         · zones_tac
       · zones_tac
     · zones_tac

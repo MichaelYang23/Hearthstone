@@ -9,25 +9,25 @@ import YuGiOh.Basic
 只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
-* 仪式怪兽（`MonsterSpec.ritual`）：26 张，其中 11 张有效果（终焉之王 迪米斯……：去掉「可以用……仪式召唤」这样的提示之后，剩下的部分照下面效果怪兽的条件判断，也算在下面的效果怪兽里），其余的效果文本只有这样的提示；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：657 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 仪式怪兽（`MonsterSpec.ritual`）：38 张，其中 23 张有效果（终焉之王 迪米斯……：去掉「可以用……仪式召唤」这样的提示之后，剩下的部分照下面效果怪兽的条件判断，也算在下面的效果怪兽里），其余的效果文本只有这样的提示；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：663 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 灵魂怪兽（`MonsterSpec.spirit`）：20 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；
 * 二重怪兽（`MonsterSpec.gemini`）：22 张，也算在上面和下面的效果怪兽里：开头两句（场上·墓地当作通常怪兽，可以再度召唤）去掉之后，再度召唤得到的效果照上面和下面的条件判断；
-* 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：43 张；
-* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：24 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：762 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：312 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
-* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：57 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
+* 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：45 张；
+* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：27 张（守墓的司令官、电虫……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：771 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：317 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：61 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：301 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：640 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：654 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：375 张（通常、反击、永续陷阱）；
-* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：123 张（银河旋风、马头鬼……）；
-* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：161 张（银河战士、僵尸带菌者……；其中 69 张是诱发效果：电子恐龙、异界的棘紫龙……）；
+* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：129 张（银河旋风、马头鬼……）；
+* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：162 张（银河战士、僵尸带菌者……；其中 69 张是诱发效果：电子恐龙、异界的棘紫龙……）；
 * 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）的：53 张（科技属 超图书馆员、斯巴达咒术师……），另外有一个自己召唤·特殊召唤成功时的第二个诱发效果（`Watch.me`）的：7 张（忍者头领 半藏、神影依·拿非利……）；
 * 上面的怪兽里，有句子只起限制作用（不能作为……的素材 `matBans`、……不能攻击 `lockAttack`·`atkNeed`、不能通常召唤 `sumBars`、场上只能有 1 张 `sole`）或者换一个卡名（`fieldName`、`callName`）的：65 张（救世龙、筮龟、巨龙、秩序守护者、原始电子龙……）；
 * 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：33 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：36 张（生还的宝札、银河波动……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：17 张（黑项链、风魔手里剑……）；
-* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：230 张（其中 52 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
+* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：231 张（其中 52 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -5501,6 +5501,15 @@ If this card is Summoned: You can add 1 "Machine Angel" Spell or 1 "Ritual Sanct
 def cyberEggAngel : Card :=
   { name := "电子化蛋天使", kind := .monster { level := 2, atk := 200, dfn := 300, race := .fairy, attr := .light, trigger := some { when := (.spSummoned true true), effect := .search { series := some "Machine Angel", sort := .spell none, also := some "祝福的教会-仪式教堂" } false, optional := true, once := true } }, series := ["Cyber"] }
 
+/-- 电子化小天使（Cyber Petit Angel）· 光属性 · 天使族 · 2 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 76103404 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·反转召唤·特殊召唤成功的场合才能发动。从卡组把1只「电子化天使」怪兽或者1张「机械天使的仪式」加入手卡。
+
+If this card is Summoned: You can add 1 "Cyber Angel" monster or "Machine Angel Ritual" from your Deck to your hand. You can only use this effect of "Cyber Petit Angel" once per turn. -/
+def cyberPetitAngel : Card :=
+  { name := "电子化小天使", kind := .monster { level := 2, atk := 300, dfn := 200, race := .fairy, attr := .light, trigger := some { when := (.spSummoned true true), effect := .search { series := some "Cyber Angel", also := some "机械天使的仪式" } false, optional := true, once := true } }, series := ["Cyber"] }
+
 /-- 电子化女主角（Cyber Prima）· 光属性 · 战士族 · 6 星 · 攻 2300 / 守 1600 · 效果怪兽 · 密码 2158562 · 诱发效果（通常召唤成功时）
 
 ①：这张卡上级召唤的场合发动。场上的表侧表示的魔法卡全部破坏。
@@ -6252,6 +6261,14 @@ When this card is Normal Summoned: You can target 1 Level 4 or lower "Gishki" mo
 def gishkiBeast : Card :=
   { name := "遗式兽", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .beast, attr := .water, trigger := some { when := (.summoned false), effect := .reborn { series := some "Gishki", maxLevel := 4 } true, optional := true, canMiss := true } }, series := ["Gishki"] }
 
+/-- 遗式纹身者（Gishki Marker）· 水属性 · 水族 · 4 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 39905966 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这张卡召唤·反转召唤·特殊召唤成功时，可以选择名字带有「遗式」的自己墓地存在的1张仪式怪兽或者仪式魔法卡加入手卡。
+
+When this card is Summoned: You can target 1 "Gishki" Ritual Monster or "Gishki" Ritual Spell Card in your Graveyard; add that target to your hand. -/
+def gishkiMarker : Card :=
+  { name := "遗式纹身者", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .aqua, attr := .water, trigger := some { when := (.spSummoned true true), effect := .recover { series := some "Gishki", sort := .rite }, optional := true, canMiss := true } }, series := ["Gishki"] }
+
 /-- 哥布林德伯格（Goblindbergh）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 0 · 效果怪兽 · 密码 25259669 · 诱发效果（通常召唤成功时）
 
 ①：这张卡召唤时才能发动。从手卡把1只4星以下的怪兽特殊召唤。这张卡是攻击表示的场合，再让这张卡变成守备表示。
@@ -6913,6 +6930,14 @@ def malicevorousKnife : Card :=
 FLIP: Target 1 monster on the field; destroy it. -/
 def manEaterBug : Card :=
   { name := "食人虫", kind := .monster { level := 2, atk := 450, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .flip, effect := .destroyMonster { faceDown := true } } }, series := ["Man-Eater Bug"] }
+
+/-- 万手神（Manju of the Ten Thousand Hands）· 光属性 · 天使族 · 4 星 · 攻 1400 / 守 1000 · 效果怪兽 · 密码 95492061 · 诱发效果（通常召唤、反转召唤成功时）
+
+①：这张卡召唤·反转召唤时才能发动。从卡组把1只仪式怪兽或1张仪式魔法卡加入手卡。
+
+When this card is Normal or Flip Summoned: You can add 1 Ritual Monster or 1 Ritual Spell from your Deck to your hand. -/
+def manjuOfTheTenThousandHands : Card :=
+  { name := "万手神", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .fairy, attr := .light, trigger := some { when := (.summoned true), effect := .search { sort := .rite } false, optional := true, canMiss := true } }, series := ["Thousand Hands"] }
 
 /-- 暗之假面（Mask of Darkness）· 暗属性 · 恶魔族 · 2 星 · 攻 900 / 守 400 · 效果怪兽 · 密码 28933734 · 诱发效果（反转）
 
@@ -12396,6 +12421,16 @@ def leghul : Card :=
 If this card battles a non-Normal Monster, this card gains 500 ATK during the Damage Step only. -/
 def leotaur : Card :=
   { name := "人狮兽", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .beastWarrior, attr := .earth, inBattle := [{ when := .battlesNonNormal, atkUp := 500 }] } }
+
+/-- 书灵师·魔法少女（Libromancer Magigirl）· 水属性 · 魔法师族 · 4 星 · 攻 600 / 守 2100 · 效果怪兽 · 密码 82128978 · 把自己特殊召唤的效果 · 诱发即时效果
+
+这个卡名的①②的效果1回合各能使用1次。
+①：把手卡1只仪式怪兽给对方观看才能发动。这张卡从手卡特殊召唤。
+②：对方回合才能发动。等级合计直到变成仪式召唤的怪兽的等级以上为止，把自己的手卡·场上的怪兽解放，从手卡把1只「书灵师」仪式怪兽仪式召唤。
+
+You can reveal 1 Ritual Monster in your hand: Special Summon this card from your hand. During your opponent's turn (Quick Effect): You can Ritual Summon 1 "Libromancer" Ritual Monster from your hand, by Tributing monsters from your hand or field whose total Levels equal or exceed its Level. You can only use each effect of "Libromancer Magigirl" once per turn. -/
+def libromancerMagigirl : Card :=
+  { name := "书灵师·魔法少女", kind := .monster { level := 4, atk := 600, dfn := 2100, race := .spellcaster, attr := .water, rise := some { hand := true, cost := .pick { f := { only := some .ritual }, hand := true, how := .reveal }, once := true }, quick := some { trigger := .free, effect := .ritual { series := some "Libromancer" } false { melt := { kind := .monster } }, nameOnce := true, oppTurn := true } }, series := ["Libromancer"] }
 
 /-- 圣构体（Light Effigy）· 光属性 · 天使族 · 4 星 · 攻 1500 / 守 0 · 效果怪兽 · 密码 54766667 · 上级召唤 `{ attrs := [.light], normal := true }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
@@ -18337,6 +18372,14 @@ You can Ritual Summon this card with any "Gishki" Ritual Spell Card. Once per tu
 def evigishkiSoulOgre : Card :=
   { name := "邪遗式灵魂食人魔", kind := .monster { level := 8, atk := 2800, dfn := 2800, race := .aqua, attr := .water, ritual := true, ignition := some { effect := .trig (.bounceCards [{ side := some .opp, faceDown := false }] false .deck), cost := .discard 1 { series := some "Gishki" }, once := true } }, series := ["Gishki"] }
 
+/-- 大邪神 雷瑟夫（Reshef the Dark Being）· 光属性 · 恶魔族 · 8 星 · 攻 2500 / 守 1500 · 仪式怪兽 · 密码 62420419 · 起动效果
+
+「大邪神的仪式」降临。从手卡丢弃1张魔法卡。结束阶段前获得对方场上1只怪兽的控制权。这个效果1个回合只能使用1次。
+
+This card can only be Ritual Summoned with the Ritual Spell Card, "Final Ritual of the Ancients". Once per turn, by discarding 1 Spell Card from your hand, take control of 1 monster on your opponent's side of the field until the end of this turn. -/
+def reshefTheDarkBeing : Card :=
+  { name := "大邪神 雷瑟夫", kind := .monster { level := 8, atk := 2500, dfn := 1500, race := .fiend, attr := .light, ritual := true, ignition := some { effect := .trig (.control { faceDown := true } { loose := true }), cost := .discard 1 { sort := .spell none }, once := true } } }
+
 /-- 邪遗式心灵女食人魔（Evigishki Mind Augus）· 水属性 · 水族 · 6 星 · 攻 2500 / 守 2000 · 仪式怪兽 · 密码 11877465 · 诱发效果（仪式召唤成功时）
 
 名字带有「遗式」的仪式魔法卡降临。这张卡仪式召唤成功时，选择双方墓地存在的卡合计最多5张，回到持有者卡组。
@@ -18344,6 +18387,24 @@ def evigishkiSoulOgre : Card :=
 You can Ritual Summon this card with any "Gishki" Ritual Spell Card. When this card is Ritual Summoned: Target up to 5 cards in any Graveyard(s); shuffle those targets into the Deck. -/
 def evigishkiMindAugus : Card :=
   { name := "邪遗式心灵女食人魔", kind := .monster { level := 6, atk := 2500, dfn := 2000, race := .aqua, attr := .water, ritual := true, trigger := some { when := (.summonedBy .ritual), effect := .graves { fs := [({ sort := .any }, 5)], up := true, side := none, to := .deck } } }, series := ["Gishki"] }
+
+/-- 合成狼人（Lycanthrope）· 地属性 · 兽战士族 · 6 星 · 攻 2400 / 守 1800 · 仪式怪兽 · 密码 84385264 · 诱发效果（给与对方战斗伤害时）
+
+用「合成魔术」降临。这张卡给与对方基本分战斗伤害时，给与对方基本分自己墓地存在的通常怪兽数量×200的数值的伤害。
+
+This card can only be Ritual Summoned with the Ritual Spell Card, "Synthesis Spell". When this card inflicts Battle Damage to your opponent, inflict 200 damage to your opponent for each Normal Monster in your Graveyard. -/
+def lycanthrope : Card :=
+  { name := "合成狼人", kind := .monster { level := 6, atk := 2400, dfn := 1800, race := .beastWarrior, attr := .earth, ritual := true, trigger := some { when := (.battleDamage false), effect := .tally 200 { myGrave := some { normal := true }, need := false } } } }
+
+/-- 巨石遗物·奥曲（Megalith Och）· 地属性 · 岩石族 · 4 星 · 攻 1000 / 守 2700 · 仪式怪兽 · 密码 36849933 · 诱发效果（仪式召唤成功时） · 诱发即时效果
+
+「巨石遗物」卡降临。这个卡名的②的效果1回合只能使用1次。
+①：这张卡仪式召唤成功的场合才能发动。自己从卡组抽1张。那之后，选1张手卡丢弃。
+②：自己·对方的主要阶段才能发动。等级合计直到变成仪式召唤的怪兽的等级以上为止，把包含场上的这张卡的自己的手卡·场上的怪兽解放，从手卡把1只仪式怪兽仪式召唤。
+
+You can Ritual Summon this card with a "Megalith" card. If this card is Ritual Summoned: You can draw 1 card, then discard 1 card. During the Main Phase (Quick Effect): You can activate this effect; Ritual Summon 1 Ritual Monster from your hand, by Tributing monsters from your hand or field, including this card on your field, whose total Levels equal or exceed the Level of the Ritual Monster. You can only use this effect of "Megalith Och" once per turn. -/
+def megalithOch : Card :=
+  { name := "巨石遗物·奥曲", kind := .monster { level := 4, atk := 1000, dfn := 2700, race := .rock, attr := .earth, ritual := true, trigger := some { when := (.summonedBy .ritual), effect := .draw 1, optional := true, follow := some { did := .drew, wait := true, next := .pick (.more (.toss { sort := .any } .discard)) } }, quick := some { trigger := .free, effect := .ritual {} false { melt := { me := true, kind := .monster } }, nameOnce := true, mainOnly := true } }, series := ["Megalith"] }
 
 /-- 破灭之女神 露茵（Ruin, Queen of Oblivion）· 光属性 · 天使族 · 8 星 · 攻 2300 / 守 2000 · 仪式怪兽 · 密码 46427957 · 诱发效果（战斗破坏对方怪兽时）
 
@@ -18371,6 +18432,27 @@ def shinatoKingOfAHigherPlane : Card :=
 You can Ritual Summon this card with "Armor Dragon Ritual". At the start of the Damage Step, if this card battles a monster that was Special Summoned from the Extra Deck: You can shuffle that monster into the Deck. You can Tribute this card; Special Summon 1 Level 5 or higher WIND Dragon monster from your hand or Deck. You can only use each effect of "Knight of Armor Dragon" once per turn. -/
 def knightOfArmorDragon : Card :=
   { name := "铠龙之圣骑士", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .dragon, attr := .wind, ritual := true, trigger := some { when := (.clash .start none), effect := .foeDo (.back .deck), optional := true, once := true, cond := (.foe [.attack, .defense, .faceDown] { came := .extra, faceDown := true }) }, ignition := some { effect := .trig (.summonCard .handOrDeck { attrs := [.wind], races := [.dragon], minLevel := 5 } none), cost := .self, nameOnce := true } }, series := ["Paladins of Dragons"] }
+
+/-- 巨石遗物·海基思（Megalith Hagith）· 地属性 · 岩石族 · 4 星 · 攻 1300 / 守 2600 · 仪式怪兽 · 密码 90444325 · 诱发效果（仪式召唤成功时） · 起动效果
+
+「巨石遗物」卡降临。这个卡名的②的效果1回合只能使用1次。
+①：这张卡仪式召唤成功的场合才能发动。从卡组把1张「巨石遗物」魔法·陷阱卡加入手卡。
+②：自己主要阶段才能发动。等级合计直到变成仪式召唤的怪兽的等级以上为止，把包含场上的这张卡的自己的手卡·场上的怪兽解放，从手卡把1只仪式怪兽仪式召唤。
+
+You can Ritual Summon this card with a "Megalith" card. If this card is Ritual Summoned: You can add 1 "Megalith" Spell/Trap from your Deck to your hand. During your Main Phase: You can activate this effect; Ritual Summon 1 Ritual Monster from your hand, by Tributing monsters from your hand or field, including this card on your field, whose total Levels equal or exceed the Level of the Ritual Monster. You can only use this effect of "Megalith Hagith" once per turn. -/
+def megalithHagith : Card :=
+  { name := "巨石遗物·海基思", kind := .monster { level := 4, atk := 1300, dfn := 2600, race := .rock, attr := .earth, ritual := true, trigger := some { when := (.summonedBy .ritual), effect := .search { series := some "Megalith", sort := .spellTrap } false, optional := true }, ignition := some { effect := .trig (.ritual {} false { melt := { me := true, kind := .monster } }), nameOnce := true } }, series := ["Megalith"] }
+
+/-- 巨石遗物·奥菲尔（Megalith Ophiel）· 地属性 · 岩石族 · 4 星 · 攻 1600 / 守 2500 · 仪式怪兽 · 密码 63056220 · 诱发效果（仪式召唤成功时） · 起动效果
+
+「巨石遗物」卡降临
+这个卡名的②的效果1回合只能使用1次。
+①：这张卡仪式召唤的场合才能发动。从卡组把「巨石遗物·奥菲尔」以外的1只「巨石遗物」怪兽加入手卡。
+②：自己主要阶段才能发动。等级合计直到变成仪式召唤的怪兽的等级以上为止，把包含场上的这张卡的自己的手卡·场上的怪兽解放，从手卡把1只仪式怪兽仪式召唤。
+
+You can Ritual Summon this card with a "Megalith" card. If this card is Ritual Summoned: You can add 1 "Megalith" monster from your Deck to your hand, except "Megalith Ophiel". During your Main Phase: You can activate this effect; Ritual Summon 1 Ritual Monster from your hand, by Tributing monsters from your hand or field, including this card on your field, whose total Levels equal or exceed the Level of the Ritual Monster. You can only use this effect of "Megalith Ophiel" once per turn. -/
+def megalithOphiel : Card :=
+  { name := "巨石遗物·奥菲尔", kind := .monster { level := 4, atk := 1600, dfn := 2500, race := .rock, attr := .earth, ritual := true, trigger := some { when := (.summonedBy .ritual), effect := .search { series := some "Megalith", except := ["巨石遗物·奥菲尔"] } false, optional := true }, ignition := some { effect := .trig (.ritual {} false { melt := { me := true, kind := .monster } }), nameOnce := true } }, series := ["Megalith"] }
 
 /-- 黑龙之圣骑士（Paladin of Dark Dragon）· 暗属性 · 龙族 · 4 星 · 攻 1900 / 守 1200 · 仪式怪兽 · 密码 71408082 · 诱发效果（攻击的伤害步骤开始时，攻击对象是守备表示的怪兽） · 起动效果
 
@@ -18400,6 +18482,16 @@ You can Ritual Summon this card with "White Dragon Ritual". At the start of the 
 def paladinOfWhiteDragon : Card :=
   { name := "白龙之圣骑士", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .dragon, attr := .light, ritual := true, trigger := some { when := (.clash .start (some true)), effect := .destroyFoe [.attack, .defense, .faceDown] { faceDown := true }, cond := (.foe [.faceDown] { faceDown := true }) }, ignition := some { effect := .trig (.summonCard .handOrDeck { name := some "青眼白龙" } none), cost := .self, follow := some { next := .fx (.swear { atkOnly := some { except := ["青眼白龙"] } }) } } }, series := ["Paladins of Dragons"] }
 
+/-- 超战士 混沌战士（Black Luster Soldier - Super Soldier）· 地属性 · 战士族 · 8 星 · 攻 3000 / 守 2500 · 仪式怪兽 · 密码 54484652 · 1 回合只能有 1 次特殊召唤、被送去墓地时的效果 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+「超战士的仪式」降临。自己对「超战士 混沌战士」1回合只能有1次特殊召唤。
+①：这张卡战斗破坏对方怪兽送去墓地的场合发动。给与对方那只怪兽的原本攻击力数值的伤害。
+②：这张卡被战斗或者对方的效果破坏送去墓地的场合才能发动。从自己的手卡·卡组·墓地选1只「暗黑骑士 盖亚」怪兽特殊召唤。
+
+You can Ritual Summon this card with "Super Soldier Ritual". If this card destroys an opponent's monster by battle and sends it to the Graveyard: Inflict damage to your opponent equal to its ATK in the Graveyard. If this card is destroyed by battle and sent to the Graveyard, or if this card in your possession is destroyed by an opponent's card effect and sent to your Graveyard: You can Special Summon 1 "Gaia The Fierce Knight" monster from your hand, Deck, or Graveyard. You can only Special Summon "Black Luster Soldier - Super Soldier(s)" once per turn. -/
+def blackLusterSoldierSuperSoldier : Card :=
+  { name := "超战士 混沌战士", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .warrior, attr := .earth, spOnce := true, burial := some { how := (.broke true true true), effect := .summonCard { fromHand := true, fromDeck := true, fromGrave := true } { series := some "Gaia The Fierce Knight" } none, optional := true }, ritual := true, trigger := some { when := (.destroysByBattle true), effect := .foe (.atk false) false } }, series := ["Chaos", "Black Luster Soldier"] }
+
 /-- 电子化天使-弁天-（Cyber Angel Benten）· 光属性 · 天使族 · 6 星 · 攻 1800 / 守 1500 · 仪式怪兽 · 密码 77235086 · 被解放时的效果 · 诱发效果（战斗破坏对方怪兽送去墓地时）
 
 「机械天使的仪式」降临。
@@ -18409,6 +18501,78 @@ def paladinOfWhiteDragon : Card :=
 You can Ritual Summon this card with "Machine Angel Ritual". If this card destroys a monster by battle and sends it to the GY: Inflict damage to your opponent equal to that monster's original DEF in the GY. If this card is Tributed: You can add 1 LIGHT Fairy monster from your Deck to your hand. -/
 def cyberAngelBenten : Card :=
   { name := "电子化天使-弁天-", kind := .monster { level := 6, atk := 1800, dfn := 1500, race := .fairy, attr := .light, burial := some { how := .released, grave := false, effect := .search { attrs := [.light], races := [.fairy] } false, optional := true }, ritual := true, trigger := some { when := (.destroysByBattle true), effect := .foe .dfn false } }, series := ["Cyber", "Cyber Girl", "Cyber Angel"] }
+
+/-- 电子化天使-韦驮天-（Cyber Angel Idaten）· 光属性 · 天使族 · 6 星 · 攻 1600 / 守 2000 · 仪式怪兽 · 密码 3629090 · 被解放时的效果 · 诱发效果（仪式召唤成功时）
+
+「机械天使的仪式」降临。
+①：这张卡仪式召唤成功的场合才能发动。从自己的卡组·墓地选1张仪式魔法卡加入手卡。
+②：这张卡被解放的场合才能发动。自己场上的全部仪式怪兽的攻击力·守备力上升1000。
+
+You can Ritual Summon this card with "Machine Angel Ritual". If this card is Ritual Summoned: You can add 1 Ritual Spell from your Deck or GY to your hand. If this card is Tributed: You can make all Ritual Monsters you control gain 1000 ATK/DEF. -/
+def cyberAngelIdaten : Card :=
+  { name := "电子化天使-韦驮天-", kind := .monster { level := 6, atk := 1600, dfn := 2000, race := .fairy, attr := .light, burial := some { how := .released, grave := false, effect := .raise { f := { type := some .ritual }, n := 1000, dfn := true, need := true }, optional := true }, ritual := true, trigger := some { when := (.summonedBy .ritual), effect := .search { sort := .spell (some .ritual) } false true, optional := true } }, series := ["Cyber", "Cyber Girl", "Cyber Angel"] }
+
+/-- 巨石遗物·富雷格（Megalith Phaleg）· 地属性 · 岩石族 · 8 星 · 攻 2500 / 守 1200 · 仪式怪兽 · 密码 63233638 · 自己场上表侧表示的 `{ side := some .mine }` 怪兽攻击力·守备力上升 300 × 自己墓地的仪式怪兽的数量 · 从手卡发动的起动效果（1 回合 1 次）
+
+「巨石遗物」卡降临。这个卡名的①的效果1回合只能使用1次。
+①：把这张卡从手卡丢弃才能发动。等级合计直到变成仪式召唤的怪兽的等级以上为止，把自己的手卡·场上的怪兽解放，从手卡把1只「巨石遗物」仪式怪兽仪式召唤。
+②：只要这张卡在怪兽区域存在，自己场上的怪兽的攻击力·守备力上升自己墓地的仪式怪兽数量×300。
+
+You can Ritual Summon this card with a "Megalith" card. You can discard this card; Ritual Summon 1 "Megalith" Ritual Monster from your hand, by Tributing monsters from your hand or field whose total Levels equal or exceed its Level. You can only use this effect of "Megalith Phaleg" once per turn. Monsters you control gain 300 ATK/DEF for each Ritual Monster in your GY. -/
+def megalithPhaleg : Card :=
+  { name := "巨石遗物·富雷格", kind := .monster { level := 8, atk := 2500, dfn := 1200, race := .rock, attr := .earth, fluxes := [{ f := { side := some .mine }, atkUp := 300, defUp := 300, per := some { f := { how := some .ritual }, myGrave := true } }], ritual := true, handTrap := some (.main, (.ritual { series := some "Megalith" } false { melt := { kind := .monster } })), handUse := { once := true } }, series := ["Megalith"], once := true }
+
+/-- 辉剑鸟之影灵衣（Nekroz of Clausolas）· 水属性 · 战士族 · 3 星 · 攻 1200 / 守 2300 · 仪式怪兽 · 密码 99185129 · 只能仪式召唤 · 从手卡发动的起动效果（1 回合 1 次） · 诱发即时效果
+
+「影灵衣」仪式魔法卡降临
+这张卡不用仪式召唤不能特殊召唤。这个卡名的①②的效果1回合各能使用1次。
+①：把这张卡从手卡丢弃才能发动。从卡组把1张「影灵衣」魔法·陷阱卡加入手卡。
+②：自己·对方回合，以从额外卡组特殊召唤的场上1只表侧表示怪兽为对象才能发动。直到回合结束时，那只怪兽的攻击力变成0，效果无效化。
+
+You can Ritual Summon this card with any "Nekroz" Ritual Spell. Must be Ritual Summoned. You can only use each of these effects of "Nekroz of Clausolas" once per turn.
+● You can discard this card; add 1 "Nekroz" Spell/Trap from your Deck to your hand.
+● (Quick Effect): You can target 1 face-up monster on the field that was Special Summoned from the Extra Deck; until the end of this turn, that target's ATK becomes 0, also that target's effects are negated. -/
+def nekrozOfClausolas : Card :=
+  { name := "辉剑鸟之影灵衣", kind := .monster { level := 3, atk := 1200, dfn := 2300, race := .warrior, attr := .water, noSpecial := true, ritual := true, handTrap := some (.main, (.search { series := some "Nekroz", sort := .spellTrap } false false)), quick := some { trigger := .free, effect := .setStat { who := .one { came := .extra }, val := .const 0, nonzero := true, orMute := true, negate := true }, nameOnce := true }, handUse := { once := true } }, series := ["Nekroz"], once := true }
+
+/-- 天枪龙之影灵衣（Nekroz of Gungnir）· 水属性 · 魔法师族 · 7 星 · 攻 2500 / 守 1700 · 仪式怪兽 · 密码 74122412 · 只能仪式召唤、仪式召唤不能用 7 星的怪兽 · 手坑
+
+「影灵衣」仪式魔法卡降临
+这张卡若非以只使用除7星以外的怪兽来作的仪式召唤则不能特殊召唤。这个卡名的①②的效果1回合各能使用1次。
+①：自己·对方回合，把这张卡从手卡丢弃，以自己场上1只「影灵衣」怪兽为对象才能发动。那只怪兽在这个回合不会被战斗·效果破坏。
+②：自己·对方回合，从手卡丢弃1张「影灵衣」卡，以场上1张卡为对象才能发动。那张卡破坏。
+
+You can Ritual Summon this card with any "Nekroz" Ritual Spell. Must be Ritual Summoned, without using any Level 7 monsters. You can only use each of these effects of "Nekroz of Gungnir" once per turn.
+● (Quick Effect): You can discard this card, then target 1 "Nekroz" monster you control; it cannot be destroyed by battle or card effects this turn.
+● (Quick Effect): You can discard 1 "Nekroz" card, then target 1 card on the field; destroy it. -/
+def nekrozOfGungnir : Card :=
+  { name := "天枪龙之影灵衣", kind := .monster { level := 7, atk := 2500, dfn := 1700, race := .spellcaster, attr := .water, noSpecial := true, riteNot := some { minLevel := 7, maxLevel := 7 }, ritual := true, handTrap := some (.free, (.ward (.one { series := some "Nekroz", side := some .mine } false) [{ battle := true, destroy := true }])), quick := some { trigger := .free, effect := .destroyCard {  }, cost := .discard 1 { series := some "Nekroz", sort := .any }, nameOnce := true }, handUse := { once := true } }, series := ["Nekroz"], once := true }
+
+/-- 光枪龙之影灵衣（Nekroz of Brionac）· 水属性 · 战士族 · 6 星 · 攻 2300 / 守 1400 · 仪式怪兽 · 密码 26674724 · 只能仪式召唤、仪式召唤不能用「光枪龙之影灵衣」 · 从手卡发动的起动效果（1 回合 1 次） · 起动效果
+
+「影灵衣」仪式魔法卡降临
+这张卡若非以只使用除「光枪龙之影灵衣」以外的怪兽来作的仪式召唤则不能特殊召唤。这个卡名的①②的效果1回合各能使用1次。
+①：把这张卡从手卡丢弃才能发动。从卡组把「光枪龙之影灵衣」以外的1只「影灵衣」怪兽加入手卡。
+②：以从额外卡组特殊召唤的场上最多2只怪兽为对象才能发动。那些怪兽回到卡组。
+
+You can Ritual Summon this card with any "Nekroz" Ritual Spell. Must be Ritual Summoned, without using "Nekroz of Brionac". You can only use each of these effects of "Nekroz of Brionac" once per turn.
+● You can discard this card; add 1 "Nekroz" monster from your Deck to your hand, except "Nekroz of Brionac".
+● You can target up to 2 face-up monsters on the field that were Special Summoned from the Extra Deck; shuffle them into the Deck. -/
+def nekrozOfBrionac : Card :=
+  { name := "光枪龙之影灵衣", kind := .monster { level := 6, atk := 2300, dfn := 1400, race := .warrior, attr := .water, noSpecial := true, riteNot := some { name := some "光枪龙之影灵衣" }, ritual := true, handTrap := some (.main, (.search { series := some "Nekroz", except := ["光枪龙之影灵衣"] } false false)), ignition := some { effect := .trig (.bounceCards [{ spellTraps := false, faceDown := false, came := .extra }, { spellTraps := false, faceDown := false, came := .extra }] true .deck), nameOnce := true }, handUse := { once := true } }, series := ["Nekroz"], once := true }
+
+/-- 决战兵器之影灵衣（Nekroz of Decisive Armor）· 水属性 · 龙族 · 10 星 · 攻 3300 / 守 2300 · 仪式怪兽 · 密码 88240999 · 只能仪式召唤、仪式召唤不能用 10 星的怪兽 · 手坑
+
+「影灵衣」仪式魔法卡降临
+这张卡若非以只使用除10星以外的怪兽来作的仪式召唤则不能特殊召唤。这个卡名的①②的效果1回合各能使用1次。
+①：自己·对方回合，把这张卡从手卡丢弃，以自己场上1只「影灵衣」怪兽为对象才能发动。那只怪兽的攻击力·守备力直到回合结束时上升1000。
+②：以对方场上1张里侧表示卡为对象才能发动。那张卡破坏并除外。
+
+You can Ritual Summon this card with any "Nekroz" Ritual Spell. Must be Ritual Summoned, using monsters, and you cannot use Level 10 monsters. You can only use each of these effects of "Nekroz of Decisive Armor" once per turn.
+● (Quick Effect): You can discard this card, then target 1 "Nekroz" monster you control; it gains 1000 ATK/DEF until the end of this turn.
+● You can target 1 Set card your opponent controls; destroy it, and if you do, banish it. -/
+def nekrozOfDecisiveArmor : Card :=
+  { name := "决战兵器之影灵衣", kind := .monster { level := 10, atk := 3300, dfn := 2300, race := .dragon, attr := .water, noSpecial := true, riteNot := some { minLevel := 10, maxLevel := 10 }, ritual := true, handTrap := some (.free, (.pump { f := { series := some "Nekroz", side := some .mine }, n := 1000, dfn := true })), ignition := some { effect := .trig (.destroyCard { side := some .opp, faceUp := false } true), nameOnce := true }, handUse := { once := true } }, series := ["Nekroz"], once := true }
 
 /-! ## 额外卡组的怪兽 -/
 
@@ -21572,6 +21736,14 @@ You can Tribute 1 Level 5 or higher monster to Tribute Summon a Level 7 or highe
 def advanceForce : Card :=
   { name := "上级召唤力", kind := .spell .continuous .nothing (auras := [.oneTribute { minLevel := 5 }]) }
 
+/-- 高等仪式术（Advanced Ritual Art）· 仪式魔法 · 密码 46052429
+
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把卡组的通常怪兽送去墓地，从手卡把1只仪式怪兽仪式召唤。
+
+This card is used to Ritual Summon any 1 Ritual Monster. You must also send Normal Monsters from your Deck to the GY whose total Levels equal the Level of that Ritual Monster. -/
+def advancedRitualArt : Card :=
+  { name := "高等仪式术", kind := .spell .ritual (.ritual {} true { melt := { stocks := [{ srcs := [.deck], f := { normal := true } }] } }), series := ["Ritual Art"] }
+
 /-- 暗之诱惑（Allure of Darkness）· 通常魔法 · 密码 1475311
 
 ①：自己抽2张。那之后，手卡有暗属性怪兽存在的场合，选那之内的1只除外。不存在的场合，自己手卡全部送去墓地。
@@ -22160,6 +22332,14 @@ Target 1 monster your opponent controls; take control of it until the End Phase.
 def changeOfHeart : Card :=
   { name := "心变", kind := .spell .normal (.control { faceDown := true }) }
 
+/-- 混沌形态（Chaos Form）· 仪式魔法 · 密码 21082832
+
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放或者作为解放的代替而从自己墓地把「青眼白龙」或「黑魔术师」除外，从手卡把1只「混沌」仪式怪兽仪式召唤。
+
+This card can be used to Ritual Summon any "Chaos" or "Black Luster Soldier" Ritual Monster. You must also Tribute monsters from your hand or field and/or banish "Blue-Eyes White Dragon" or "Dark Magician" from your GY, whose total Levels exactly equal the Level of the "Chaos" or "Black Luster Soldier" Ritual Monster you Ritual Summon. -/
+def chaosForm : Card :=
+  { name := "混沌形态", kind := .spell .ritual (.ritual { series := some "Chaos", orSeries := some "Black Luster Soldier" } true { melt := { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, f := { name := some "青眼白龙", orName := some "黑魔术师" } }] } }), series := ["Chaos"] }
+
 /-- 混沌之种（Chaos Seed）· 通常魔法 · 密码 76766706
 
 自己场上有光属性以及暗属性怪兽存在的场合，选择除外的1只自己的光属性或者暗属性的战士族怪兽才能发动。选择的怪兽加入手卡。「混沌之种」在1回合只能发动1张。
@@ -22394,6 +22574,15 @@ def cyberdarkImpact : Card :=
 Fusion Summon 1 Fusion Monster from your Extra Deck that lists a "Cyber Dragon" monster as material, by shuffling the Fusion Materials listed on it into the Deck, from among your cards on the field and/or your face-up banished cards, but monsters you control cannot attack for the rest of this turn, except that Fusion Summoned monster. You can only activate 1 "Cyberload Fusion" per turn. -/
 def cyberloadFusion : Card :=
   { name := "电子负载融合", kind := .spell .quick (.fusion { only := some (.lists "电子龙" "Cyber Dragon") } { stocks := [{ srcs := [.field, .banished], to := .deck }] }), series := ["Cyber", "Fusion"], once := true, follow := some { did := .landed, next := .fx (.pump { n := 0, solo := true }) .landed } }
+
+/-- 世界不灭（Cycle of the World）· 仪式魔法 · 密码 32828635
+
+①：等级合计直到变成仪式召唤的怪兽的等级以上为止，把自己场上的怪兽解放，从手卡把「破灭之女神 露茵」或「终焉之王 迪米斯」仪式召唤。
+②：让这个回合没有送去墓地的这张卡从墓地回到卡组才能发动。从卡组把1张「世界末日」加入手卡。那之后，可以从自己墓地把1只「破灭之女神 露茵」或「终焉之王 迪米斯」加入手卡。
+
+This card is used to Ritual Summon "Ruin, Queen of Oblivion" or "Demise, King of Armageddon". You must also Tribute monsters from your field whose total Levels equal or exceed the Level of the Ritual Monster you Ritual Summon. During your Main Phase, except the turn this card was sent to the GY: You can shuffle this card into the Deck; add 1 "End of the World" from your Deck to your hand, then, you can add 1 "Ruin, Queen of Oblivion" or "Demise, King of Armageddon" from your GY to your hand. -/
+def cycleOfTheWorld : Card :=
+  { name := "世界不灭", kind := .spell .ritual (.ritual { name := some "破灭之女神 露茵", orName := some "终焉之王 迪米斯" } false { melt := { stocks := [{ srcs := [.field] }] } }), graveFx := some { effect := .search { name := some "世界末日", sort := .spell none } false false, notFresh := true, home := true, follow := some { did := .drew, wait := true, next := .pick (.more (.salvage { name := some "破灭之女神 露茵", orName := some "终焉之王 迪米斯" })) true } } }
 
 /-- 旋风镭射（Cyclon Laser）· 装备魔法 · 密码 5494820
 
@@ -23166,6 +23355,14 @@ Inflict 600 points of damage to your opponent's Life Points. -/
 def finalFlame : Card :=
   { name := "火刑", kind := .spell .normal (.damage 600 0) }
 
+/-- 大邪神的仪式（Final Ritual of the Ancients）· 仪式魔法 · 密码 60369732
+
+「大邪神 雷瑟夫」降临必要。必须把场上·手卡合计8星以上的卡作为祭品。
+
+This card is used to Ritual Summon "Reshef the Dark Being". You must also Tribute monsters whose total Levels equal 8 or more from the field or your hand. -/
+def finalRitualOfTheAncients : Card :=
+  { name := "大邪神的仪式", kind := .spell .ritual (.ritual { name := some "大邪神 雷瑟夫" } false) }
+
 /-- 炎舞-「玉衡」（Fire Formation - Gyokkou）· 永续魔法 · 密码 19059929
 
 这张卡的发动时，选择对方场上盖放的1张魔法·陷阱卡。对方不能对应这张卡的发动把选择的卡发动。只要这张卡在场上存在，选择的卡不能发动。此外，只要这张卡在场上存在，自己场上的兽战士族怪兽的攻击力上升100。
@@ -23511,6 +23708,24 @@ Send 1 monster you control to the GY, then target 1 face-up monster you control;
 def giftOfTheMartyr : Card :=
   { name := "继承之力", kind := .spell .normal (.pump { f := { side := some .mine }, n := 0 }) (cost := .tribute 1 { faceDown := true } true true) }
 
+/-- 遗式的仪水镜（Gishki Aquamirror）· 仪式魔法 · 密码 46159582
+
+「遗式」仪式怪兽的降临必需。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放，从手卡把1只「遗式」仪式怪兽仪式召唤。
+②：让墓地的这张卡回到卡组，以自己墓地1只「遗式」仪式怪兽为对象才能发动。那只怪兽加入手卡。
+
+This card can be used to Ritual Summon any "Gishki" Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon. You can shuffle this card from the GY into the Deck, then target 1 "Gishki" Ritual Monster in your GY; add it to your hand. -/
+def gishkiAquamirror : Card :=
+  { name := "遗式的仪水镜", kind := .spell .ritual (.ritual { series := some "Gishki" } true), series := ["Aquamirror", "Gishki"], graveFx := some { effect := .recover { series := some "Gishki", how := some .ritual }, home := true } }
+
+/-- 遗式的写魂镜（Gishki Photomirror）· 仪式魔法 · 密码 9236985
+
+名字带有「遗式」的仪式怪兽的降临必需。必须支付仪式召唤的怪兽等级×500基本分。
+
+This card can be used to Ritual Summon any "Gishki" Ritual Monster. You must also pay Life Points equal to the Level of the Ritual Summoned monster x 500 (when this card resolves). -/
+def gishkiPhotomirror : Card :=
+  { name := "遗式的写魂镜", kind := .spell .ritual (.ritual { series := some "Gishki" } false { melt := { stocks := [] }, toll := some 500 }), series := ["Gishki"] }
+
 /-- 剑斗训练所（Gladiator Proving Ground）· 通常魔法 · 密码 35224440
 
 从自己卡组把1只4星以下的名字带有「剑斗兽」的怪兽加入手卡。
@@ -23813,6 +24028,15 @@ def hieraticSealOfCreation : Card :=
 Special Summon 1 "Hieratic" monster from your hand. -/
 def hieraticSealOfSupremacy : Card :=
   { name := "超力之圣刻印", kind := .spell .normal (.summonCard .hand { series := some "Hieratic" } none), series := ["Hieratic"] }
+
+/-- 高尚仪式术（High Ritual Art）· 仪式魔法 · 密码 36350300 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+仪式怪兽的降临必需。这个卡名的卡在1回合只能发动1张。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把手卡的通常怪兽解放，从卡组把1只仪式怪兽仪式召唤。这个效果特殊召唤的怪兽在对方结束阶段回到持有者卡组。
+
+This card can be used to Ritual Summon any Ritual Monster from your Deck. You must also Tribute Normal Monsters from your hand whose total Levels equal the Level of the Ritual Monster you Ritual Summon. Shuffle that Ritual Monster into the Deck during your opponent's End Phase. You can only activate 1 "High Ritual Art" per turn. -/
+def highRitualArt : Card :=
+  { name := "高尚仪式术", kind := .spell .ritual (.ritual {} true { melt := { stocks := [{ srcs := [.hand], f := { normal := true } }] }, srcs := [.deck] }), series := ["Ritual Art"], once := true }
 
 /-- 火球（Hinotama）· 通常魔法 · 密码 46130346
 
@@ -24163,6 +24387,14 @@ Discard 1 card; Special Summon 1 "Ki-sikil" monster or 1 "Lil-la" monster from y
 def liveTwinHome : Card :=
   { name := "直播☆双子入口页", kind := .spell .quick (.summonCard .deck { series := some "Ki-sikil", orSeries := some "Lil-la" } none) (cost := .discard 1), series := ["Live☆Twin"], once := true, follow := some { next := .fx (.swear { noSpecial := true, spExcept := some { series := some "Evil★Twin" }, spExtra := true }) } }
 
+/-- 光子龙降临（Luminous Dragon Ritual）· 仪式魔法 · 密码 34834619
+
+「光子龙之圣骑士」的降临必需。必须从自己的手卡·场上把等级合计直到4的怪兽解放。此外，自己的主要阶段时把墓地的这张卡从游戏中除外才能发动。等级合计直到4的自己墓地的怪兽从游戏中除外，从手卡把1只「光子龙之圣骑士」当作仪式召唤作特殊召唤。
+
+This card is used to Ritual Summon "Paladin of Photon Dragon". You must also Tribute monsters from your hand or field whose total Levels equal exactly 4. You can banish this card from your Graveyard; banish monsters from your Graveyard whose total Levels equal exactly 4, and Special Summon 1 "Paladin of Photon Dragon" from your hand after that. (This Special Summon is treated as a Ritual Summon.) -/
+def luminousDragonRitual : Card :=
+  { name := "光子龙降临", kind := .spell .ritual (.ritual { name := some "光子龙之圣骑士" } true), graveFx := some { effect := .ritual { name := some "光子龙之圣骑士" } true { melt := { stocks := [{ srcs := [.grave], to := .banish }] } } } }
+
 /-- 光芒冲击（Luminous Spark）· 场地魔法 · 密码 81777047
 
 全部的光属性的怪兽攻击力上升500，守备力下降400。
@@ -24206,6 +24438,15 @@ def lyriluscBirdCall : Card :=
 If you control a "Lyrilusc" monster: Negate the effects of all face-up monsters your opponent currently controls, until the end of this turn. You can only activate 1 "Lyrilusc - Bird Strike" per turn. -/
 def lyriluscBirdStrike : Card :=
   { name := "抒情歌鸲-鸟击", kind := .spell .normal (.raise { mine := false, opp := true, n := 0, need := true, negate := true, live := true }), series := ["Lyrilusc"], once := true, ifControl := [{ filter := { series := some "Lyrilusc" } }] }
+
+/-- 机械天使的绝对仪式（Machine Angel Absolute Ritual）· 仪式魔法 · 密码 11398951
+
+「电子化天使」仪式怪兽的降临必需。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放或者作为解放的代替而从自己墓地让天使族或者战士族的怪兽回到卡组，从手卡把1只「电子化天使」仪式怪兽仪式召唤。
+
+This card can be used to Ritual Summon any "Cyber Angel" Ritual Monster. You must also Tribute monsters from your hand or field and/or shuffle Fairy or Warrior-Type monsters from your Graveyard into the Deck, whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon. -/
+def machineAngelAbsoluteRitual : Card :=
+  { name := "机械天使的绝对仪式", kind := .spell .ritual (.ritual { series := some "Cyber Angel" } true { melt := { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .deck, f := { races := [.fairy, .warrior] } }] } }), series := ["Machine Angel"] }
 
 /-- 机械改造工厂（Machine Conversion Factory）· 装备魔法 · 密码 25769732
 
@@ -24647,6 +24888,26 @@ def mysticalSpaceTyphoon : Card :=
 Select 1 face-up Level 4 or lower Normal Monster you control. It is treated as a Tuner monster while it is face-up on the field. -/
 def naturalTune : Card :=
   { name := "自然调整", kind := .spell .normal (.setStat { who := .one { type := some .normal, minLevel := 1, maxLevel := 4, side := some .mine, notType := some .tuner }, val := .same, atk := false, tune := true }) }
+
+/-- 影灵衣的返魂术（Nekroz Cycle）· 仪式魔法 · 密码 97211663
+
+这个卡名的①的效果1回合只能使用1次。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放，从自己的手卡·墓地把1只「影灵衣」仪式怪兽仪式召唤。
+②：自己场上没有怪兽存在的场合，从自己墓地把1只「影灵衣」怪兽和这张卡除外才能发动。从卡组把1张「影灵衣」魔法卡加入手卡。
+
+This card can be used to Ritual Summon any "Nekroz" Ritual Monster. Tribute monsters from your hand or field, then Ritual Summon 1 "Nekroz" Ritual Monster from your hand or GY whose Level equals the total Levels of those monsters. You can only use this effect of "Nekroz Cycle" once per turn. If you control no monsters: You can banish this card and 1 "Nekroz" monster from your GY; add 1 "Nekroz" Spell from your Deck to your hand. -/
+def nekrozCycle : Card :=
+  { name := "影灵衣的返魂术", kind := .spell .ritual (.ritual { series := some "Nekroz" } true { srcs := [.hand, .grave] }), series := ["Nekroz"], once := true, usedUp := true, graveFx := some { effect := .search { series := some "Nekroz", sort := .spell none } false false, cost := .banishGY 1 { series := some "Nekroz" }, cond := .noMonsters false, apart := true } }
+
+/-- 影灵衣的降魔镜（Nekroz Mirror）· 仪式魔法 · 密码 14735698
+
+这个卡名的①的效果1回合只能使用1次。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放或者作为解放的代替而把自己墓地的「影灵衣」怪兽除外，从手卡把1只「影灵衣」仪式怪兽仪式召唤。
+②：自己场上没有怪兽存在的场合，从自己墓地把1只「影灵衣」怪兽和这张卡除外才能发动。从卡组把1张「影灵衣」魔法卡加入手卡。
+
+Can be used to Ritual Summon any "Nekroz" Ritual Monster. Tribute monsters from your hand or field, and/or banish "Nekroz" monsters from your GY, then Ritual Summon 1 "Nekroz" Ritual Monster from your hand whose Level equals the total Levels of those monsters. You can only use this effect of "Nekroz Mirror" once per turn. If you control no monsters: You can banish this card and 1 "Nekroz" monster from your GY; add 1 "Nekroz" Spell from your Deck to your hand. -/
+def nekrozMirror : Card :=
+  { name := "影灵衣的降魔镜", kind := .spell .ritual (.ritual { series := some "Nekroz" } true { melt := { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, f := { series := some "Nekroz" } }] } }), series := ["Nekroz"], once := true, usedUp := true, graveFx := some { effect := .search { series := some "Nekroz", sort := .spell none } false false, cost := .banishGY 1 { series := some "Nekroz" }, cond := .noMonsters false, apart := true } }
 
 /-- 新宇之力（Neos Force）· 装备魔法 · 密码 47274077 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -26052,6 +26313,27 @@ Discard 1 card; Fusion Summon 1 Fusion Monster from your Extra Deck, using monst
 def superPolymerization : Card :=
   { name := "超融合", kind := .spell .quick (.fusion {} { stocks := [{ srcs := [.field, .foe] }] }) (cost := .discard 1), series := ["Polymerization"], limit := { mine := { spells := true, traps := true, quickPlays := true, counters := true, monsters := true, spellFx := true }, opp := { spells := true, traps := true, quickPlays := true, counters := true, monsters := true, spellFx := true } } }
 
+/-- 超战士的仪式（Super Soldier Ritual）· 仪式魔法 · 密码 14094090
+
+「混沌战士」仪式怪兽的降临必需。「超战士的仪式」的②的效果1回合只能使用1次。
+①：从自己的手卡·场上把等级合计直到8的怪兽解放，从手卡把1只「混沌战士」仪式怪兽仪式召唤。
+②：从自己墓地把这张卡以及1只光属性怪兽和1只暗属性怪兽除外才能发动。从手卡把1只「混沌战士」仪式怪兽无视召唤条件特殊召唤。这个效果在这张卡送去墓地的回合不能发动。
+
+This card can be used to Ritual Summon any "Black Luster Soldier" Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal 8. During your Main Phase, except the turn this card was sent to the GY: You can banish this card, 1 LIGHT monster, and 1 DARK monster from your GY; Special Summon 1 "Black Luster Soldier" Ritual Monster from your hand, ignoring its Summoning conditions. You can only use this effect of "Super Soldier Ritual" once per turn. -/
+def superSoldierRitual : Card :=
+  { name := "超战士的仪式", kind := .spell .ritual (.ritual { series := some "Black Luster Soldier" } true), graveFx := some { effect := .summonCard { fromHand := true, ritual := true } { series := some "Black Luster Soldier", how := some .ritual } none, cost := .banishGY 2 {} 2 (.each [{ attrs := [.light] }, { attrs := [.dark] }]), notFresh := true, once := true } }
+
+/-- 超战士的萌芽（Super Soldier Synthesis）· 仪式魔法 · 密码 45948430
+
+「混沌战士」仪式怪兽的降临必需。「超战士的萌芽」在1回合只能发动1张。
+①：等级合计直到8的以下其中1个组合的怪兽送去墓地，从自己的手卡·墓地把1只「混沌战士」仪式怪兽仪式召唤。
+●手卡1只光属性怪兽和卡组1只暗属性怪兽
+●手卡1只暗属性怪兽和卡组1只光属性怪兽
+
+This card can be used to Ritual Summon any "Black Luster Soldier" Ritual Monster from your hand or Graveyard. You must also send 1 LIGHT and 1 DARK monster (1 from your hand and 1 from your Deck) to the Graveyard, whose total Levels exactly equal 8. You can only activate 1 "Super Soldier Synthesis" per turn. -/
+def superSoldierSynthesis : Card :=
+  { name := "超战士的萌芽", kind := .spell .ritual (.ritual { series := some "Black Luster Soldier" } true { melt := { stocks := [{ srcs := [.hand], most := 1 }, { srcs := [.deck], most := 1 }], least := 2 }, srcs := [.hand, .grave], each := [{ attrs := [.light] }, { attrs := [.dark] }] }), once := true }
+
 /-- 补给部队（Supply Squad）· 永续魔法 · 密码 17626381
 
 ①：1回合1次，自己场上的怪兽被战斗·效果破坏的场合发动。自己抽1张。
@@ -26158,6 +26440,14 @@ def synchroControl : Card :=
 If a Synchro Monster is on the field: Draw 1 card, then, if 3 or more Synchro Monsters are on the field, you can draw 1 more card. You can only activate 1 "Synchro Creed" per turn. -/
 def synchroCreed : Card :=
   { name := "同调贪欲", kind := .spell .normal (.draw 1), series := ["Synchro"], once := true, ifControl := [{ filter := { how := some .synchro }, both := true }], follow := some { did := .drew, wait := true, next := .pick (.more (.mayDraw 1)) true, ifs := [{ filter := { how := some .synchro }, count := 3, both := true }] } }
+
+/-- 合成魔术（Synthesis Spell）· 仪式魔法 · 密码 72446038
+
+「合成狼人」的降临需要。必须从场上或手卡把合计6星以上的卡作为祭品。
+
+This card is used to Ritual Summon "Lycanthrope". You must also Tribute monsters whose total Levels equal 6 or more from the field or your hand. -/
+def synthesisSpell : Card :=
+  { name := "合成魔术", kind := .spell .ritual (.ritual { name := some "合成狼人" } false) }
 
 /-- TGX300（TGX300）· 永续魔法 · 密码 58258899
 
@@ -30976,6 +31266,7 @@ def monsters : List Card := [
   creepyConey,
   crimsonNinja,
   cyberEggAngel,
+  cyberPetitAngel,
   cyberPrima,
   dBoyz,
   dDAssailant,
@@ -31068,6 +31359,7 @@ def monsters : List Card := [
   gishkiAbyss,
   gishkiAriel,
   gishkiBeast,
+  gishkiMarker,
   goblindbergh,
   gogogoGhost,
   gokipon,
@@ -31149,6 +31441,7 @@ def monsters : List Card := [
   majesticMechSenku,
   malicevorousKnife,
   manEaterBug,
+  manjuOfTheTenThousandHands,
   maskOfDarkness,
   maskedDragon,
   maskedSorcerer,
@@ -31801,6 +32094,7 @@ def monsters : List Card := [
   legendaryMajuGarzett,
   leghul,
   leotaur,
+  libromancerMagigirl,
   lightEffigy,
   lightrayGearfried,
   lightrayMadoor,
@@ -32468,14 +32762,26 @@ def monsters : List Card := [
   zeraTheMant,
   demiseKingOfArmageddon,
   evigishkiSoulOgre,
+  reshefTheDarkBeing,
   evigishkiMindAugus,
+  lycanthrope,
+  megalithOch,
   ruinQueenOfOblivion,
   shinatoKingOfAHigherPlane,
   knightOfArmorDragon,
+  megalithHagith,
+  megalithOphiel,
   paladinOfDarkDragon,
   paladinOfPhotonDragon,
   paladinOfWhiteDragon,
-  cyberAngelBenten]
+  blackLusterSoldierSuperSoldier,
+  cyberAngelBenten,
+  cyberAngelIdaten,
+  megalithPhaleg,
+  nekrozOfClausolas,
+  nekrozOfGungnir,
+  nekrozOfBrionac,
+  nekrozOfDecisiveArmor]
 
 /-- 这个文件里的全部额外卡组的怪兽 -/
 def extraMonsters : List Card := [
@@ -32794,6 +33100,7 @@ def spells : List Card := [
   adamancipatorMates,
   advanceDraw,
   advanceForce,
+  advancedRitualArt,
   allureOfDarkness,
   amazonessFightingSpirit,
   amazonessSpellcaster,
@@ -32864,6 +33171,7 @@ def spells : List Card := [
   celestia,
   cestusOfDagla,
   changeOfHeart,
+  chaosForm,
   chaosSeed,
   chargeIntoADarkWorld,
   chargeOfTheLightBrigade,
@@ -32892,6 +33200,7 @@ def spells : List Card := [
   cyberShield,
   cyberdarkImpact,
   cyberloadFusion,
+  cycleOfTheWorld,
   cyclonLaser,
   cynetCrosswipe,
   cynetFusion,
@@ -32983,6 +33292,7 @@ def spells : List Card := [
   finalBringerOfTheEndTimes,
   finalDestiny,
   finalFlame,
+  finalRitualOfTheAncients,
   fireFormationGyokkou,
   fissure,
   flashFusion,
@@ -33024,6 +33334,8 @@ def spells : List Card := [
   ghostFusion,
   giantTrunade,
   giftOfTheMartyr,
+  gishkiAquamirror,
+  gishkiPhotomirror,
   gladiatorProvingGround,
   gladiatorTaming,
   gladiatorsReturn,
@@ -33060,6 +33372,7 @@ def spells : List Card := [
   hieraticSealOfConvocation,
   hieraticSealOfCreation,
   hieraticSealOfSupremacy,
+  highRitualArt,
   hinotama,
   hornOfLight,
   hornOfTheUnicorn,
@@ -33101,11 +33414,13 @@ def spells : List Card := [
   limiterRemoval,
   linkBurst,
   liveTwinHome,
+  luminousDragonRitual,
   luminousSpark,
   lunaLightPerfume,
   lunalightFusion,
   lyriluscBirdCall,
   lyriluscBirdStrike,
+  machineAngelAbsoluteRitual,
   machineConversionFactory,
   machineDuplication,
   magePower,
@@ -33158,6 +33473,8 @@ def spells : List Card := [
   mysticalMoon,
   mysticalSpaceTyphoon,
   naturalTune,
+  nekrozCycle,
+  nekrozMirror,
   neosForce,
   nightBeam,
   ninjitsuArtNotebook,
@@ -33324,6 +33641,8 @@ def spells : List Card := [
   summonStorm,
   summonersArt,
   superPolymerization,
+  superSoldierRitual,
+  superSoldierSynthesis,
   supplySquad,
   surface,
   sutureRebirth,
@@ -33337,6 +33656,7 @@ def spells : List Card := [
   synchroChange,
   synchroControl,
   synchroCreed,
+  synthesisSpell,
   tGX300,
   teleport,
   terraforming,

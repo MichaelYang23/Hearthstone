@@ -60,4 +60,39 @@ def ironCoreOfKoakiMeiru : Card :=
   { name := "核成兽的钢核", kind := .spell .normal .nothing, series := ["Koa'ki Meiru"],
     ifControl := [{ count := 99 }] }
 
+/-- 恐啡肽狂龙·镰刀龙（密码 92133240）的替身：恐啡肽狂龙领域的融合素材。
+
+导入不了（从卡组把陷阱卡盖放），这里只写卡名和数值。 -/
+def dinomorphiaTherizia : Card :=
+  { name := "恐啡肽狂龙·镰刀龙",
+    kind := .monster { level := 4, atk := 1500, dfn := 0, race := .dinosaur, attr := .dark },
+    series := ["Dinomorphia"] }
+
+/-- 恐啡肽狂龙·梁龙（密码 38628859）的替身：恐啡肽狂龙领域的融合素材。
+
+导入不了（自己基本分 2000 以下时追加的伤害），这里只写卡名和数值。 -/
+def dinomorphiaDiplos : Card :=
+  { name := "恐啡肽狂龙·梁龙",
+    kind := .monster { level := 4, atk := 1000, dfn := 0, race := .dinosaur, attr := .dark },
+    series := ["Dinomorphia"] }
+
+/-- 恐啡肽狂龙·乔斯坦伯格隐形翼龙（密码 74936480）的替身：恐啡肽狂龙领域融合召唤的怪兽。
+
+导入不了（不用支付基本分的效果），这里只写卡名、数值和融合素材（写成两只替身卡）。 -/
+def dinomorphiaStealthbergia : Card :=
+  { name := "恐啡肽狂龙·乔斯坦伯格隐形翼龙",
+    kind := .monster
+      { level := 6, atk := 0, dfn := 2500, race := .dinosaur, attr := .dark,
+        extra := some (.fusion [{ name := some "恐啡肽狂龙·镰刀龙" }, { name := some "恐啡肽狂龙·梁龙" }]) },
+    series := ["Dinomorphia"] }
+
+/-- 机械天使的仪式（Machine Angel Ritual）· 仪式魔法 · 密码 39996157
+
+仪式召唤「电子化天使」怪兽；自己场上的光属性怪兽被破坏的场合，可以把墓地的这张卡除外代替。
+
+导入不了（代替破坏），这里只写卡名和种类，写成总是不能发动（用例里没有「电子化天使」仪式怪兽）：用到它的规则只把它从卡组加入手卡。 -/
+def machineAngelRitual : Card :=
+  { name := "机械天使的仪式", kind := .spell .ritual .nothing, series := ["Machine Angel"],
+    ifControl := [{ count := 99 }] }
+
 end YuGiOh.Puzzles

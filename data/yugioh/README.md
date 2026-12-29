@@ -405,6 +405,14 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「If this card in your possession is destroyed by an opponent's card and sent to your GY: Shuffle this card into the Deck.」是 `burial` 的 `own`，写自己的卡名：处理的就是这张卡。
 有别的效果的仪式怪兽（天界王 志那都、铠龙之圣骑士、邪遗式的 2 只）和效果怪兽一样逐句判断，「You can Ritual Summon this card with …」这一句是 `RITUAL_REMINDER`。
 
+仪式召唤（`rite`、`RITUAL_TEMPLATES`）：
+「This card is used to Ritual Summon …」这一句决定选哪些仪式怪兽，后面的句子决定素材（`rite_mats`）：「banish … from your GY」「shuffle … from your Graveyard into the Deck」「send … from your Deck to the GY」是 `Rite.melt` 里别的地方的素材，「from your hand or GY」「from your Deck」是仪式怪兽在哪里（`Rite.srcs`）；「total Levels equal the Level」「exactly equal」是正好相同（`exact`），「equal or exceed」是以上。
+素材每一只的条件（超战士的萌芽：光属性、暗属性各 1 只）是 `Rite.each`；「pay Life Points equal to the Level of the Ritual Summoned monster x 500」（遗式的写魂镜）是 `Rite.toll`。
+「Must be Ritual Summoned, without using "Nekroz of Brionac"」「without using any Level 7 monsters」写进仪式怪兽的 `riteNot`（`must_rite`）：别的仪式怪兽不写这一句。
+「shuffle this card from the GY into the Deck, then …」（遗式的仪水镜）「shuffle this card into the Deck; …」（世界不灭）是墓地的效果，这张卡不除外、回到卡组（`GraveFx.home`）。
+「1 "X" Ritual Monster or "X" Ritual Spell」是 `sort := .rite`；卡名后面的种类（魔法、陷阱）由 `name_filter` 补上，不写的话只认怪兽。
+「You can only activate 1 "X" per turn」的卡在墓地还有别的效果时，发动被无效也不算（`Card.refunds`）。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

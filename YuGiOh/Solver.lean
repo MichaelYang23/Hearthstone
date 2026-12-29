@@ -760,12 +760,11 @@ theorem State.matCard_lt {s : State} {who : Side} {x : Nat} (h : (s.matCard who 
   · have := key _ h; cases who <;> simp only [State.player] at this <;> omega
 
 /-- 合法的融合召唤用的别的地方的素材都能用（`State.matCand`） -/
-theorem State.meltOk_cand {s : State} {who : Side} {m : Melt} {i : Nat} {c : Card} {hs fs xs : List Nat}
-    (h1 : s.moreOk who m i xs = true) (h2 : s.meltOk who m c fs (s.matList who hs fs xs) = true) :
+theorem State.meltOk_cand {s : State} {who : Side} {m : Melt} {c : Card} {hs fs xs : List Nat}
+    (h1 : ∀ x ∈ xs, (s.matCard who x).isSome = true) (h2 : s.meltOk who m c fs (s.matList who hs fs xs) = true) :
     ∀ x ∈ xs, x < s.matMax ∧ s.matCand who m x = true ∧ ((m.stock (matSrc x)).isSome = true) := by
   intro x hx
-  simp only [State.moreOk, Bool.and_eq_true, List.all_eq_true] at h1
-  have hs1 := (h1.1.2 x hx).1
+  have hs1 := h1 x hx
   simp only [State.meltOk, Bool.and_eq_true, List.all_eq_true] at h2
   cases hcd : s.matCard who x with
   | none => simp [hcd] at hs1
@@ -796,29 +795,84 @@ theorem Melt.near_stock {m : Melt} (hn : m.near = true) (x : Nat) : (m.stock (ma
     have h3 := hn k h2 (matSrc x) (by simpa using h1)
     simp [hx.1, hx.2] at h3
 
-theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat}
-    {hs fs : List Nat} (d : Bool) (hok : s.ritualOk who f e i hs fs = true) :
-    Target.ritual i hs fs d ∈ s.ritualTargets who := by
+/-- 仪式召唤合法的话（`State.ritualOk`）满足的各个条件 -/
+theorem State.ritualOk_parts {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {hs fs xs : List Nat}
+    {m : Rite} {x : MatSrc} (hok : s.ritualOk who f e i hs fs m x xs = true) :
+    ∃ c spec, s.riteCard who x i = some c ∧ c.kind = .monster spec ∧ spec.ritual = true ∧ f.matches c = true ∧
+      (x == .hand && hs.contains i) = false ∧
+      (strictlyIncreasing hs = true ∧ hs.all (· < (s.player who).hand.length) = true) ∧
+      (strictlyIncreasing fs = true ∧ fs.all (· < (s.player who).monsters.length) = true) ∧
+      placeOk who (dropIdxs fs (s.player who).monsters) (dropIdxs (srcIdxs 0 xs) (s.player who.other).monsters)
+        false false .main = true ∧ s.maySpecial who c .ritual = true ∧
+      (match m.toll with
+        | some n => (s.matList who hs fs xs).isEmpty && decide (n * spec.level < (s.player who).lp)
+        | none => !(s.matList who hs fs xs).isEmpty &&
+            ((s.matList who hs fs xs).map Prod.snd).all (·.ritualLevel.isSome) &&
+            ritualSum e spec.level (((s.matList who hs fs xs).map Prod.snd).filterMap Card.ritualLevel)) = true ∧
+      (m.melt.sinks = true → hs.length + fs.length + xs.length ≤ maxRite) ∧
+      s.riteOk who m c spec x i fs xs (s.matList who hs fs xs) = true := by
   unfold State.ritualOk at hok
   dsimp only at hok
   split at hok
   · rename_i c hc
     split at hok
     · rename_i spec hk
-      simp only [Bool.and_eq_true] at hok
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
-      have hrit : (Option.map Card.isRitual (s.player who).hand[i]?).getD false = true := by
-        simp [hc, Card.isRitual, hk, hr]
-      have hni' : hs.contains i = false := by simpa using hni
-      unfold State.ritualTargets
-      simp only [List.mem_flatMap, List.mem_range]
-      refine ⟨i, lt_length_of_getElem? hc, ?_⟩
-      simp only [hrit, ↓reduceIte, List.mem_flatMap]
-      refine ⟨hs, mem_subsets hhi hha, ?_⟩
-      simp only [hni', Bool.false_eq_true, ↓reduceIte, List.mem_flatMap]
-      exact ⟨fs, mem_subsets hfi hfa, by cases d <;> simp⟩
+      rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true,
+        Bool.and_eq_true, Bool.and_eq_true] at hok
+      obtain ⟨⟨⟨⟨⟨⟨⟨h1, h7⟩, h2⟩, h3⟩, -⟩, -⟩, h8⟩, h6⟩ := hok
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
+      obtain ⟨⟨⟨⟨⟨⟨hr, hf⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩ := h1
+      exact ⟨c, spec, hc, hk, hr, hf, hni, ⟨hhi, hha⟩, ⟨hfi, hfa⟩, h2, h3, h7, fun h => by simpa [h] using h8, h6⟩
     · contradiction
   · contradiction
+
+/-- 仪式召唤的素材满足的条件（`State.riteOk`） -/
+theorem State.riteOk_parts {s : State} {who : Side} {m : Rite} {c : Card} {spec : MonsterSpec} {x : MatSrc} {i : Nat}
+    {fs xs : List Nat} {l : List (MatSrc × Card)} (h : s.riteOk who m c spec x i fs xs l = true) :
+    m.srcs.contains x = true ∧ strictlyIncreasing xs = true ∧ (∀ y ∈ xs, (s.matCard who y).isSome = true) ∧
+      s.meltOk who m.melt c fs l = true ∧ (∀ f ∈ m.each, ∃ y ∈ l, f.matches y.2 = true) ∧
+      ∀ f, spec.riteNot = some f → ∀ y ∈ l, f.matches y.2 = false := by
+  unfold State.riteOk at h
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true,
+    Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, -⟩, h5⟩, h7⟩, h8⟩ := h
+  refine ⟨h1, h2, fun y hy => ?_, h5, fun f hf => ?_, fun f hf y hy => ?_⟩
+  · have := List.all_eq_true.1 h3 y hy
+    rw [Bool.and_eq_true] at this
+    exact this.1
+  · exact List.any_eq_true.1 (List.all_eq_true.1 h7 f hf)
+  · rw [hf] at h8
+    simpa using List.all_eq_true.1 h8 y hy
+
+/-- 只用手卡·自己场上的怪兽、仪式召唤手卡的仪式怪兽的（`Rite.near`）：仪式怪兽在手卡，没有别的地方的素材 -/
+theorem State.riteOk_near {s : State} {who : Side} {m : Rite} {c : Card} {spec : MonsterSpec} {x : MatSrc} {i : Nat}
+    {hs fs xs : List Nat} (hn : m.near = true) (h : s.riteOk who m c spec x i fs xs (s.matList who hs fs xs) = true) :
+    x = .hand ∧ xs = [] := by
+  obtain ⟨h1, -, h3, h4, -⟩ := State.riteOk_parts h
+  rw [Rite.near, Bool.and_eq_true, beq_iff_eq] at hn
+  refine ⟨by simpa [hn.1] using h1, ?_⟩
+  cases xs with
+  | nil => rfl
+  | cons y ys =>
+    have := (State.meltOk_cand h3 h4 y List.mem_cons_self).2.2
+    simp [Melt.near_stock (m := m.melt) hn.2] at this
+
+theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {m : Rite} {x : MatSrc}
+    {hs fs xs : List Nat} (d : Bool) (hn : m.near = true) (hok : s.ritualOk who f e i hs fs m x xs = true) :
+    Target.ritual i hs fs d x xs ∈ s.ritualTargets who := by
+  obtain ⟨c, spec, hc, hk, hr, -, hni, ⟨hhi, hha⟩, ⟨hfi, hfa⟩, -, -, -, -, h8⟩ := State.ritualOk_parts hok
+  obtain ⟨rfl, rfl⟩ := State.riteOk_near hn h8
+  have hc : (s.player who).hand[i]? = some c := hc
+  have hrit : (Option.map Card.isRitual (s.player who).hand[i]?).getD false = true := by
+    simp [hc, Card.isRitual, hk, hr]
+  have hni' : hs.contains i = false := by simpa using hni
+  unfold State.ritualTargets
+  simp only [List.mem_flatMap, List.mem_range]
+  refine ⟨i, lt_length_of_getElem? hc, ?_⟩
+  simp only [hrit, ↓reduceIte, List.mem_flatMap]
+  refine ⟨hs, mem_subsets hhi hha, ?_⟩
+  simp only [hni', Bool.false_eq_true, ↓reduceIte, List.mem_flatMap]
+  exact ⟨fs, mem_subsets hfi hfa, by cases d <;> simp⟩
 
 theorem State.mem_refillTargets {s : State} {who : Side} {gs us : List Nat}
     (hok : (s.player who).refillOk gs us = true) : Target.refill gs us ∈ s.refillTargets who := by
@@ -968,7 +1022,10 @@ theorem State.mem_meltTargets {s : State} {who : Side} {f : CardFilter} {m : Mel
     Target.fusion i hs fs d z xs ∈ s.effectTargets who (.fusion f m) := by
   obtain ⟨c, spec, slots, hc, hk, hx, hf, ⟨hhi, hha⟩, ⟨hfi, hfa⟩, hlen, hmat, hz, -, -, h1, h2, -⟩ :=
     State.fusionOk_parts hok
-  have hcand := State.meltOk_cand h1 h2
+  have hcard : ∀ x ∈ xs, (s.matCard who x).isSome = true := fun x hx => by
+    simp only [State.moreOk, Bool.and_eq_true, List.all_eq_true] at h1
+    exact (h1.1.2 x hx).1
+  have hcand := State.meltOk_cand hcard h2
   obtain ⟨y, hy⟩ : ∃ y, y ∈ xs := List.exists_mem_of_ne_nil _ hne
   have hnear : m.near = false := by
     cases hn : m.near with
@@ -999,6 +1056,34 @@ theorem State.mem_meltTargets {s : State} {who : Side} {f : CardFilter} {m : Mel
     exact hf1
   · simp only [hfuse, ↓reduceIte, List.mem_flatMap]
     exact ⟨z, placeOk_mem_allZones hz, by cases d <;> simp⟩
+
+/-- 仪式怪兽的编号在范围里 -/
+theorem State.riteCard_lt {s : State} {who : Side} {x : MatSrc} {i : Nat} {c : Card}
+    (h : s.riteCard who x i = some c) :
+    i < (s.player who).hand.length + (s.player who).grave.length + (s.player who).deck.length +
+      (s.player who).banished.length := by
+  cases x <;> simp only [State.riteCard, reduceCtorEq] at h <;> have := lt_length_of_getElem? h <;> omega
+
+/-- 仪式怪兽、素材在别的地方的仪式召唤的合法选法都列出来了（`State.riteTargets`） -/
+theorem State.mem_riteTargets {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat} {m : Rite} {x : MatSrc}
+    {hs fs xs : List Nat} (d : Bool) (hn : m.near = false) (hok : s.ritualOk who f e i hs fs m x xs = true) :
+    Target.ritual i hs fs d x xs ∈ s.effectTargets who (.ritual f e m) := by
+  obtain ⟨c, spec, hc, hk, hr, hf, -, ⟨hhi, hha⟩, ⟨hfi, hfa⟩, -, -, -, -, h8⟩ := State.ritualOk_parts hok
+  obtain ⟨h1, h2, h3, h4, -⟩ := State.riteOk_parts h8
+  have hcand := State.meltOk_cand h3 h4
+  obtain ⟨hx1, -⟩ := mem_combos_range (n := s.matMax) h2 (List.all_eq_true.2 fun y h => by
+    simpa using (hcand y h).1)
+  have hsub : xs.Sublist ((List.range s.matMax).filter (s.matCand who m.melt)) := by
+    have := (combos_sublist hx1).filter (s.matCand who m.melt)
+    rwa [List.filter_eq_self.2 fun y h => (hcand y h).2.1] at this
+  have hrit : ((s.riteCard who x i).any fun c => c.isRitual && f.matches c) = true := by
+    simp [hc, Card.isRitual, hk, hr, hf]
+  simp only [State.effectTargets, hn, Bool.false_eq_true, ↓reduceIte, State.riteTargets, List.mem_flatMap,
+    List.mem_range]
+  refine ⟨x, by simpa using h1, i, State.riteCard_lt hc, ?_⟩
+  simp only [hrit, ↓reduceIte, List.mem_flatMap, List.mem_range]
+  exact ⟨xs.length, Nat.lt_succ_of_le hsub.length_le, xs, mem_combos_of_sublist hsub, hs, mem_subsets hhi hha,
+    fs, mem_subsets hfi hfa, by cases d <;> simp⟩
 
 /-- 从额外卡组特殊召唤的合法选法都列出来了 -/
 theorem State.mem_callTargets {s : State} {who : Side} {f : CardFilter} {m : Call} {i : Nat} {z : Zone} (d : Bool)
@@ -1338,10 +1423,14 @@ theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Tar
     · rename_i hok
       exact ⟨_, rfl, List.mem_append_right _ (State.mem_callTargets d hok)⟩
     · contradiction
-  · rename_i f e i hs fs d
+  · rename_i f e m i hs fs d x xs
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_ritualTargets d hok)))⟩
+      cases hn : m.near with
+      | true =>
+        exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+          (State.mem_ritualTargets d hn hok)))⟩
+      | false => exact ⟨_, rfl, List.mem_append_right _ (State.mem_riteTargets d hn hok)⟩
     · contradiction
   · rename_i gs us
     split at h

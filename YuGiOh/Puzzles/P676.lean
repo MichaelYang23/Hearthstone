@@ -1712,15 +1712,6 @@ def goldenCastleOfStromberg : Card :=
 def ritualSanctuary : Card :=
   { name := "祝福的教会-仪式教堂", kind := .spell .field .nothing }
 
-/-- 机械天使的仪式（Machine Angel Ritual）· 仪式魔法 · 密码 39996157
-
-仪式召唤「电子化天使」怪兽；自己场上的光属性怪兽被破坏的场合，可以把墓地的这张卡除外代替。
-
-导入不了（代替破坏），这里只写卡名和种类，写成总是不能发动（用例里没有「电子化天使」仪式怪兽）：用到它的规则只把它从卡组加入手卡。 -/
-def machineAngelRitual : Card :=
-  { name := "机械天使的仪式", kind := .spell .ritual .nothing, series := ["Machine Angel"],
-    ifControl := [{ count := 99 }] }
-
 /-- 召唤成功的时候从卡组拿卡。恐龙摔跤手·西斯特玛剑龙只看特殊召唤；**「○○」卡或者 1 张某某卡**：「恐龙摔跤手」怪兽或者世界恐龙摔跤，「机械天使」魔法卡或者祝福的教会-仪式教堂，
 「绚岚」卡或者旋风。绝海之马雷把别的水族怪兽送去墓地；怪鸟格莱弗从手卡丢弃拿急流山的金宫，召唤成功时破坏对方 1 张魔法·陷阱卡 -/
 theorem puzzle700_search_rules :

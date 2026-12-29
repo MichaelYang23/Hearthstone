@@ -172,12 +172,14 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
    | none => true) &&
   !f.except.contains c.call &&
   (match f.series with
-   | some x => c.series.contains x || f.orSeries.any c.series.contains
+   | some x => c.series.contains x || f.orSeries.any c.series.contains || f.name.isNone && f.orName == some c.call
    | none => true) &&
   match f.sort, c.kind with
   | .monster, .monster spec => f.monsterOk spec
   | .any, .monster spec => f.monsterOk spec
   | .any, _ => true
+  | .rite, .monster spec => spec.ritual && f.monsterOk spec
+  | .rite, .spell .ritual .. => true
   | .spell none, .spell .. => true
   | .spell (some t), .spell t' .. => t == t'
   | .trap none, .trap .. => true
@@ -371,6 +373,7 @@ def Effect.named (e : Effect) (mon : Option Nat) : Effect :=
   match e with
   | .cede none loose stuck => .cede mon loose stuck
   | .fusion f m => .fusion f (if m.me then { m with self := mon } else m)
+  | .ritual f e m => .ritual f e (if m.melt.me then { m with melt := { m.melt with self := mon } } else m)
   | .fromExtra f m => .fromExtra f { m with self := mon }
   | .more m => .more (m.named mon)
   | e => e
@@ -2566,24 +2569,51 @@ def Card.ritualLevel (c : Card) : Option Nat :=
   | .monster spec => if spec.hasLevel && decide (0 < spec.level) then some spec.level else none
   | _ => none
 
-/-- `who` 的仪式召唤（效果 `.ritual f e`）选第 `i` 张手卡，解放第 `hs` 张手卡和自己怪兽区的第 `fs` 只怪兽，合法吗：
-那张卡是满足 `f` 的仪式怪兽，不在 `hs` 里；手卡和场上的怪兽（里侧表示的也可以）编号从小到大、都在范围里，至少 1 只，
-都是有等级的怪兽，等级合计满足 `ritualSum`；解放之后主要怪兽区放得下；不能特殊召唤这张卡的话
-（`State.maySpecial`：誓约、场上的封锁，看解放之前的场面）不行；场上的怪兽不受魔法卡的效果影响的话不行
-（`State.canMelt`） -/
-def State.ritualOk (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat) (hs fs : List Nat) : Bool :=
+/-- 仪式召唤的仪式怪兽：`who` 自己的 `x` 里的第 `i` 张卡（手卡、墓地、卡组、除外的卡） -/
+def State.riteCard (s : State) (who : Side) (x : MatSrc) (i : Nat) : Option Card :=
+  match x with
+  | .hand => (s.player who).hand[i]?
+  | .grave => (s.player who).grave[i]?
+  | .deck => (s.player who).deck[i]?
+  | .banished => (s.player who).banished[i]?
+  | _ => none
+
+/-- 仪式召唤 `x` 的第 `i` 张卡 `c`（`spec`），用别的地方的素材 `xs`、全部素材 `l`（自己场上的是第 `fs` 只），满足 `m` 的条件吗：
+那里的仪式怪兽可以选（`Rite.srcs`）；`xs` 编号从小到大，都有那张卡，不是仪式怪兽自己；对方场上的怪兽不能不受效果影响；
+素材都是能用的（`State.meltOk`）；`Rite.each` 每一个条件都有；没有仪式怪兽写着「不能用……」的（`MonsterSpec.riteNot`） -/
+def State.riteOk (s : State) (who : Side) (m : Rite) (c : Card) (spec : MonsterSpec) (x : MatSrc) (i : Nat)
+    (fs xs : List Nat) (l : List (MatSrc × Card)) : Bool :=
+  m.srcs.contains x && strictlyIncreasing xs &&
+    xs.all (fun y => (s.matCard who y).isSome && !(matSrc y == x && y / 6 == i)) &&
+    s.canMelt who (pickIdxs (srcIdxs 0 xs) (s.player who.other).monsters) who.other m.melt.kind &&
+    s.meltOk who m.melt c fs l && (m.each.all fun f => l.any fun y => f.matches y.2) &&
+    spec.riteNot.all fun f => l.all fun y => !f.matches y.2
+
+/-- `who` 的仪式召唤（效果 `.ritual f e m`）选第 `i` 张手卡（`x`：别的地方的），解放第 `hs` 张手卡和自己怪兽区的第 `fs` 只怪兽
+（和别的地方的 `xs`，`matSrc`），合法吗：那张卡是满足 `f` 的仪式怪兽，不在 `hs` 里；手卡和场上的怪兽（里侧表示的也可以）
+编号从小到大、都在范围里；素材至少 1 只，都是有等级的怪兽，等级合计满足 `ritualSum`；不用素材的话（`Rite.toll`）没有素材，
+付得起基本分；素材离开之后主要怪兽区放得下；不能特殊召唤这张卡的话（`State.maySpecial`：誓约、场上的封锁，看解放之前的场面）
+不行；场上的怪兽不受魔法卡（`Melt.kind`）的效果影响的话不行（`State.canMelt`）；素材满足 `m` 的条件（`State.riteOk`），
+要回到卡组的话最多 `maxRite` 张 -/
+def State.ritualOk (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat) (hs fs : List Nat)
+    (m : Rite := {}) (x : MatSrc := .hand) (xs : List Nat := []) : Bool :=
   let p := s.player who
-  match p.hand[i]? with
+  match s.riteCard who x i with
   | some c =>
     match c.kind with
     | .monster spec =>
-      let mats := pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.seen
-      spec.ritual && f.matches c && !hs.contains i && strictlyIncreasing hs && hs.all (· < p.hand.length) &&
-        strictlyIncreasing fs && fs.all (· < p.monsters.length) && decide (0 < hs.length + fs.length) &&
-        mats.all (·.ritualLevel.isSome) && ritualSum e spec.level (mats.filterMap Card.ritualLevel) &&
-        placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false false .main &&
-          s.maySpecial who c .ritual && s.canMelt who (pickIdxs fs p.monsters) &&
-          (pickIdxs fs p.monsters).all (!·.noRelease)
+      let l := s.matList who hs fs xs
+      let mats := l.map Prod.snd
+      spec.ritual && f.matches c && !(x == .hand && hs.contains i) && strictlyIncreasing hs &&
+        hs.all (· < p.hand.length) && strictlyIncreasing fs && fs.all (· < p.monsters.length) &&
+        (match m.toll with
+          | some n => l.isEmpty && decide (n * spec.level < p.lp)
+          | none => !l.isEmpty && mats.all (·.ritualLevel.isSome) &&
+              ritualSum e spec.level (mats.filterMap Card.ritualLevel)) &&
+        placeOk who (dropIdxs fs p.monsters) (dropIdxs (srcIdxs 0 xs) (s.player who.other).monsters) false false
+            .main && s.maySpecial who c .ritual && s.canMelt who (pickIdxs fs p.monsters) who m.melt.kind &&
+          (pickIdxs fs p.monsters).all (!·.noRelease) &&
+          (!m.melt.sinks || decide (hs.length + fs.length + xs.length ≤ maxRite)) && s.riteOk who m c spec x i fs xs l
     | _ => false
   | none => false
 
@@ -2720,13 +2750,18 @@ def Player.deliver (p : Player) (to : MatTo) (cs : List Card) : Player :=
   | .banish => { p with banished := p.banished ++ cs }
   | .deck => p.sink cs
 
+/-- 召唤的怪兽是 `x` 的第 `i` 张卡：从 `y` 离开的卡里有它的话是 `[i]` -/
+def MatSrc.at (x y : MatSrc) (i : Nat) : List Nat := if x == y then [i] else []
+
 /-- 融合召唤的一方 `p` 自己的素材（手卡的第 `hs` 张，场上的第 `fs` 只，别的地方的 `xs`，见 `matSrc`）和额外卡组的第 `i` 张卡离开
-原来的地方；场上的怪兽以外的按 `Melt.toOf` 送去（场上的见 `State.meltField`） -/
-def Player.melt (p : Player) (m : Melt) (i : Nat) (hs fs xs : List Nat) : Player :=
+原来的地方（仪式召唤的话是 `x` 的第 `i` 张卡）；场上的怪兽以外的按 `Melt.toOf` 送去（场上的见 `State.meltField`） -/
+def Player.melt (p : Player) (m : Melt) (i : Nat) (hs fs xs : List Nat) (x : MatSrc := .extra) : Player :=
   let q : Player :=
-    { p with hand := dropIdxs hs p.hand, monsters := dropIdxs fs p.monsters, grave := dropIdxs (srcIdxs 1 xs) p.grave,
-             banished := dropIdxs (srcIdxs 3 xs) p.banished, deck := dropIdxs (srcIdxs 4 xs) p.deck,
-             extra := dropIdxs (i :: srcIdxs 5 xs) p.extra }
+    { p with hand := dropIdxs (x.at .hand i ++ hs) p.hand, monsters := dropIdxs fs p.monsters,
+             grave := dropIdxs (x.at .grave i ++ srcIdxs 1 xs) p.grave,
+             banished := dropIdxs (x.at .banished i ++ srcIdxs 3 xs) p.banished,
+             deck := dropIdxs (x.at .deck i ++ srcIdxs 4 xs) p.deck,
+             extra := dropIdxs (x.at .extra i ++ srcIdxs 5 xs) p.extra }
   ((((q.deliver (m.toOf .hand) (pickIdxs hs p.hand)).deliver (m.toOf .grave) (pickIdxs (srcIdxs 1 xs) p.grave)).deliver
     (m.toOf .banished) (pickIdxs (srcIdxs 3 xs) p.banished)).deliver
     (m.toOf .deck) (pickIdxs (srcIdxs 4 xs) p.deck)).deliver (m.toOf .extra) (pickIdxs (srcIdxs 5 xs) p.extra)
@@ -2738,23 +2773,31 @@ def Player.melted (p : Player) (m : Melt) (xs : List Nat) : Player :=
 
 /-- `side` 一方场上的第 `ts` 只怪兽作为融合素材按 `to` 离场：送去墓地（「从场上送去墓地时」的效果诱发）、除外（`State.toGrave`）
 或者回到持有者的卡组（`State.toHand`）；`f` 把它们从怪兽区拿走，也管这一方别的地方的素材（`Player.melt`、`Player.melted`）。
-连着它们的卡送去墓地，活死人的呼声这些留在场上（`State.releaseWith`；`off` 见那里）。
+连着它们的卡送去墓地，活死人的呼声这些留在场上（`State.releaseWith`；`off` 见那里）。`why` 是离场的原因（仪式召唤：解放）。
 场上的素材比墓地、除外状态的先回到卡组，按场上的先后（ygopro 的 `card::card_operation_sort`，方便差分测试） -/
 def State.meltField (s : State) (side : Side) (f : Player → Player) (ts : List Nat) (to : MatTo)
-    (off : SetCard → Bool) : State :=
+    (off : SetCard → Bool) (why : Gone := .material) : State :=
   let ms := pickIdxs ts (s.player side).monsters
   let t := s.releaseWith (ms.map Monster.id) true off
   let u := match to with
-    | .grave => (t.modifyPlayer side f).toGrave side ms false false .material
-    | .banish => (t.modifyPlayer side f).toGrave side ms true false .material
+    | .grave => (t.modifyPlayer side f).toGrave side ms false false why
+    | .banish => (t.modifyPlayer side f).toGrave side ms true false why
     | .deck => (t.toHand side ms.reverse .deck).modifyPlayer side f
   u.detach (SetCard.attachedTo (ms.map Monster.id))
 
 /-- **`who` 的融合召唤的素材离开**（`State.fusionOk`）：手卡、场上、别的地方的素材按 `Melt.toOf` 送去墓地、除外或者
-回到卡组，融合召唤的那张卡离开额外卡组。之后才召唤，所以素材的「……时，可以……」的效果错过时点 -/
-def State.melt (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs : List Nat) : State :=
-  ((s.meltField who (·.melt m i hs fs xs) fs (m.toOf .field) s.auraOff).meltField who.other (·.melted m xs)
-    (srcIdxs 0 xs) (m.toOf .foe) s.auraOff).missTiming
+回到卡组，融合召唤的那张卡离开额外卡组。之后才召唤，所以素材的「……时，可以……」的效果错过时点。
+仪式召唤也用它（`State.ritualOk`）：`x` 是仪式怪兽所在的地方，场上的素材是解放（`why`） -/
+def State.melt (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs : List Nat) (x : MatSrc := .extra)
+    (why : Gone := .material) : State :=
+  ((s.meltField who (·.melt m i hs fs xs x) fs (m.toOf .field) s.auraOff why).meltField who.other (·.melted m xs)
+    (srcIdxs 0 xs) (m.toOf .foe) s.auraOff why).missTiming
+
+/-- 仪式召唤时支付的基本分（`Rite.toll`）：仪式怪兽（`spec`）的等级 × 那么多 -/
+def State.riteToll (s : State) (who : Side) (m : Rite) (spec : MonsterSpec) : State :=
+  match m.toll with
+  | some n => s.modifyPlayer who fun p => { p with lp := p.lp - n * spec.level }
+  | none => s
 
 /-- 怪兽 `m` 成为超量素材的话，新的怪兽从它得到的超量素材：它自己的超量素材，然后是它自己（ygopro 先重叠它的素材） -/
 def Monster.layers (m : Monster) : List (Card × Bool) := m.xyzMats ++ [(m.toCard.settled, m.foreign)]
@@ -4411,22 +4454,17 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
         | _ => s
       | none => s
     else s
-  | .ritual f e, some (.ritual i hs fs d) =>
-    if s.ritualOk who f e i hs fs then
-      match (s.player who).hand[i]? with
+  | .ritual f e h, some (.ritual i hs fs d x xs) =>
+    if s.ritualOk who f e i hs fs h x xs then
+      match s.riteCard who x i with
       | some c =>
         match c.kind with
         | .monster spec =>
-          let mats := pickIdxs fs (s.player who).monsters
-          -- 解放手卡、场上的怪兽（送去墓地；「从场上送去墓地时」的效果诱发），然后仪式召唤：
+          -- 解放手卡、场上的怪兽（送去墓地；「从场上送去墓地时」的效果诱发），别的地方的素材离开，然后仪式召唤：
           -- 解放的怪兽的「……时，可以……」的效果错过时点
-          let s1 := s.modifyPlayer who fun p =>
-            { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
-                     monsters := dropIdxs fs p.monsters }
-          let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false false).detach
-            (SetCard.attachedTo (mats.map Monster.id))).missTiming
+          let s2 := (s.riteToll who h spec).melt who h.melt i hs fs xs x .released
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
-                               pos := if d then .defense else .attack, summoned := true, sp := some .hand }
+                               pos := if d then .defense else .attack, summoned := true, sp := some x.birth }
           ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .ritual⟩] }
             with nextId := s.nextId + 1 } : State).addPending (m.fires who (.specialSummon .ritual))
         | _ => s
@@ -4881,8 +4919,8 @@ def State.choiceOf (s : State) (who : Side) : Effect → Option Target → Optio
     if s.fusionOk who f m i hs fs xs z then some (.fusion i hs fs d z xs) else none
   | .fromExtra f m, some (.fusion i [] [] d z []) =>
     if s.callOk who f m i z then some (.fusion i [] [] d z) else none
-  | .ritual f e, some (.ritual i hs fs d) =>
-    if s.ritualOk who f e i hs fs then some (.ritual i hs fs d) else none
+  | .ritual f e m, some (.ritual i hs fs d x xs) =>
+    if s.ritualOk who f e i hs fs m x xs then some (.ritual i hs fs d x xs) else none
   | .refill, some (.refill gs us) => if (s.player who).refillOk gs us then some (.refill gs us) else none
   | .drawDiscard n m, some (.discard hs) => if (s.player who).discardOk n m hs then some (.discard hs) else none
   | .drawBanish n f, some (.discard hs) => if (s.player who).drawBanishOk n f hs then some (.discard hs) else none
@@ -5011,6 +5049,21 @@ def State.ritualTargets (s : State) (who : Side) : List Target :=
         else (subsets p.monsters.length).flatMap fun fs => [.ritual i hs fs false, .ritual i hs fs true]
     else []
 
+/-- 仪式召唤（`Effect.ritual f e m`）的仪式怪兽、素材在别的地方的选法（都在手卡·自己场上的在 `State.ritualTargets` 里）：
+能选的地方（`Rite.srcs`）的每一只满足 `f` 的仪式怪兽，能用的素材（`State.matCand`）、手卡、场上的怪兽的每一种组合
+（编号从小到大），攻击表示或守备表示 -/
+def State.riteTargets (s : State) (who : Side) (f : CardFilter) (m : Rite) : List Target :=
+  let p := s.player who
+  let cand := (List.range s.matMax).filter (s.matCand who m.melt)
+  m.srcs.flatMap fun x =>
+    (List.range (p.hand.length + p.grave.length + p.deck.length + p.banished.length)).flatMap fun i =>
+      if (s.riteCard who x i).any fun c => c.isRitual && f.matches c then
+        (List.range (cand.length + 1)).flatMap fun a =>
+          (combos a cand).flatMap fun xs =>
+            (subsets p.hand.length).flatMap fun hs =>
+              (subsets p.monsters.length).flatMap fun fs => [.ritual i hs fs false x xs, .ritual i hs fs true x xs]
+      else []
+
 /-- 金满之壶可能的选法：自己墓地的 `j` 张和额外卡组里表侧表示的 `3 - j` 张（编号从小到大） -/
 def State.refillTargets (s : State) (who : Side) : List Target :=
   let p := s.player who
@@ -5075,6 +5128,7 @@ def State.effectTargets (s : State) (who : Side) : Effect → List Target
       (combos k cs).flatMap fun is => (bools k).map fun ds => .many (is.zip ds)
   | .fromExtra .. => s.callTargets who
   | .fusion f m => if m.near then [] else s.meltTargets who f m
+  | .ritual f _ m => if m.near then [] else s.riteTargets who f m
   | _ => []
 
 /-- 结算时 `who` 的效果 `e` 可能选的卡：`State.baseTargets`，以及要看效果的选法（`State.effectTargets`） -/
@@ -6113,7 +6167,9 @@ def State.spilled (t s : State) (who : Side) (why : Gone) (missed draws : Bool) 
   let ds := leftOver stay (leftOver stay (leftOver (leftOver (f p.deck) (f q.deck)) (leftOver (f q.hand) (f p.hand))))
   let g := fun (o : Origin) (c : Card) =>
     ({ who, side := who, card := c, «from» := o, why, missed, broke := why == .effect } : Fell)
-  hs.map (g .hand) ++ ds.map (g (if draws then .hand else .deck))
+  hs.map (g .hand) ++ ds.map fun c =>
+    let x := g (if draws then .hand else .deck) c
+    if why == .released then { x with why := .sent } else x
 
 /-- 从一个地方（`x.1`，里面的卡从 `x.2.1` 变成 `x.2.2`）除外的卡：还不知道从哪里来的除外的卡 `r.2` 里，这个地方少掉了的那些，
 记在 `r.1` 后面（持有者 `who`，原因 `why`，之后还有别的事的话 `missed`） -/
@@ -6186,7 +6242,8 @@ def Effect.late : Effect → Bool
   | .fusion .. | .ritual .. | .handReset .. | .foeReset .. | .deal _ | .dealt .. => true
   | _ => false
 
-/-- 效果送去墓地的手卡、卡组的卡的原因：融合召唤的素材，为仪式召唤解放，手卡的卡被破坏（`More.wreck`），别的是送去墓地 -/
+/-- 效果送去墓地的手卡、卡组的卡的原因：融合召唤的素材，为仪式召唤解放（卡组的不是解放，`State.spilled`），手卡的卡被破坏
+（`More.wreck`），别的是送去墓地 -/
 def Effect.spillWhy : Effect → Gone
   | .fusion .. => .material
   | .ritual .. => .released
@@ -6283,7 +6340,7 @@ def Link.fromHand (l : Link) : Bool :=
   match l.rise, l.ref with
   | some x, _ => x.place == .hand
   | none, some (.card fromDeck ..) => !fromDeck
-  | none, some (.ritual ..) => true
+  | none, some (.ritual _ _ _ _ x _) => x == .hand
   | _, _ => false
 
 /-- 这一环特殊召唤的怪兽是从卡组来的吗 -/
@@ -6291,6 +6348,7 @@ def Link.fromDeck (l : Link) : Bool :=
   match l.rise, l.ref, l.effect with
   | none, some (.card fromDeck ..), _ => fromDeck
   | none, some (.many _), .swarm w => !w.fromHand
+  | none, some (.ritual _ _ _ _ x _), _ => x == .deck
   | _, _, _ => false
 
 /-- 这一环特殊召唤的怪兽是从哪一方的墓地来的（`none`：不是从墓地） -/
@@ -6299,6 +6357,7 @@ def Link.fromGrave (l : Link) : Option Side :=
   | some x, _ => if x.place.origin == .grave then some l.who else none
   | none, some (.grave side ..) => some side
   | none, some (.gy ..) => some l.who
+  | none, some (.ritual _ _ _ _ x _) => if x == .grave then some l.who else none
   | _, _ => none
 
 /-- 连锁的一环 `l` 处理之后（`s`），场上编号不小于 `n`（处理之前的 `State.nextId`）的怪兽是这一环特殊召唤的
@@ -7846,6 +7905,7 @@ def State.selfAim (s : State) (x : Source) (e : Effect) (m : Option Monster) : B
       b.target != x.id && (s.me.monster? b.attacker).any fun a => x.id.isSome && s.canTurn a x.id
   -- 素材要包括这张卡：现在有可以选的融合怪兽和素材
   | .fusion f m => !m.me || s.canChoose x.who (.fusion f { m with self := x.id })
+  | .ritual f e m => !m.melt.me || s.canChoose x.who (.ritual f e { m with melt := { m.melt with self := x.id } })
   -- 这张卡作为素材的升阶：现在有可以选的超量怪兽
   | .fromExtra f k => k.rank.all (·.aim.isSome) || s.canChoose x.who (.fromExtra f { k with self := x.id })
   -- 这张卡得到的超量素材（电子龙·无限）、「这张卡以外的……超量怪兽」得到的（时间潜行者·恒动上链员）：不能选自己
@@ -7981,11 +8041,11 @@ def SetVal.moves : SetVal → Nat → Bool
 
 /-- 「攻击力变成……」（`Effect.setStat`）能选（`t`）`side` 一方的怪兽 `m` 吗：满足 `f`，要守备力的话不是连接怪兽，
 `nonzero` 的话攻击力（只变守备力的话是守备力）会变（`SetVal.moves`；ygopro：`aux.nzatk`、`aux.nzdef`；`SetVal.allies` 的话
-守备力现在不是那个合计），`MonsterFilter.gap` 的话现在的攻击力和原本攻击力的关系对，`below` 的话攻击力
+守备力现在不是那个合计；`orMute` 的话效果能无效的也可以），`MonsterFilter.gap` 的话现在的攻击力和原本攻击力的关系对，`below` 的话攻击力
 低于那个数值，`fresh` 的话这回合还没有受到过这个效果；`lvMoves` 的话等级会变 -/
 def State.setHits (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (m : Monster) : Bool :=
   f.matches who side m && !(z.needsDef && m.spec.isLink) &&
-    (!z.nonzero || (if z.val == .allies then s.wall side != s.defOf side m
+    (!z.nonzero || (z.orMute && m.live) || (if z.val == .allies then s.wall side != s.defOf side m
       else z.val.moves (if !z.atk && z.dfn then s.defOf side m else s.atkOf side m))) &&
     s.gapOk f.gap side m && z.below.all (fun n => decide (s.atkOf side m < n)) &&
     !(z.fresh && z.ward.any m.wards.contains) && (!z.lvMoves || z.lv.all (·.moves m.level))
@@ -8419,7 +8479,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   -- 素材要包括这张卡的条件（`Melt.me`）在 `State.selfAim` 里看：这里还不知道是哪一只
   | .fusion f m, none => if s.canChoose who (.fusion f { m with me := false }) then some none else none
   | .fromExtra f k, t => s.callRef who f k t
-  | .ritual f e, none => if s.canChoose who (.ritual f e) then some none else none
+  | .ritual f e m, none =>
+    if s.canChoose who (.ritual f e { m with melt := { m.melt with me := false } }) then some none else none
   | .recover f .grave, some (.grave side i z) | .recover f .both, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
@@ -8924,6 +8985,8 @@ def Effect.costFirst : Effect → Bool
   | .lp (.drawGap _) => true
   -- 削命的宝札：看手卡还差几张时不算这张卡（ygopro：`GetMatchingGroupCount(nil,tp,LOCATION_HAND,0,e:GetHandler())`）
   | .drawTo .. => true
+  -- 巨石遗物·富雷格：丢弃的这张卡不能当仪式怪兽、素材
+  | .ritual .. => true
   | _ => false
 
 /-- 发动卡 `c` 是先支付代价、再选对象吗：`Effect.costFirst` 的效果，和代价是丢弃（除外）手卡、把墓地的怪兽特殊召唤的效果
@@ -9229,9 +9292,10 @@ def GraveFx.marks (g : GraveFx) (who : Side) (n : String) : List (Side × String
   else []
 
 /-- 墓地的第 `i` 张卡 `c` 作为墓地的效果 `g` 的代价除外（`GraveFx.stay` 的先拿开：选代价时不算这张卡，
-`Player.graveAgain`）；用掉 `Player.effectsLeft`（`GraveFx.units`）。`GraveFx.share` 的话这回合这个卡名的卡不能发动了 -/
+`Player.graveAgain`；`GraveFx.home` 的回到卡组）；用掉 `Player.effectsLeft`（`GraveFx.units`）。`GraveFx.share` 的话这回合这个卡名的卡不能发动了 -/
 def Player.fromGrave (p : Player) (i : Nat) (c : Card) (g : GraveFx) : Player :=
-  { p with grave := p.grave.eraseIdx i, banished := if g.stay then p.banished else p.banished ++ [c],
+  { p with grave := p.grave.eraseIdx i, banished := if g.stay || g.home then p.banished else p.banished ++ [c],
+           deck := if g.home then p.deck ++ [c.reset] else p.deck,
            locked := if g.share then p.locked ++ [c.name] else p.locked, effectsLeft := p.effectsLeft - g.units }
 
 /-- 支付代价之后，留在墓地的卡 `c`（`GraveFx.stay`）放回墓地（最后面；和 `Player.putBack` 一样，卡的顺序在这里没有意义） -/

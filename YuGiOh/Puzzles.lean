@@ -37,6 +37,7 @@ import YuGiOh.Puzzles.P876
 import YuGiOh.Puzzles.P901
 import YuGiOh.Puzzles.P926
 import YuGiOh.Puzzles.P951
+import YuGiOh.Puzzles.P976
 
 /-!
 # 游戏王：用真实卡牌出的残局
