@@ -660,6 +660,7 @@ theorem State.ZonesOk.hideBy {s : State} (h : s.ZonesOk) (who : Side) (z : Hide)
   split
   · exact h.hideOne
   · exact h.hideOne
+  · exact h.hideOne
   · exact h.hideAll
   · have h1 : ∀ (b : Bool) (t : State) (side : Side) (ids : List Nat), t.ZonesOk →
         (if b then t.hideAll side z.stuck ids else t).ZonesOk := by
@@ -749,12 +750,6 @@ theorem State.ZonesOk.settled {s : State} {side : Side} {u : Until} (h : s.Zones
     · refine ⟨side', m, ?_, hid⟩
       cases side <;> cases side' <;> first | exact hm | exact absurd rfl hs
 
-theorem State.ZonesOk.lull {s : State} (h : s.ZonesOk) : s.lull.ZonesOk := by
-  unfold State.lull
-  split
-  · exact h.settled.settled
-  · exact h
-
 /-- 战斗阶段结束（`State.endBattlePhase`）：怪兽只是变成守备表示、数值变化消失，编号不变 -/
 theorem State.ZonesOk.endBattlePhase {s : State} (h : s.ZonesOk) : s.endBattlePhase.ZonesOk := by
   have h1 : (s.modifyPlayer .mine (fun p => { p with monsters := p.monsters.map fun m =>
@@ -768,6 +763,14 @@ theorem State.ZonesOk.endBattlePhase {s : State} (h : s.ZonesOk) : s.endBattlePh
         split <;> exact hid
       · exact ⟨.opp, m, hm, hid⟩
   exact State.ZonesOk.players (h1.settled (side := .mine) (u := .battle)).settled rfl rfl
+
+theorem State.ZonesOk.lull {s : State} (h : s.ZonesOk) : s.lull.ZonesOk := by
+  unfold State.lull
+  split
+  · exact h.endBattlePhase
+  · split
+    · exact h.settled.settled
+    · exact h
 
 /-- 无效这次攻击（`State.dropAttack`）：场上的卡不变 -/
 theorem State.ZonesOk.dropAttack {s : State} {b : Attack} (h : s.ZonesOk) : (s.dropAttack b).ZonesOk := by
@@ -826,7 +829,9 @@ theorem State.ZonesOk.endAttack {s : State} {b : Attack} {endBattle : Bool} (h :
 theorem State.ZonesOk.endBattle {s : State} (h : s.ZonesOk) : s.endBattle.ZonesOk := by
   unfold State.endBattle
   split
-  · exact State.ZonesOk.endBattlePhase (State.ZonesOk.players h rfl rfl)
+  · split
+    · exact State.ZonesOk.endBattlePhase (State.ZonesOk.players h rfl rfl)
+    · exact State.ZonesOk.players h rfl rfl
   · exact h
 
 /-- 上升攻击怪兽的阶级 × `n`（`State.rankUp`）：场上的卡不变 -/
@@ -900,6 +905,22 @@ theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} {src : Option Source}
     (s.destroyFaceUp id src).ZonesOk :=
   State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
 
+/-- 因为规则送去墓地（`State.ruled`）：场上不变 -/
+theorem State.ZonesOk.ruled {s : State} {n : Nat} (h : s.ZonesOk) : (s.ruled n).ZonesOk :=
+  h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
+
+/-- 蓄积硫酸的落穴（`State.acid`） -/
+theorem State.ZonesOk.acid {s : State} {n id : Nat} {x : Option Source} (h : s.ZonesOk) : (s.acid n id x).ZonesOk := by
+  unfold State.acid
+  split
+  · split
+    · exact h
+    · dsimp only
+      split
+      · exact h.flipTo.missTiming.removeMonsters
+      · exact h.flipTo.hideOne
+  · exact h
+
 /-- 把 `(f (g s)).ZonesOk` 这样的目标一层层拆开 -/
 syntax "zones_tac" : tactic
 macro_rules
@@ -932,6 +953,8 @@ macro_rules
       | with_reducible refine State.ZonesOk.addPending ?_
       | with_reducible refine State.ZonesOk.destroying ?_
       | with_reducible refine State.ZonesOk.missTiming ?_
+      | with_reducible refine State.ZonesOk.ruled ?_
+      | with_reducible refine State.ZonesOk.acid ?_
       | with_reducible refine State.ZonesOk.updateFirst (fun m => by
           with_unfolding_all first
             | rfl | (split <;> rfl) | (dsimp only; split <;> rfl) | (unfold Monster.turnSet; split <;> rfl)) ?_
@@ -987,6 +1010,7 @@ theorem State.ZonesOk.foeDoes {s : State} {who : Side} {x : Option Source} {k : 
     (s.foeDoes who x k id).ZonesOk := by
   cases k with
   | duel t => exact h.duel
+  | sting => simp only [State.foeDoes]; zones_tac
   | back to self hid => exact h.bounceAll
   | tire => exact h.reposAll
   | mute =>
@@ -1649,6 +1673,13 @@ theorem State.ZonesOk.kick {s : State} (who : Side) (d : Duo) (a b : Marks) (x :
   · exact h.barter _ _ _
   · exact h.barter _ _ _
   · exact h.wreathe _ _ _
+  · generalize List.filter _ (List.take 2 _) = ids
+    have h1 : ∀ (l : List Nat) (t : State), t.ZonesOk → (l.foldl (fun t i => t.hideOne false i) t).ZonesOk := by
+      intro l
+      induction l with
+      | nil => intro t ht; exact ht
+      | cons i l ih => intro t ht; exact ih _ ht.hideOne
+    exact h1 _ _ h
   · split
     · exact h.workGraves
     · exact h
@@ -1734,7 +1765,11 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     simp only [State.resolve]
     split
     · exact State.ZonesOk.bounceAll h
-    · split <;> zones_tac
+    · generalize w.rule = b
+      cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> zones_tac
+  | repos a b p =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> zones_tac
   | sendMonster g => exact h.sendMonster
   | noAttacks over =>
     simp only [State.resolve]

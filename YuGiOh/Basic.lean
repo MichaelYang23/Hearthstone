@@ -573,6 +573,11 @@ structure PosMap where
   /-- 「以攻击对象怪兽为对象」：只能选进行中的战斗的攻击对象（选对象时看）。VWXYZ-神龙强击炮。不取对象的（`Effect.positions`）
   只改变攻击对象（`State.posHits`；天翔之龙骑士 盖亚） -/
   struck : Bool := false
+  /-- 里侧表示的对象翻开之后，守备力在这个数值以下的话破坏，不然变回里侧守备表示（`State.acid`；用在 `Effect.repos`）。
+  蓄积硫酸的落穴（2000） -/
+  acid : Option Nat := none
+  /-- 没有会改变表示形式的怪兽，范围里有满足它的怪兽也能发动（`Effect.positions`）。停战协定（效果怪兽） -/
+  also : Option MonsterFilter := none
   deriving Repr, DecidableEq
 
 /-- 现在是 `pos` 的怪兽按 `p` 变成什么表示形式（`none`：不变）；不会是里侧表示 -/
@@ -1242,6 +1247,8 @@ structure Control where
   paired : Bool := false
   /-- 不数怪兽，只数魔法与陷阱区的里侧表示的卡（看不到是什么卡，`filter` 不看）。神之忠告（盖放的只有这张卡：不到 2 张） -/
   sets : Bool := false
+  /-- 怪兽区的怪兽只算现在的等级和原本的等级不同的（`Monster.shifted`）。翻脸不认人 -/
+  shifted : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`；后半句、处理的条件也用它：`Follow.piles`、
@@ -1494,6 +1501,8 @@ structure SummonFrom where
   out : Bool := false
   /-- 从手卡、卡组选的怪兽，卡名要和自己场上表侧表示的卡不同（`State.newName`）。命运女郎呼召 -/
   fresh : Bool := false
+  /-- 从手卡、卡组选的怪兽，攻击力要在刚被战斗破坏的自己的怪兽的攻击力以下（`State.calling`）。布局上钩拳 -/
+  under : Bool := false
   deriving Repr, DecidableEq
 
 /-- 从手卡、卡组、墓地特殊召唤（`Effect.summonCard`）的怪兽的表示形式：`pos` 是效果写着的，`d` 是选的（守备表示）。
@@ -1636,6 +1645,9 @@ structure Sweep where
   spare : Option CardFilter := none
   /-- 「……以外的」怪兽：满足这个条件的怪兽不算。正义雷破（表侧攻击表示的通常怪兽） -/
   keep : Option MonsterFilter := none
+  /-- 和 `send` 一起：不是效果送去墓地，是双方玩家必须送去（ygopro 的 `REASON_RULE`），不受效果影响的怪兽也一样。
+  魔炮战机 达磨羯磨 -/
+  rule : Bool := false
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -1669,6 +1681,9 @@ inductive FoeDo where
   /-- 效果无效；和它战斗的自己的怪兽（要表侧表示）不会被那次战斗破坏，那次战斗的战斗伤害有变化 `t`（`State.duel`）。
   No.105 燃烧拳击手 流星之指套拳士 -/
   | duel (t : Toll)
+  /-- 给与对方和它战斗的那只怪兽现在的攻击力一半（小数舍去）的伤害；「这张卡是攻击对象的场合」是诱发的条件
+  （`TrigCond.hidden`）。异虫贵族 -/
+  | sting
   deriving Repr, DecidableEq
 
 /-- 几只怪兽回到手卡、卡组（`Effect.growth`） -/
@@ -1684,13 +1699,15 @@ inductive HideWho where
   | all (mine opp : Bool)
   /-- 刚召唤成功的那些怪兽（`State.summonedNow`），不取对象。无底的落穴 -/
   | fresh
-  /-- 和这张卡战斗的对方怪兽，不取对象。滚滚球 -/
+  /-- 和这张卡战斗的对方怪兽，不取对象；战斗已经结束的话是把这张卡战斗破坏的怪兽（`State.slayer`）。滚滚球、鬼计雪女 -/
   | foe
+  /-- 攻击的怪兽，不取对象。鬼计霜精 -/
+  | attacker
   deriving Repr, DecidableEq
 
 /-- 是只对一只怪兽的吗 -/
 def HideWho.single : HideWho → Bool
-  | .one | .foe => true
+  | .one | .foe | .attacker => true
   | _ => false
 
 /-- 把别的怪兽变成里侧守备表示的效果（`Effect.toFaceDown`）：`who` 里满足 `f` 的表侧表示怪兽。连接怪兽、衍生物不能变成
@@ -1702,6 +1719,9 @@ structure Hide where
   who : HideWho := .one
   f : MonsterFilter := {}
   stuck : Bool := false
+  /-- `HideWho.fresh` 的那些怪兽的编号：诱发效果在诱发的时候记下（`TrigEffect.withNew`；入魔梦魇骑士）；`none` 是看召唤成功的
+  窗口（`State.summonedNow`；无底的落穴） -/
+  ids : Option (List Nat) := none
   deriving Repr, DecidableEq
 
 /-- 攻击力·守备力的变化到什么时候消失（`Grow.till`、`Pump.till`、`SetStat.till`；`none` 是直到回合结束） -/
@@ -1783,6 +1803,8 @@ structure Tally where
   oppBanished : Bool := false
   myGrave : Option CardFilter := none
   need : Bool := true
+  /-- 双方场上里侧表示的卡（怪兽和魔法与陷阱区的卡）。鬼计狼人 -/
+  sets : Bool := false
   deriving Repr, DecidableEq
 
 /-- 发动效果的怪兽自己的攻击力变化（`Effect.grow`）：攻击力上升（`up` 为假时下降）`n`（`per` 是 `some t` 的话 `n` × 张数，
@@ -1871,6 +1893,8 @@ structure Raise where
   ward : Option Ward := none
   /-- 那些怪兽这回合还不受这些效果影响（`Monster.immunes`）。侵略的泛发感染、星圣·欧米伽星云（`n` 是 0） -/
   immune : Option Immune := none
+  /-- 「……以外的」：满足这个条件的怪兽不变。欧佩拉异虫（爬虫类族的「异虫」怪兽） -/
+  keep : Option MonsterFilter := none
   deriving Repr, DecidableEq
 
 /-- 「攻击力变成……」变成多少（`SetStat`、`State.setVals`）。「一半」的小数进位（ygopro：`math.ceil`） -/
@@ -2421,6 +2445,9 @@ inductive Kick where
   | mimic
   /-- 前一只回到持有者的手卡，那样做的话后一只的攻击力上升前一只的原本攻击力数值（卡上写的）。淘气仙星的花束 -/
   | hand
+  /-- 两只怪兽都写在前一半（`Duo.fst`），都变成里侧守备表示（发动时都要能变，`Monster.canHide`；结算时还能变的那些变）。
+  月全食之书、活回忆之羽衣精 -/
+  | hide
   deriving Repr, DecidableEq
 
 /-- 后一半的对象发动时另外要满足的（前一半的对象已经离开场上的话算起，`State.without`） -/
@@ -2444,10 +2471,10 @@ structure Duo where
   seat : Seat := .free
   deriving Repr, DecidableEq
 
-/-- 前一半让预算多几张卡的（`More.extra`）：回到卡组的那一张、`Graves.extra` -/
+/-- 前一半让预算多几张卡的（`More.extra`）：回到卡组的那一张、`Graves.extra`；两只怪兽变成里侧守备表示（每只 16）算 1 张 -/
 def Duo.extra (d : Duo) : Nat :=
   match d.how with
-  | .deck | .hand => 1
+  | .deck | .hand | .hide => 1
   | .graves => (d.fst.g.map Graves.extra).getD 0
   | _ => 0
 
@@ -2936,7 +2963,7 @@ def Effect.aims : Effect → Bool
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`、`FoeDo.back`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）、
 召唤、发动被无效的卡回到手卡或者卡组（`Negation.gives`）以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是；
-素材回到卡组的融合召唤（`Melt.sinks`）、把墓地的卡变成超量素材（`More.gains`）、场上的卡全部回到手卡或者卡组
+素材回到卡组的融合召唤（`Melt.sinks`）、翻开的怪兽可能变回里侧表示的（`PosMap.acid`）、把墓地的卡变成超量素材（`More.gains`）、场上的卡全部回到手卡或者卡组
 （`Sweep.back`）也不是。
 双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
@@ -2944,6 +2971,7 @@ def Effect.aims : Effect → Bool
 def Effect.safe : Effect → Bool
   | .toFaceDown _ | .reborn .. | .recover .. | .negateSummon _ .hand | .negateSummon _ .deck => false
   | .turnSet again => !again
+  | .repos _ _ p => p.acid.isNone
   | .negateActivation z => !z.gives
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
@@ -3140,6 +3168,10 @@ inductive Did where
   | flipped
   /-- 场上的攻击表示怪兽变少了（变成守备表示；ygopro 的 `Duel.ChangePosition(...)~=0`）。波动障壁 -/
   | sunk
+  /-- 场上的里侧表示怪兽变多了（变成里侧守备表示；ygopro 的 `Duel.ChangePosition(...)` 至少 1）。魔炮战机 达磨羯磨 -/
+  | veiled
+  /-- 特殊召唤成功了（和 `landed` 一样），而且现在是对方的战斗阶段。廷达魔三角之天使 -/
+  | raided
   deriving Repr, DecidableEq
 
 /-- 前半句做到了的话，对象已经不在场上（`Follow.mate`：发动时看空位、看有没有可以选的怪兽的时候，当作它已经离开） -/
@@ -4696,6 +4728,8 @@ inductive BuryHow where
   /-- 被战斗破坏（`battle`）、被卡的效果破坏（`effect`）；`foe` 的话效果要是对方的。娱乐伙伴 返回狸（战斗），
   银色零件（战斗、效果），电气半黄赤蜻（对方的卡：战斗、对方的效果），阴魔罗鬼（对方的效果） -/
   | broke (battle effect : Bool) (foe : Bool := false)
+  /-- 「战斗破坏以外」：不是被战斗破坏送去的（ygopro 的 `REASON_BATTLE`）；代价、素材、解放都算。薰风隼 -/
+  | offBattle
   /-- 被解放（`REASON_RELEASE`）。电子化天使-弁天-、九蛇孔雀。`byEffect` 的话要被效果解放（为仪式召唤解放、「把……解放」的
   效果；作为代价、为上级召唤解放的不算）：影灵衣大魔道士 -/
   | released (byEffect : Bool := false)
@@ -4826,8 +4860,10 @@ inductive FieldWhen where
   | attack (f : MonsterFilter) (both : Bool := false)
   /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算；`came`：攻击的怪兽是怎么出场的；
   `f`：攻击的怪兽要满足的条件）。拦截恶魔、美西螈绅士；No.39 希望皇 霍普（`any`）；幻变骚灵·拖拽山妪（特殊召唤的怪兽）；
-  幻想之黑魔导师（`any`，魔法师族通常怪兽） -/
+  幻想之黑魔导师（`any`，魔法师族通常怪兽）。`aim`：`direct` 为真的话，攻击对象满足它的攻击也算（鬼计南瓜灯：自己场上的
+  「鬼计」怪兽被选择为攻击对象） -/
   | foeAttack (direct : Bool := false) (any : Bool := false) (came : Came := .any) (f : Option MonsterFilter := none)
+    (aim : Option MonsterFilter := none)
   /-- 自己的满足 `f` 的怪兽攻击宣言（被攻击的不算）。`down` 为真的话，要是向守备表示怪兽（里侧的也算）的攻击宣言；
   `other` 为真的话，不看这张卡自己的攻击宣言（`FieldWhen.own`）。驱动勇士（电子界族）、枪兵恶魔（`down`）、
   机皇兵 神智一型（「机皇」怪兽，`down`、`other`） -/
@@ -5087,6 +5123,8 @@ structure Burial where
   up : Bool := false
   /-- 「里侧守备表示的这张卡」（ygopro 的 `IsPreviousPosition(POS_FACEDOWN_DEFENSE)`）。沙沼怪 -/
   down : Bool := false
+  /-- 「反转过的这张卡」：在场上从里侧表示变成过表侧表示，之后没有再变成里侧表示（`Fell.sprung`）。电池人-纽扣型、子型企鹅 -/
+  sprung : Bool := false
   /-- 和「送去墓地的场合」的效果（`MonsterSpec.burial`）是同一个效果，「1 回合 1 次」记在一起（`Burial.key`）：
   「这张卡被除外的场合，或者从场上送去墓地的场合」 -/
   twin : Bool := false
@@ -5543,6 +5581,8 @@ structure Clash where
   foe : Option MonsterFilter := none
   /-- 要比战斗的另一只怪兽的攻击力低 -/
   weaker : Bool := false
+  /-- 战斗的另一只怪兽要是里侧守备表示。破坏城壁的大枪 -/
+  down : Bool := false
   atkUp : Nat := 0
   atkDown : Nat := 0
   defDown : Nat := 0
@@ -6128,7 +6168,25 @@ structure Player where
   noHurts : List NoHurt := []
   /-- 这回合这一方的效果给玩家的战斗伤害的变化（`Relief.turn`；`Toll.mine` 是这一方受到的，`State.tolls`） -/
   tolls : List Toll := []
-  deriving Repr, DecidableEq
+  deriving Repr
+
+/-- 两个玩家的局面逐栏相同吗。自动推导的 `DecidableEq` 比较后面的栏之前要先把前面的栏相等的证明代进去，内核算「`Follow.wait` 的
+后半句做了什么没有」（`State.followed`）时会慢得多；`DecidableEq Player` 用这个 -/
+def Player.same (a b : Player) : Bool :=
+  a.lp == b.lp && a.hand == b.hand && a.deck == b.deck && a.monsters == b.monsters &&
+    a.spellTraps == b.spellTraps && a.grave == b.grave && a.banished == b.banished && a.extra == b.extra &&
+    a.extraUp == b.extraUp && a.normalSummoned == b.normalSummoned && a.summonedUp == b.summonedUp &&
+    a.pendSummoned == b.pendSummoned && a.refilled == b.refilled && a.specials == b.specials &&
+    a.cannotAttack == b.cannotAttack && a.attackOnly == b.attackOnly && a.strikers == b.strikers &&
+    a.noBattleDamage == b.noBattleDamage && a.battleProtected == b.battleProtected &&
+    a.protectors == b.protectors && a.shelters == b.shelters && a.locked == b.locked && a.oaths == b.oaths &&
+    a.effectsLeft == b.effectsLeft && a.gags == b.gags && a.noHurts == b.noHurts && a.tolls == b.tolls
+
+theorem Player.same_iff {a b : Player} : a.same b = true ↔ a = b := by
+  cases a; cases b
+  simp only [Player.same, Bool.and_eq_true, beq_iff_eq, Player.mk.injEq, and_assoc]
+
+instance : DecidableEq Player := fun a b => decidable_of_iff (a.same b = true) Player.same_iff
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
 inductive Phase where
@@ -6636,6 +6694,8 @@ structure Fell where
   ban : Bool := false
   /-- 场上的怪兽：离场之前是表侧表示 -/
   up : Bool := false
+  /-- 场上的怪兽：离场之前是反转过的（`Monster.sprung`） -/
+  sprung : Bool := false
   /-- 是哪张卡的效果（连锁的一环处理的时候，`Happening.told`）；代价、素材、战斗的话没有 -/
   src : Option Card := none
   /-- 从手卡丢弃的（被效果，`Effect.tosses`） -/
@@ -6698,6 +6758,9 @@ structure State where
   /-- 最后宣言的那次攻击的攻击对象的编号（直接攻击是 `none`；ygopro 的 `core.attack_target`，和 `lastAttacker` 一样攻击结束
   以后也不清空）。「这张卡进行战斗的场合」看它（`State.fought`） -/
   lastTarget : Option Nat := none
+  /-- 伤害步骤里有「战斗阶段结束」的效果处理了（`State.endBattle`；廷达魔三角之天使）：这次攻击结束的时候战斗阶段结束
+  （`State.lull`；ygopro 的 `EFFECT_SKIP_BP`） -/
+  bpOver : Bool := false
   /-- 最后宣言攻击的时候登记的「直到伤害步骤结束时不能发动……」（`GagFor.wielder`）：管哪一方、什么（`State.muted`；ygopro 的
   `EVENT_ATTACK_ANNOUNCE` 时登记、`RESET_PHASE+PHASE_DAMAGE` 时消失的 `EFFECT_CANNOT_ACTIVATE`） -/
   mutes : List (Side × Gag) := []
@@ -6715,7 +6778,24 @@ structure State where
   losses : List Loss := []
   /-- 接着结算的一环是怎么被无效的（`Voided`）；那一环处理的时候变回 `.act` -/
   voided : Voided := .act
-  deriving Repr, DecidableEq
+  deriving Repr
+
+/-- 两个局面逐栏相同吗。自动推导的 `DecidableEq` 比较后面的栏之前要先把前面的栏相等的证明代进去，内核算「`Follow.wait` 的
+后半句做了什么没有」（`State.followed`）时会慢得多；`DecidableEq State` 用这个 -/
+def State.same (a b : State) : Bool :=
+  a.me == b.me && a.opp == b.opp && a.phase == b.phase && a.firstTurn == b.firstTurn && a.nextId == b.nextId &&
+    a.battle == b.battle && a.window == b.window && a.chain == b.chain && a.priority == b.priority &&
+    a.passes == b.passes && a.pending == b.pending && a.used == b.used && a.resolving == b.resolving &&
+    a.graveOut == b.graveOut && a.banOut == b.banOut && a.leaving == b.leaving &&
+    a.noTrapChain == b.noTrapChain && a.silent == b.silent && a.lastAttacker == b.lastAttacker &&
+    a.lastTarget == b.lastTarget && a.bpOver == b.bpOver && a.mutes == b.mutes && a.hits == b.hits &&
+    a.encore == b.encore && a.felled == b.felled && a.losses == b.losses && a.voided == b.voided
+
+theorem State.same_iff {a b : State} : a.same b = true ↔ a = b := by
+  cases a; cases b
+  simp only [State.same, Bool.and_eq_true, beq_iff_eq, State.mk.injEq, and_assoc]
+
+instance : DecidableEq State := fun a b => decidable_of_iff (a.same b = true) State.same_iff
 
 /-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。
 以复数的卡为对象的效果（`Target.cards`）用 -/
@@ -6961,6 +7041,10 @@ def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 `STATUS_SPSUMMON_TURN` 之一；`MonsterFilter.fresh`） -/
 def Monster.fresh (m : Monster) : Bool := m.summoned || m.flipUp
 
+/-- 反转过的怪兽：在场上从里侧表示变成过表侧表示（反转召唤、用效果翻开、受到攻击），现在还是表侧表示（`Burial.sprung`；
+ygopro 在 `EVENT_FLIP` 时给怪兽留的记号，变成里侧表示的话没有了） -/
+def Monster.sprung (m : Monster) : Bool := m.faceUp && (m.flipUp || m.turnedUp)
+
 /-- 「可以攻击的场合必须作出攻击」（`MonsterSpec.mustAttack`；扩散的波动给的 `Monster.wave`） -/
 def Monster.mustAttack (m : Monster) : Bool := m.spec.mustAttack || m.wave
 
@@ -6991,6 +7075,9 @@ def LvOp.app : LvOp → Int → Int
 def Monster.level (m : Monster) : Nat :=
   if m.lvs.isEmpty || !m.spec.hasLevel then m.spec.level
   else max 1 (m.lvs.foldl (fun n x => x.1.app n) (m.spec.level : Int)).toNat
+
+/-- 怪兽现在的等级和原本的（卡上写的）等级不同（没有等级的不算；`Control.shifted`） -/
+def Monster.shifted (m : Monster) : Bool := m.spec.hasLevel && m.level != m.spec.level
 
 /-- 原本的样子：效果被无效的怪兽是无效之前的（`Monster.base`） -/
 def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec

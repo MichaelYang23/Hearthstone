@@ -742,8 +742,13 @@ SPELL_TEMPLATES = [
      lambda m: ".toFaceDown { f := { came := .special } }"),
     # "all" (`HideWho.all`, no target; at least one such monster to activate it): Book of Eclipse (what it does in the
     # End Phase is after the part of the turn the model covers), Legendary Wind-Up Key
-    (r"Change all face-up monsters on the field to face-down Defense Position\.",
-     lambda m: ".toFaceDown { who := .all true true }"),
+    # Dramatic Snatch, Dharma-Karma Cannon: the same check
+    (r"Change (?:all (?:face-up )?monsters on the field|as many monsters on the field as possible) to face-down "
+     r"Defense Position\.", lambda m: ".toFaceDown { who := .all true true }"),
+    # Book of Lunar Eclipse: `Duel.IsExistingTarget(filter,tp,LOCATION_MZONE,LOCATION_MZONE,2,nil)`; those that still
+    # can be turned face-down on resolution (`Kick.hide`)
+    (r"Discard 1 card, then target 2 face-up monsters on the field; change them to face-down Defense Position\.",
+     lambda m: (duo_only(".hide", on_field(ANY_UP, ANY_UP), "{}"), ".discard 1")),
     (r'Change all face-up ("[^"]+") monsters you control to face-down Defense Position\.',
      lambda m: f".toFaceDown {{ who := .all true false, f := {lean_filter(None, series='some ' + m[1])} }}"),
     (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
@@ -3696,6 +3701,7 @@ TALLY_WHAT = [
     (r"of their (?:removed from play|banished) cards", {"oppBanished": "true"}),
     (r"Spell and Trap Card on your opponent's side of the field", {"oppSpellTraps": "true"}),
     (r"card (?:your opponent|they) controls?", {"opp": "true", "oppSpellTraps": "true"}),
+    (r"Set card on the field", {"sets": "true"}),
 ]
 TALLY_FACE_UP = (rf'face-up (Normal|{ATTR_RE}|{RACE_RE}(?:-Type)?|"[^"]+") [Mm]onster (?:you control|on your side of '
                  r"the field)(, except Tokens)?")
@@ -3703,7 +3709,7 @@ TALLY_FACE_UP = (rf'face-up (Normal|{ATTR_RE}|{RACE_RE}(?:-Type)?|"[^"]+") [Mm]o
 # counts only monsters), "Spell Card in your Graveyard" (Magical Explosion: `Card.IsType` with `TYPE_SPELL`).
 TALLY_MY_GRAVE = rf"(?:({RACE_RE})(?:-Type)? monster|(Spell) Card|Normal Monster) in your (?:GY|Graveyard)"
 TALLY_FIELDS = ["f", "mine", "opp", "faceUp", "noTokens", "oppSpellTraps", "oppHand", "oppGrave", "oppBanished",
-                "myGrave", "need"]
+                "myGrave", "need", "sets"]
 
 
 def tally(n: str, what: str, gain: bool = False, need: bool = True) -> str:
@@ -3744,6 +3750,11 @@ RAISE_PER = [
     (r"(?P<w>.*?) ?monster you (?:currently )?control", {"mine": "true", "faceUp": "true"}),
     (r"(?P<w>.*?) ?monster (?:currently )?in your (?:GY|Graveyard)", {}),
 ]
+
+
+def race_series(race: str, name: str) -> str:
+    """The `MonsterFilter` of the monsters of the Type `race` and the archetype `name` (in quotes)."""
+    return f"{{ races := [.{RACE_LEAN[race]}], {series_monsters(json.loads(name))[2:]}"
 
 
 def series_monsters(name: str) -> str:
@@ -4510,6 +4521,13 @@ MONSTER_TRIGGER_TEMPLATES = [
     # Evilswarm Azzathoth: `IsSummonType(SUMMON_TYPE_SPECIAL)`, a face-down one too (`FieldFilter.came`)
     (r"FLIP: Target 1 Special Summoned monster on the field; shuffle that target into the Deck\.",
      lambda m: trig(".flip", ".bounceCards [{ spellTraps := false, came := .special }] false .deck")),
+    # Watch Dog (EFFECT_CANNOT_SPECIAL_SUMMON on the opponent until the end of the turn)
+    (r"FLIP: Your opponent cannot Special Summon for the rest of this turn\.",
+     lambda m: trig(".flip", ".later") | {"follow": "{ next := .fx (.swear { noSpecial := true }) .none true }"}),
+    # Worm Noble: in the Damage Step, this card is the attack target (`TrigCond.hidden`: it was face-down in this
+    # battle); `math.floor(Duel.GetAttacker():GetAttack()/2)` when it is activated (`FoeDo.sting`)
+    (r"FLIP: If this card is flipped face-up by an opponent's monster's attack, inflict damage to your opponent equal "
+     r"to half the attacking monster's ATK\.", lambda m: trig(".flip", ".foeDo .sting", cond=".hidden")),
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
     # "FLIP: Inflict 400 damage to your opponent for each card in their hand." (`TrigEffect.tally`, see TALLY_WHAT): the
@@ -5202,6 +5220,10 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card destroys an opponent's Defense Position monster by battle(?P<tg> and sends it to the "
      r"(?:GY|Graveyard))?(?:: |, (?=you can))",
      lambda m: (f"(.destroysByBattle {'true' if m['tg'] else 'false'})", "(.beat [.defense, .faceDown])")),
+    # Ally of Justice Field Marshal: `dg:GetBattlePosition()==POS_FACEDOWN_DEFENSE` (a face-down monster was the attack
+    # target)
+    (r"(?P<wi>If) this attacking card destroys a face-down Defense Position monster by battle and sends it to the "
+     r"(?:GY|Graveyard): ", lambda m: ("(.destroysByBattle true)", "(.beat [.faceDown])")),
     (r"(?P<wi>When|If|Each time) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
      r"(?P<dir> by a direct attack)?(?::|,) ",
      lambda m: f"(.battleDamage {'true' if m['dir'] else 'false'})"),
@@ -5351,6 +5373,7 @@ def pump_trig(m: re.Match) -> str:
         f"n := {m['pn']}" + (", dfn := true" if m["pf"] else "") + " }"
 
 
+HIDE_TO = r"(?:to|into) face-down Defense Position"
 TRIG_DOES = [
     # Gishki Shadow Squire (`CardSort.rite`), in front of the general GY targets below
     (r'(?P<opt>[Yy]ou can) target 1 (?P<who>"[^"]+") Ritual Monster or (?P=who) Ritual Spell(?: Card)? in your '
@@ -5370,8 +5393,10 @@ TRIG_DOES = [
      lambda m: ".setStat { who := .me, val := .orig 2, dfn := true, own := true }"),
     # Taking control of a target (`TrigEffect.control`), checked again on resolution: a face-down one
     # (`TakeIf.faceDown`, Ally of Justice Enemy Catcher), one with 0 ATK (`TakeIf.noAtk`, Reptilianne Viper).
-    (r"(?P<opt>[Yy]ou can) target 1 face-down Defense Position monster your opponent controls; take control of that "
-     r"target until the End Phase\.", lambda m: ".control { faceDown := true } { only := .faceDown }"),
+    # Subterror Behemoth Voltelluric: the script's PHASE_END count reaches past this turn, too
+    (r"(?P<opt>[Yy]ou can) target 1 (?:face-down Defense Position|Set) monster your opponent controls; take control of "
+     r"(?:that target|it) until (?:the|your next) End Phase\.",
+     lambda m: ".control { faceDown := true } { only := .faceDown }"),
     (r"(?P<opt>[Yy]ou can) select and take control of 1 face-up monster with 0 ATK your opponent controls\.",
      lambda m: ".control {} { only := .noAtk }"),
     # D.D. Guide (`TrigEffect.giveSelf`): mandatory, if this card is still face-up on resolution
@@ -5473,6 +5498,30 @@ TRIG_DOES = [
     # Red Dragon Archfiend/Assault Mode (`aux.ExceptThisCard`)
     (r"(?P<opt>Destroy) all other monsters on the field\.",
      lambda m: ".destroyMonsters true true { faceDown := true, others := true }"),
+    # Worm Opera, Worm Victory: `not (c:IsRace(RACE_REPTILE) and c:IsSetCard(0x3e))` (`Raise.keep`, `Sweep.keep`),
+    # mandatory and with no check
+    (rf"(?P<opt>All) face-up monsters on the field lose (?P<n>\d+) ATK, except (?P<kr>{RACE_RE})-Type "
+     r"(?P<ks>\"[^\"]+\") monsters\.",
+     lambda m: f".raise {{ opp := true, up := false, n := {m['n']}, keep := some {race_series(m['kr'], m['ks'])} }}"),
+    (rf"(?P<opt>Destroy) all face-up monsters on the field, except (?P<kr>{RACE_RE})-Type (?P<ks>\"[^\"]+\") "
+     r"monsters\.",
+     lambda m: f".sweep {{ {MONSTERS_ONLY}, faceDown := false, keep := some {race_series(m['kr'], m['ks'])} }}"),
+    # Ghostrick Warwolf (`Card.IsFacedown` in both LOCATION_ONFIELD, `Tally.sets`), mandatory and with no check
+    (r"(?P<opt>Inflict) (?P<n>\d+) damage to your opponent for each (?P<w>Set card on the field)\.",
+     lambda m: tally(m["n"], m["w"], need=False)),
+    # Ghostrick Yuki-onna: the monster that destroyed it (`GetReasonCard()`, `HideWho.foe`)
+    (rf"(?P<opt>[Yy]ou can) change the monster that destroyed it {HIDE_TO}, and if you do, it cannot change its battle "
+     r"position\.", lambda m: hide(who=".foe", stuck=True)),
+    # Evilswarm Nightmare: the face-up ones the opponent Summoned that can be turned face-down (`HideWho.fresh`)
+    (rf"(?P<opt>[Yy]ou can) change that Special Summoned monster\(s\) {HIDE_TO}\.", lambda m: hide(who=".fresh")),
+    # Tindangle Angel (`c:IsType(TYPE_FLIP)`)
+    (rf"(?P<opt>[Yy]ou can) Special Summon 1 Flip monster from your hand or GY in (?P<pos>face-down Defense) Position"
+     rf"{EXCEPT}\.",
+     lambda m: ".summonCard { fromHand := true, fromGrave := true, down := true } "
+               f"{card_filter(only='some .flip', **excepts(m))} (some .defense)"),
+    # Subterror Behemoth Stalagmo: the first half of "..., and if you do, draw 2 cards" (`More.toss`)
+    (r"(?P<opt>[Yy]ou can) discard 1 (?P<w>\"[^\"]+\") monster\.",
+     lambda m: f".more (.toss {strict_filter(m['w'])} .discard)"),
     (r"(?P<opt>Destroy) all Defense Position monsters your opponent controls\.",
      lambda m: ".destroyMonsters false true { faceDown := true, defense := some true }"),
     # Masked HERO Acid
@@ -5596,6 +5645,10 @@ TRIG_DOES = [
      r"(?: in (?P<pos>Attack) Position)?(?:, then you take (?P<hurt>\d+) damage for each monster Special Summoned by "
      r"this effect)?\.",
      lambda m: swarm(m["nm"], m["src"], m["pos"], hurt=m["hurt"])),
+    # Naturia Cherries (`math.min(ft,2)`)
+    (r'(?P<opt>[Yy]ou can Special Summon) up to (?P<n>[2-5]) "(?P<nm>[^"]+)" from your (?P<src>Deck|hand)'
+     r"(?: in (?P<pos>Attack|face-up Attack|face-down Defense) Position)?\.",
+     lambda m: swarm(m["nm"], m["src"], m["pos"], most=m["n"])),
     # "Special Summon 2 ... monsters with different names from your Deck" (`Swarm.least`, `Swarm.apart`): the scripts
     # need that many free zones and names (`g:GetClassCount(Card.GetCode)>=2`, `aux.dncheck`). Krawler Axon,
     # Colonel on C-String (from the hand), Time Thief Regulator.
@@ -5700,7 +5753,6 @@ def big_tokens(m: re.Match) -> str:
 # Ninja.
 HIDE_AT = r"(?P<ho>on the field|you control|your opponent controls|on your opponent's side of the field)"
 HIDE_WHO = rf"(?:face-up )?(?P<hw>{RACES_OR_RE}|) ?(?P<hs>\"[^\"]+\"|) ?monster {HIDE_AT}"
-HIDE_TO = r"(?:to|into) face-down Defense Position"
 HIDE_TIME = r"(?:, and if you do, during the End Phase of this turn, change it to face-up Attack Position)?"
 
 
@@ -5897,8 +5949,9 @@ def swarm_apart(m: re.Match) -> str:
 
 
 def swarm(nm: str, src: str, pos: str | None, opt: bool = False, burn: str | None = None, heal: str | None = None,
-          hurt: str | None = None) -> str:
-    """`TrigEffect.swarm`: Special Summon any number of the card named `nm` ("Hyenas" and "Giant Germs" in the old
+          hurt: str | None = None, most: str | None = None) -> str:
+    """`TrigEffect.swarm`: Special Summon any number (at most `most`) of the card named `nm` ("Hyenas" and "Giant
+    Germs" in the old
     wording are plurals) from the hand or the Deck, in the Position `pos`."""
     if nm not in ZH_BY_EN and nm.endswith("s") and nm[:-1] in ZH_BY_EN:
         nm = nm[:-1]
@@ -5910,7 +5963,7 @@ def swarm(nm: str, src: str, pos: str | None, opt: bool = False, burn: str | Non
         fields.append(f"pos := some {position}")
     if opt:
         fields.append("opt := true")
-    fields += [f"{k} := {v}" for k, v in (("burn", burn), ("heal", heal), ("hurt", hurt)) if v]
+    fields += [f"{k} := {v}" for k, v in (("burn", burn), ("heal", heal), ("hurt", hurt), ("most", most)) if v]
     return f".swarm {{ {', '.join(fields)} }}"
 
 
@@ -13172,6 +13225,10 @@ RISE_OTHERS = [
      lambda m: {"effect": f".more (.toss {strict_filter(m['aim'])} .discard)", "first": True}),
     (rf'{RISE_IF}You can send 1 "(?P<nm>[^"]+)" from your hand to the {RISE_GY}, and {RISE_SELF}\.',
      lambda m: {"effect": f".more (.toss {name_filter(m['nm'])} .send)", "first": True}),
+    # Ret-time Reviver Emit-ter: both can be turned face-down on activation; `Duel.ChangePosition(...)>0`
+    (rf"{RISE_IF}You can target 1 face-up monster on each field; change them to face-down Defense Position, and if you "
+     rf"do, {RISE_SELF}(?P<ban>, but banish it when it leaves the field)?\.",
+     lambda m: {"effect": duo_only(".hide", on_field(OWN_UP, FOE_UP), "{}"), "first": True}),
     # Returned of the Tistina: a face-up monster with a Level (`More.aim`), the Level after the Summon (`FollowOn.pair`)
     (rf'{RISE_IF}You can target 1 (?P<aim>"[^"]+") monster you control, except "(?P<exc>[^"]+)"; {RISE_SELF}, and if '
      r"you do, its Level becomes that targeted monster's Level\.",
@@ -13439,9 +13496,32 @@ RISE_VOW = [
 ]
 
 
+# What is done before the Summon ("and if you do, Special Summon this card", `Rise.first`)
+RISE_ON_FIRST = [
+    # Ghostrick Lantern: a direct attack (EVENT_ATTACK_ANNOUNCE) or EVENT_BE_BATTLE_TARGET with a face-up "Ghostrick"
+    # monster; the free zone and the card itself are checked on activation too. What the model leaves out: a monster
+    # that becomes the attack target in a replay.
+    (r"When an opponent's monster declares a direct attack, or when a (?P<w>\"[^\"]+\") monster you control is "
+     r"targeted for an attack: You can negate the attack, and if you do, Special Summon this card from your hand in "
+     r"face-down Defense Position\.",
+     lambda m: (f".foeAttack true false .any none (some {{ {series_monsters(json.loads(m['w']))[2:-2]}, "
+                "side := some .mine })", ".negateAttack")),
+    # Ghostrick Jackfrost: `IsCanTurnSet()` on activation, `IsRelateToBattle() and IsFaceup()` on resolution
+    # (`HideWho.attacker`)
+    (r"When an opponent's monster declares a direct attack: You can change that opponent's monster to face-down "
+     r"Defense Position, and if you do, Special Summon this card from your hand in face-down Defense Position\.",
+     lambda m: (".foeAttack true", hide(who=".attacker"))),
+]
+
+
 def rise_on_match(c: dict, sent: str) -> dict | None:
     """The fields of the `Rise` of the trigger effect `sent` of `c` (RISE_ON; without "once"), or None: also with a cost
     ("You can <cost>; Special Summon this card", `Watch.cost`, as in `trig_pays`) or a second half (RISE_ON_THEN)."""
+    for pat, make in RISE_ON_FIRST:
+        if m := re.fullmatch(pat, sent):
+            when, effect = make(m)
+            return {"hand": True, "grave": False, "first": True, "dfn": True, "down": True, "ban": False,
+                    "on": {"when": when, "effect": effect, "flags": {"canMiss"}, "lure": None}}
     # Gogogo Gigas; Green Baboon's kin: "you can remove from play 2 ... to Special Summon this card"
     sent = re.sub(rf"^While this card is in your ({RISE_IN}), if (.+?)( \(except during the Damage Step\))?: ",
                   r"If \2, while this card is in your \1\3: ", sent)
@@ -14811,6 +14891,27 @@ FOLLOWS = AIM_FOLLOWS + [
     # "then you can Set 1 ..." (`More.lay`): `Duel.SelectYesNo`, `Duel.BreakEffect`, `Duel.SSet`. Dust Tornado, Bond
     # Between Teacher and Student; Brotherhood of the Fire Fist - Wolf (`Cue.flipped`)
     (r", then,? you can " + LAY, lambda m: pick(f"({lay(m)})", may=True)),
+    # Magician of Faithfulness: `tc:IsLocation(LOCATION_HAND)`, `Duel.SelectYesNo`, `Duel.BreakEffect`
+    (r', then you can Special Summon 1 "(?P<a>[^"]+)" or "(?P<b>[^"]+)" from your Deck in face-down Defense Position',
+     lambda m: pick("(.summonCard { fromDeck := true, down := true } "
+                    f"{{ name := some {name_zh(m['a'])}, orName := some {name_zh(m['b'])} }} (some .defense))",
+                    may=True)),
+    # Evo-Diversity: no free zone is needed, the target leaves one (`Follow.mate`)
+    (r'(?<=you control; destroy it) and Special Summon 1 (?P<w>"[^"]+") monster in face-down Defense Position from '
+     r"your Deck",
+     lambda m: pick(f"(.summonCard {{ fromDeck := true, down := true }} {strict_filter(m['w'])} (some .defense))",
+                    mate="true")),
+    # Tindangle Angel: `tp~=Duel.GetTurnPlayer()` in the Battle Phase (`Did.raided`), no `Duel.BreakEffect`
+    (r", then, if it is your opponent's Battle Phase, end the Battle Phase",
+     lambda m: (".fx (.noAttacks true)", {"did": "raided", "wait": False})),
+    # Subterror Behemoth Stalagmo: `Duel.DiscardHand(...)~=0`, `Duel.IsPlayerCanDraw(tp,2)` on activation
+    (r'(?<=You can discard 1 "Subterror" monster), and if you do, draw (?P<n>\d+) cards',
+     lambda m: (f".fx (.draw {m['n']})", {"did": "always", "deck": m["n"]})),
+    # Dharma-Karma Cannon: `Duel.SendtoGrave(...,REASON_RULE)` of each player's face-up monsters (`Sweep.rule`)
+    (r", then, if either player controls a face-up monster\(s\), they must send all face-up monsters they control to "
+     r"the GY",
+     lambda m: (f".fx (.sweep {{ {MONSTERS_ONLY}, faceDown := false, send := true, rule := true }})",
+                {"did": "veiled"})),
     (r", then, if this card was Flip Summoned, you can also " + LAY,
      lambda m: pick(f"({lay(m)})", may=True, did="flipped")),
     # The "Prank-Kids" monsters: `Duel.BreakEffect`, the free zone and the monster only matter then
@@ -15435,6 +15536,14 @@ BURY_WHEN = [
     # Sand Moth: `bit.band(r,0x41)==0x41` (by an effect only) and `IsPreviousPosition(POS_FACEDOWN_DEFENSE)`
     (r"(?P<pre>If) this face-down Defense Position card is destroyed and sent to the GY: ",
      lambda m: {"from": "[.field]", "how": "(.broke false true)", "grave": True, "facedown": True}),
+    # Gusto Falco: `bit.band(r,REASON_BATTLE)==0`, `IsPreviousPosition(POS_FACEUP)`
+    (rf"(?P<pre>When|If) this face-up card on the field is sent to the {GY_RE}, except by battle: ",
+     lambda m: {"from": "[.field]", "how": ".offBattle", "up": True}),
+    # Puny Penguin, Batteryman Micro-Cell: a flag of EVENT_FLIP (`Burial.sprung`), gone when it is turned face-down
+    (rf"(?P<pre>When|If) this card is sent from the field to the {GY_RE} after being flipped face-up: ",
+     lambda m: {"from": "[.field]", "sprung": True}),
+    (rf"After this card has been flipped face-up, (?P<pre>when|if) it is destroyed by battle and sent to the {GY_RE}, ",
+     lambda m: {"how": "(.broke true false)", "sprung": True}),
     # Elemental HERO Liquid Soldier: `IsLocation(LOCATION_GRAVE+LOCATION_REMOVED)`
     (rf"(?P<pre>If) this card is used as (?P<k>Fusion) Material for a (?P<w>\"[^\"]+\") monster, and sent to the "
      rf"{GY_RE} or banished: ", lambda m: bury_used(m) | {"grave": False}),
@@ -15649,7 +15758,7 @@ def lean_burial(b: dict) -> str:
     the GY (nothing to write there, and nothing with `Burial.shared`)."""
     fields = [f"«from» := {b['from']}"] * bool(b["from"]) + [f"how := {b['how']}"] * (b["how"] != ".any") + \
         ["grave := false"] * (not b["grave"]) + [f"{k} := true" for k in ("ban", "away", "hand", "up") if b.get(k)] + \
-        ["down := true"] * bool(b.get("facedown")) + \
+        ["down := true"] * bool(b.get("facedown")) + ["sprung := true"] * bool(b.get("sprung")) + \
         [f"src := some {b.get('src')}"] * bool(b.get("src")) + \
         ["twin := true"] * bool(b.get("ban") and b.get("twin") and not b.get("shared")) + \
         ["home := true"] * bool(b["home"]) + ["born := some .extra"] * b["born"] + \
@@ -15913,6 +16022,7 @@ BURY_HOW_ZH = {".any": "", ".effect": "被卡的效果", "(.effect true)": "被�
                "(.foe true)": "被对方的卡", ".broken": "被破坏", "(.broke true false)": "被战斗破坏",
                "(.broke true true)": "被战斗或者卡的效果破坏", "(.broke false true)": "被卡的效果破坏",
                "(.broke true true true)": "被战斗或者对方的效果破坏", "(.broke false true true)": "被对方的效果破坏",
+               ".offBattle": "被战斗破坏以外",
                ".released": "被解放", "(.released true)": "被卡的效果解放", ".detached": "为发动超量怪兽的效果被取除",
                "(.discarded false false)": "被丢弃", "(.discarded true false)": "被卡的效果丢弃"}
 
@@ -15942,6 +16052,7 @@ def burial_zh(b: dict) -> str:
     end = "除外" if b.get("ban") else "离场" if b.get("away") else "送去墓地" if b["grave"] else ""
     return "、".join(x for x in (src + bury_how_zh(b["how"]) + end, "表侧表示的" if b.get("up") else "",
                                  "里侧守备表示的" if b.get("facedown") else "",
+                                 "反转过的" if b.get("sprung") else "",
                                  "自己控制的" if b["home"] else "",
                                  "从额外卡组召唤的" if b.get("born") else "",
                                  "可以不发动" if b["optional"] else "", "会错过时点" if b["canMiss"] else "",
@@ -17112,6 +17223,10 @@ def field_cond(x: str, no_hand: bool = False) -> tuple[str, str, str]:
         return ("ctl", ", ifControl := [{ faceDown := true, no := true }, { foe := true, grown := true, minAtk := 1 }]",
                 "自己场上没有怪兽，对方场上有攻击力比原本攻击力高的怪兽")
     # Filia Diabell: `Duel.GetFieldGroupCount`, face-down ones too
+    # Dramatic Snatch (`Control.shifted`): `c:GetLevel()~=c:GetOriginalLevel()`, `c:IsLevelAbove(1)`
+    if x == "there is a face-up monster on the field whose current Level is different from its original Level":
+        return ("ctl", ", ifControl := [{ both := true, shifted := true }]",
+                "场上有现在的等级和原本的等级不同的表侧表示怪兽")
     if x == "only your opponent controls a monster":
         return ("ctl", ", ifControl := [{ faceDown := true, no := true }, { faceDown := true, foe := true }]",
                 "只有对方场上有怪兽")
@@ -17462,6 +17577,27 @@ SPELL_TEMPLATES += [
      lambda m: ".more (.wreck { spellTraps := false, side := some .opp, came := .extra } (how := .atone))"),
 ]
 TRAP_TEMPLATES += [
+    # Ceasefire: a face-down monster or a face-up Effect Monster on activation (`PosMap.also`), `noflip`
+    # (`PosMap.quiet`), then the face-up Effect Monsters on both fields
+    (r"If a face-down Defense Position monster or an Effect Monster is on the field: Change all face-down Defense "
+     r"Position monsters on the field to face-up Defense Position \(Flip monsters' effects are not activated at this "
+     r"time\), also inflict (?P<n>\d+) damage to your opponent for each Effect Monster on the field\.",
+     lambda m: FREE | {"effect": ".positions true true { down := some false, quiet := true, also := some "
+                                 "{ type := some .effect } }", "send": False, "cost": None,
+                       "follow": f"{{ next := .fx (.tally {m['n']} {{ f := some {{ only := some .effect }}, "
+                                 "mine := true, opp := true, faceUp := true }) }"}),
+    # Acid Trap Hole (`PosMap.acid`): `Duel.ChangePosition(tc,POS_FACEUP_DEFENSE)~=0`, then `Duel.BreakEffect`
+    (r"Target 1 face-down Defense Position monster on the field; flip it face-up, then destroy it if its DEF is "
+     r"(?P<n>\d+) or less, or return it face-down if its DEF is more than (?P=n)\.",
+     lambda m: (".free", f".repos true true {{ down := some false, acid := some {m['n']} }}")),
+    # Evo-Diversity: `IsFaceup()` again on resolution
+    (rf"Target 1 face-up (?P<w>{RACE_RE})-Type monster you control; destroy it\.",
+     lambda m: (".free", f".destroyMonster {{ races := [.{RACE_LEAN[m['w']]}], side := some .mine, held := true }}")),
+    # Setuppercut (`SummonFrom.under`): `IsPreviousControler(tp)`; the ATK the destroyed monster has where it is now
+    (r"When a monster you control is destroyed by battle: Special Summon 1 monster from your hand or Deck with ATK "
+     r"less than or equal to that destroyed monster, in face-down Defense Position\.",
+     lambda m: ("(.battleDestroyed {} false)",
+                ".summonCard { fromHand := true, fromDeck := true, down := true, under := true } {} (some .defense)")),
     # Nordic Relic Brisingamen: both still face-up; EFFECT_SET_ATTACK_FINAL. EFFECT_FLAG_DAMAGE_STEP: see PUMP
     (r"Target 1 face-up monster you control and 1 face-up monster your opponent controls; the ATK of the first target "
      r"becomes equal to the original ATK of the second target, until the end of this turn\.",
@@ -17649,6 +17785,10 @@ EQUIP_SAYS = [
      r"as Battle Damage to your opponent's Life Points\.", lambda m: [stats(pierce=True)]),
     # EFFECT_EXTRA_ATTACK_MONSTER with the value 1
     (rf"{WORN} can make up to 2 attacks on monsters during each Battle Phase\.", lambda m: [".pair"]),
+    # Sword Breaker's kin, Great Spear that Breaks Castle Walls: `Duel.GetAttacker()`, `PHASE_DAMAGE_CAL`,
+    # `GetBattlePosition()==POS_FACEDOWN_DEFENSE` (`Clash.down`)
+    (rf"If {WORN} attacks a face-down Defense Position monster, it gains (\d+) ATK during damage calculation only\.",
+     lambda m: [f".clash {{ role := some true, down := true, atkUp := {m[1]} }}"]),
     (rf"{WORN} cannot be destroyed by battle\.", lambda m: [".battleProof"]),
     (rf"{WORN} cannot be destroyed by card effects\.", lambda m: [".ward {} { destroy := true }"]),
     (rf"{WORN} cannot be destroyed by battle or by card effects\.",

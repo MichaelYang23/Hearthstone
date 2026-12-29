@@ -471,12 +471,25 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「Target 1 Warrior or Spellcaster monster on the field; change that target to face-down Defense Position.」（迎击准备）只写条件 `f`；
 「Change all face-up "Wind-Up" monsters you control to face-down Defense Position.」（传说的发条）是 `who := .all true false`，「except this card」（法尔科异虫）是条件里的 `others := true`；
 召唤成功时的「Change that monster(s) to …」（无底的落穴）是 `who := .fresh`，和这张卡战斗过的怪兽（滚滚球）是 `who := .foe`；
+「change that Special Summoned monster(s) to face-down Defense Position」（入魔梦魇骑士）也是 `who := .fresh`；「You can change the monster that destroyed it to face-down Defense Position」（鬼计雪女）是 `who := .foe`；「You can change that opponent's monster to face-down Defense Position」（鬼计霜精）是 `who := .attacker`；
+「target 2 face-up monsters on the field; change them to face-down Defense Position」（月全食之书）、「You can target 1 face-up monster on each field; change them to …」（活回忆之羽衣精）是 `.duo { how := .hide, … }`；
+「Change as many monsters on the field as possible to face-down Defense Position, then, if either player controls a face-up monster(s), they must send all face-up monsters they control to the GY.」（魔炮战机 达磨羯磨）的后半句是 `Did.veiled` 和 `Sweep.rule`；
+「flip it face-up, then destroy it if its DEF is 2000 or less, or return it face-down if its DEF is more than 2000」（蓄积硫酸的落穴）是 `PosMap.acid := some 2000`；停战协定的「Flip monsters' effects are not activated at this time」是 `PosMap.quiet`；翻脸不认人的「whose current Level is different from its original Level」是 `Control.shifted`。
 「Monsters changed to face-down Defense Position by this effect cannot change their battle positions.」是 `stuck := true`。
 里侧守备表示的特殊召唤（`SUM_POS`）：「in face-down Defense Position」（死亡仓鼠、迅捷大仓鼠）是 `down := true` 加上守备表示 `some .defense`；
 「in Attack Position or face-down Defense Position」（怒怒怒魔女）只写 `down := true`；「in face-up or face-down Defense Position」（影灵之翼 文蒂）是表示形式 `some .faceDown`。
 从墓地、除外的卡特殊召唤的是 `.reborn … (down := true)`（影依猎鹰、过早的归还），把自己这样特殊召唤的是 `down := true`（魔神童、魔轰神兽 珀伽拉索斯、鬼计亡灵）。
 「When a face-up monster you control is flipped face-down, if you control no face-up monsters: You can Special Summon this card from your hand in Defense Position.」
 （地中族邪界兽）是 `.hid true`。
+反转怪兽和「反转过」的更多写法：
+「FLIP: If this card is flipped face-up by an opponent's monster's attack, inflict damage to your opponent equal to half the attacking monster's ATK.」（异虫贵族）是 `FoeDo.sting` 加上条件 `TrigCond.hidden`；
+「After this card has been flipped face-up, when it is destroyed by battle and sent to the Graveyard」（电池人-纽扣型）、「When this card is sent from the field to the Graveyard after being flipped face-up」（子型企鹅）是 `Burial.sprung`；
+「is sent to the Graveyard, except by battle」（薰风隼）是 `how := .offBattle`；
+「then, if it is your opponent's Battle Phase, end the Battle Phase」（廷达魔三角之天使）是 `Follow` 的 `Did.raided`；
+「or when a "Ghostrick" monster you control is targeted for an attack」（鬼计南瓜灯）是 `FieldWhen.foeAttack` 的 `aim`；
+「Inflict 100 damage to your opponent for each Set card on the field」（鬼计狼人）是 `Tally.sets`；
+「If the equipped monster attacks a face-down Defense Position monster, it gains 1500 ATK during damage calculation only.」（破坏城壁的大枪）是 `Clash.down`；
+「with ATK less than or equal to that destroyed monster」（布局上钩拳）是 `SummonFrom.under`。
 「Target 1 Trap Card on the field; destroy that target. (If the target is Set, reveal it, and destroy it if it is a Trap Card. Otherwise, return it to its original position.)」
 （红衣忍者；青衣忍者、陷阱大师、猎卡死神、魔法除去也是这一类，`PEEK`）是对象的条件 `card` 加上 `peek := true`；旧的写法「Destroy 2 monsters on the field.」「Return 2 Spell or Trap Cards on the field to their owners' hands.」的脚本要两个对象都还在场上才处理（食使徒虫、龙卷鸟），是 `whole := true`。
 青衣忍者的脚本也能选灵摆区域的卡（它们当作魔法卡），模型也一样；红衣忍者的脚本不能选盖放在场地区域的卡（`noField := true`）。
