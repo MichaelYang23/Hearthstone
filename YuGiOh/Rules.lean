@@ -1483,6 +1483,7 @@ def FluxWhen.holds (x : FluxWhen) (s : State) (who : Side) (c : Option Monster) 
     !g.isEmpty && g.all fun d => ({ races := [m.spec.race] } : CardFilter).matches d
   | .attacks => s.battle.any (·.attacker == m.id)
   | .special => c.any (·.sp.isSome)
+  | .born b => c.any (·.sp == some b)
   | .stance atk => (m.pos == .attack) == atk
 
 /-- 变化的数值最多是 `Flux.cap` -/
@@ -1871,10 +1872,10 @@ def Ward.stops (w : Ward) (owner : Side) (x : Source) : Bool :=
   (!w.foe || x.who != owner) && (w.kinds.isEmpty || w.kinds.contains x.kind) && !(w.loose && x.aims)
 
 /-- `who` 一方场上的怪兽 `c` 的 `Shield` 的条件现在满足吗：`c` 的表示形式（`Shield.pos`），自己没有手卡（`Shield.noHand`），
-不是自己的主要阶段 2（`Shield.notMain2`；`.mine` 是回合玩家），`c` 是特殊召唤的（`Shield.special`） -/
+不是自己的主要阶段 2（`Shield.notMain2`；`.mine` 是回合玩家），`c` 是特殊召唤的（`Shield.special`），别的条件（`Shield.whens`） -/
 def Shield.on (sh : Shield) (s : State) (who : Side) (c : Monster) : Bool :=
   sh.pos.all (c.pos == ·) && (!sh.special || c.sp.isSome) && (!sh.noHand || (s.player who).hand.isEmpty) &&
-    (!sh.notMain2 || who == .opp || s.phase != .main2)
+    (!sh.notMain2 || who == .opp || s.phase != .main2) && sh.whens.all (·.holds s who (some c) c)
 
 /-- `who` 一方场上的怪兽 `c` 的 `Shield` 给 `side` 一方的怪兽 `m` 吗（条件另外看，`Shield.on`；`m` 是不是表侧表示在
 `MonsterFilter.matches` 里看） -/
@@ -2040,9 +2041,19 @@ def GraveCond.holds (k : GraveCond) (s : State) (who : Side) : Bool :=
   decide (k.least ≤ n) && (k.most.all fun b => decide (n ≤ b)) &&
     (!k.only || g.all fun c => !c.isMonster || k.f.matches c.lying)
 
-/-- 有贯穿吗（自己的能力，墓地的条件满足时的 `MonsterSpec.pierceIf`，或者装备卡给的） -/
+/-- `side` 一方的怪兽 `m` 有别的效果给的贯穿吗：和保护一样的（`Ward.drill`、`State.warded`），或者只在这次战斗的
+（`Fight.brief`、`State.brief`） -/
+def State.drilled (s : State) (side : Side) (m : Monster) : Bool :=
+  s.warded side m (fun w _ => w.drill) || (s.brief m).piercing
+
+/-- 有贯穿吗：自己的能力，墓地的条件满足时的 `MonsterSpec.pierceIf`，装备卡、永续魔法·陷阱卡给的，
+或者别的效果给的（`State.drilled`） -/
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
-  m.spec.piercing || m.spec.pierceIf.any (·.holds s side) || (s.mods side m (s.deaf side m)).piercing
+  m.spec.piercing || m.spec.pierceIf.any (·.holds s side) || (s.mods side m (s.deaf side m)).piercing ||
+    s.drilled side m
+
+/-- 贯穿给与的是 2 倍的战斗伤害吗（`Ward.double`；ygopro 看所有的 `EFFECT_PIERCE`，有一个是 2 倍的就是 2 倍） -/
+def State.drillTwice (s : State) (side : Side) (m : Monster) : Bool := s.warded side m fun w _ => w.double
 
 /-- `side` 一方的怪兽 `m` 被魔法与陷阱区的卡的持续效果禁止宣言攻击吗（超重力网、和平使者、六芒星之咒缚、
 怨灵的湿地带……；装备卡的「不能攻击」只看装备的是不是 `m`：麻痹药；魔钟洞是怪兽数量比另一方多的一方） -/
@@ -3471,7 +3482,7 @@ def Mods.diff (a b c d : Nat) : Mods := { atkUp := b - a, atkDown := a - b, defU
 
 /-- 伤害步骤里对战斗的怪兽的效果（`SetWho.fight k`）的结算，`x` 是效果的来源：战斗的怪兽（`k.foe` 的话是对方的）还在场上、
 受这个效果影响的话，`z.atk`、`z.dfn` 的数值变成 `z.val`，再上升 `k.gain`；`k.brief` 的话只在这次伤害计算时（记在
-`Attack.briefs`），不是的话直到回合结束（「变成……」的话之前的「只在这次伤害计算时」的变化也不再算）；
+`Attack.briefs`，`z.ward` 里只有贯穿 `Ward.drill` 也这样），不是的话直到回合结束（「变成……」的话之前的「只在这次伤害计算时」的变化也不再算）；
 `k.safe` 的话不会被这次战斗破坏 -/
 def State.brawl (s : State) (who : Side) (z : SetStat) (k : Fight) (x : Option Source) : State :=
   let side := if k.foe then who.other else who
@@ -3487,7 +3498,8 @@ def State.brawl (s : State) (who : Side) (z : SetStat) (k : Fight) (x : Option S
       let d := s.defOf side m
       let a1 := (if z.atk then z.val.eval lp a (s.origAtkOf side m) else a) + if k.up then n else 0
       let d1 := (if z.dfn then z.val.eval lp d (s.origDfnOf side m) else d) + if k.dfn then n else 0
-      { s with battle := some { b with briefs := (m.id, .diff a a1 d d1) :: b.briefs, guards } }
+      let v : Mods := { Mods.diff a a1 d d1 with piercing := z.ward.any (·.drill) }
+      { s with battle := some { b with briefs := (m.id, v) :: b.briefs, guards } }
     else
       ({ s with battle := some { b.settle m.id z.atk z.dfn with guards } } : State).updateMonster side m.id fun y =>
         y.stats ((s.setVals side z y.shown).lifted k.up k.dfn z.own n) z.ward.toList (z.immune.map (who, ·)).toList
@@ -3996,9 +4008,9 @@ def State.wardBy (s : State) (who : Side) (z : WardFor) (ws : List Ward) (r : Op
   | .now f, _ =>
     s.updateMonsters who (s.reach x who (f.matches who who)) fun m => { m with wards := m.wards ++ ws }
   -- 给对象：还在场上就有（引擎天兵：先变成表侧守备表示，里侧表示的话翻开；ygopro 只看 `IsRelateToEffect`）
-  | .one _ turn, some (.monster id) =>
+  | .one _ turn _ up, some (.monster id) =>
     let s := if turn then (s.flipTo .mine id .defense).flipTo .opp id .defense else s
-    let g := fun (m : Monster) => { m with wards := m.wards ++ ws }
+    let g := fun (m : Monster) => if up && !m.faceUp then m else { m with wards := m.wards ++ ws }
     (s.updateMonster .mine id g).updateMonster .opp id g
   | _, _ => s
 
@@ -4275,7 +4287,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
     (s.removeMonsters .mine (g .mine) b).removeMonsters .opp (g .opp) b
   | .sendMonster h, some (.monster id) => s.sendOff who h id x
   | .sendMonster h, some (.cards [t, id]) => s.sendBy who h t id x
-  | .foeKeep _, some (.monster id) => s.removeMonsters foe (fun m => m.id != id) false true
+  | .foeKeep _ drop, some (.monster id) => s.removeMonsters foe (fun m => (m.id == id) == drop) false true
   | .destroyCard f b n q, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）；破坏了的话抽 `n` 张
     let g := fun (w : Side) => s.breaks (killer b x) w fun m =>
@@ -4964,11 +4976,11 @@ def State.choiceOf (s : State) (who : Side) : Effect → Option Target → Optio
     match (s.player side).monsters[i]? with
     | some n => if side == who.other && s.cedeOk who a loose n then some (.swap a .main n.id .main) else none
     | none => none
-  | .foeKeep _, some (.monster side i) =>
-    -- 对方选留下的 1 只；只有 1 只的话不用选
+  | .foeKeep _ drop, some (.monster side i) =>
+    -- 对方选留下的 1 只；只有 1 只的话不用选（`drop`：选送去墓地的 1 只）
     match (s.player side).monsters[i]? with
     | some m =>
-      if side == who.other && decide (2 ≤ (s.player side).monsters.length) then some (.monster m.id) else none
+      if side == who.other && (drop || decide (2 ≤ (s.player side).monsters.length)) then some (.monster m.id) else none
     | none => none
   | _, _ => none
 
@@ -5114,7 +5126,7 @@ def State.effectTargets (s : State) (who : Side) : Effect → List Target
       (List.range (s.player w).spellTraps.length).map (.spellTrap w)) ++
         if hand then (List.range (s.player who).hand.length).map fun i => .discard [i] else []
   | .more m => s.moreTargets who m
-  | .destroyTop _ | .trade .. | .cede .. | .foeKeep _ =>
+  | .destroyTop _ | .trade .. | .cede .. | .foeKeep .. =>
     (List.range (s.player .mine).monsters.length).map (.monster .mine) ++
       (List.range (s.player .opp).monsters.length).map (.monster .opp)
   | .redirect .free => .alt 0 :: (List.range s.opp.monsters.length).map (.monster .opp)
@@ -5838,7 +5850,8 @@ def FieldWhen.sees (t : FieldWhen) (s : State) (who : Side) (h : Happening) : Bo
     (!both || decide (2 ≤ ms.length)) && ms.any fun x => x.1 == who && f.matches who x.1 x.2
   | .foeAttack direct any came, .attack ms => (any || who == .opp) && (!direct || ms.length == 1) &&
       (came == .any || ms.any fun x => x.1 == .mine && came.ok x.2.sp)
-  | .declares f, .attack ms => ms.head?.any fun x => x.1 == who && f.matches who x.1 x.2
+  | .declares f down _, .attack ms => (ms.head?.any fun x => x.1 == who && f.matches who x.1 x.2) &&
+      (!down || ms[1]?.any (·.2.pos != .attack))
   | .attacks direct, .attack ms => who == .mine && direct.all (· == (ms.length == 1))
   | .targeted f _, .aimed side m => side == who && f.matches who side m
   | .hurt, .damage side _ _ => side == who.other
@@ -5880,11 +5893,13 @@ def FieldWhen.now (t : FieldWhen) (s : State) (who : Side) : Bool :=
   | _ => true
 
 /-- 「这张卡攻击宣言时」「这张卡被选择为攻击对象时」：编号是 `id` 的怪兽是那只怪兽吗（「自己场上的别的怪兽被选择为
-攻击对象时」反过来，不能是那只怪兽；「自己场上的……怪兽被选择为攻击对象时」是哪只都可以）；别的时点不看 -/
+攻击对象时」反过来，不能是那只怪兽；「自己场上的……怪兽被选择为攻击对象时」是哪只都可以；「这张卡以外的……怪兽攻击
+宣言时」也不能是那只怪兽）；别的时点不看 -/
 def FieldWhen.own (t : FieldWhen) (h : Happening) (id : Nat) : Bool :=
   match t, h with
   | .attacks _, .attack ms => ms.head?.any (·.2.id == id)
   | .targeted _ self, .aimed _ m => self.all (· == (m.id == id))
+  | .declares _ _ other, .attack ms => !other || !ms.head?.any (·.2.id == id)
   | _, _ => true
 
 /-- 改变（重新选择）攻击对象之后的响应窗口（`Event.replayed`） -/
@@ -6593,7 +6608,7 @@ def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
     let dv := s.defOf .opp { d with pos := .defense }
     let pierce := s.piercingOf .mine a
     if dv < av then
-      let n := s.soaks .opp (d.takes a (av - dv))
+      let n := s.soaks .opp (d.takes a (if s.drillTwice .mine a then 2 * (av - dv) else av - dv))
       let s := (s.battleDestroy .opp d.id av).destroying (s.battleKills .opp d.id av) .mine a d
       if pierce then s.hurtBy .opp b n a.id false else s
     else if av < dv then s.hurtBy .mine b (s.soaks .mine (a.takes d (dv - av))) d.id false
@@ -6792,7 +6807,8 @@ def State.fightHeld (s : State) (b : Attack) (a d : Monster) : State :=
     let dv := s.defOf .opp { d with pos := .defense }
     if dv < av then
       let t := s.battleMark .opp d.id av
-      if s.piercingOf .mine a then t.hurtBy .opp b (s.soaks .opp (d.takes a (av - dv))) a.id false else t
+      let n := if s.drillTwice .mine a then 2 * (av - dv) else av - dv
+      if s.piercingOf .mine a then t.hurtBy .opp b (s.soaks .opp (d.takes a n)) a.id false else t
     else if av < dv then s.hurtBy .mine b (s.soaks .mine (a.takes d (dv - av))) d.id false
     else s
 
@@ -7898,6 +7914,8 @@ def State.selfAim (s : State) (x : Source) (e : Effect) (m : Option Monster) : B
     | .me, none => !z.lvMoves || own.all fun y => z.lv.all (·.moves y.level)
     | _, _ => true
   | .toFaceDown h => !(h.f.others && m.any fun m => x.id == some m.id)
+  -- 「另外 1 只」改变表示形式（恶作剧风之幼龙妖精）
+  | .repos _ _ p => !(p.others && m.any fun m => x.id == some m.id)
   -- 「除这张卡以外的……1 只」（食魂窃蛋龙）
   | .destroyMonster f _ => !(f.others && m.any fun m => x.id == some m.id)
   -- 死体守卫者：攻击的怪兽能攻击它，它不是现在的攻击对象
@@ -8402,9 +8420,10 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
           h.than.all fun z => s.thanOk z side m z.own) then some (some (.monster m.id))
       else none
     | none => none
-  -- 地磅计量：对方场上的怪兽比自己的多 `gap` 只以上
-  | .foeKeep gap, none =>
-    if (s.player who).monsters.length + gap ≤ (s.player who.other).monsters.length then some none else none
+  -- 地磅计量：对方场上的怪兽比自己的多 `gap` 只以上；电子化天使-荼吉尼-：对方场上有怪兽
+  | .foeKeep gap drop, none =>
+    if (if drop then 1 else (s.player who).monsters.length + gap) ≤ (s.player who.other).monsters.length then some none
+    else none
   | .destroyCard f _ n _, some (.monster side i) =>
     -- 破坏了的话抽 `n` 张：卡组要有 `n` 张（ygopro 的 `IsPlayerCanDraw(tp,n)`）
     match (s.player side).monsters[i]? with
@@ -8545,10 +8564,11 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   -- 这回合的保护：给自己场上的怪兽的总能发动（海龙神的加护）；给现在有的怪兽的要有这样的怪兽（亚马逊童军）
   | .ward (.field _) _, none => some none
   | .ward (.now f) _, none => if (s.player who).monsters.any (f.matches who who) then some none else none
-  | .ward (.one f turn) _, some (.monster side i) =>
+  | .ward (.one f turn blunt _) _, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m =>
-      if side == who && f.matches who side m && (!turn || (m.pos == .attack && !m.spec.isLink)) then
+      if side == who && f.matches who side m && (!turn || (m.pos == .attack && !m.spec.isLink)) &&
+          (!blunt || (s.canEnterBP && !s.piercingOf side m)) then
         some (some (.monster m.id))
       else none
     | none => none

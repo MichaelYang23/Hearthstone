@@ -558,6 +558,8 @@ structure PosMap where
   down : Option Bool := none
   /-- 只对这个系列的怪兽（选对象时看）。机巧蛤蟆 四六二四（「机巧」怪兽） -/
   series : Option String := none
+  /-- 「以另外 1 只……为对象」：不能选发动这个效果的怪兽自己（`State.selfAim`）。恶作剧风之幼龙妖精 -/
+  others : Bool := false
   deriving Repr, DecidableEq
 
 /-- 现在是 `pos` 的怪兽按 `p` 变成什么表示形式（`none`：不变）；不会是里侧表示 -/
@@ -599,7 +601,8 @@ structure Immune where
   acts : Bool := false
   deriving Repr, DecidableEq
 
-/-- 一种保护：「不会被战斗破坏」（`battle`），「不能成为效果的对象」（`target`），「不会被效果破坏」（`destroy`）。
+/-- 一种保护：「不会被战斗破坏」（`battle`），「不能成为效果的对象」（`target`），「不会被效果破坏」（`destroy`）；
+贯穿（`drill`、`double`）也写在这里：和保护一样，由怪兽、魔法陷阱卡的持续效果或者这回合的效果给满足条件的怪兽。
 后两种只对一部分效果（`Ward.stops`）：`foe` 为真时只对对方的效果（ygopro 的 `aux.tgoval`、`aux.indoval`）；
 `kinds` 不是空的话只对这几种卡的效果；`loose` 为真时只对不取对象的效果。
 哪些怪兽有这种保护见 `Shield`（怪兽的持续效果）、`Aura.ward`（魔法陷阱卡的持续效果）、`Effect.ward`（这回合）。
@@ -616,6 +619,11 @@ structure Ward where
   /-- 这只怪兽进行战斗的话，它的控制者不受战斗伤害（`Monster.takes`；只用在这回合的保护里，ygopro 给那只怪兽的
   `EFFECT_AVOID_BATTLE_DAMAGE`）。护罩共鸣者、死灵防御者、耳边风风鸟 -/
   calm : Bool := false
+  /-- 贯穿：这只怪兽攻击守备表示怪兽的话，给与攻击力超过那个守备力的数值的战斗伤害（`State.piercingOf`；ygopro 的
+  `EFFECT_PIERCE`）。激昂的牛头人（自己场上的兽族·兽战士族·鸟兽族怪兽）、H-火热之心（这回合） -/
+  drill : Bool := false
+  /-- 贯穿，给与的是那个数值的 2 倍（`State.drillTwice`；ygopro 的 `DOUBLE_DAMAGE`；写的时候 `drill` 也是真）。青眼混沌极龙 -/
+  double : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「受到的伤害变成 0」（ygopro 的 `EFFECT_CHANGE_DAMAGE`，`State.unhurt`）：效果给与的伤害变成 0；`battle` 为真时战斗伤害
@@ -653,8 +661,10 @@ inductive WardFor where
   /-- 自己场上现在满足 `f` 的怪兽（`Monster.wards`；发动时至少要有 1 只）。亚马逊童军 -/
   | now (f : MonsterFilter)
   /-- 以自己场上 1 只满足 `f` 的怪兽为对象（`Monster.wards`）；`turn` 为真时要是攻击表示、能变成守备表示的，
-  先变成表侧守备表示。幻兽 雷霆飞马；机装天使 引擎天兵（`turn`） -/
-  | one (f : MonsterFilter) (turn : Bool)
+  先变成表侧守备表示。幻兽 雷霆飞马；机装天使 引擎天兵（`turn`）。`blunt` 为真时要还能进入战斗阶段
+  （`State.canEnterBP`）、以还没有贯穿的怪兽为对象（`State.piercingOf`）：娱乐伙伴 尖刺鹰；`up` 为真时结算时还要表侧表示：
+  武神器-尾羽张（`blunt` 也有） -/
+  | one (f : MonsterFilter) (turn : Bool) (blunt up : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 魔法卡的种类：通常、速攻、永续、装备、场地、仪式魔法（`ritual`：和通常魔法一样发动、结算后送去墓地） -/
@@ -2752,8 +2762,9 @@ inductive Effect where
   | sendMonster (h : Send)
   /-- 对方场上的怪兽比自己场上的多 `gap` 只以上时才能发动：对方选自己场上的 1 只怪兽留下，别的全部送去墓地
   （按规则送去墓地：ygopro 的 `REASON_RULE`，「不受……的效果影响」也挡不住；对方只有 1 只的话什么也不做）。
-  地磅计量（2 只） -/
-  | foeKeep (gap : Nat)
+  地磅计量（2 只）。`drop` 为真的话反过来：对方选的那 1 只送去墓地，别的留下（对方场上要有怪兽；`gap` 不看）。
+  电子化天使-荼吉尼- -/
+  | foeKeep (gap : Nat) (drop : Bool := false)
   /-- 这回合自己（`mine`）、对方（`opp`）不能发动 `g` 里的卡和效果（`Player.gags`、`State.gagged`；已经在连锁上的不受影响）。
   木鳞龙的鳞片（对方，陷阱卡）、惩罚游戏！（对方，魔法·陷阱卡）、大寒气（自己） -/
   | gag (mine opp : Bool) (g : Gag)
@@ -3336,6 +3347,8 @@ inductive TrigEffect where
   | foeDump (f : CardFilter)
   /-- 对方选自己的 1 张手卡丢弃（`Effect.foeDiscard`）。电气金鱼 -/
   | foeDiscard
+  /-- 对方选自己场上的 1 只怪兽送去墓地（`Effect.foeKeep` 的 `drop`）。电子化天使-荼吉尼- -/
+  | foeSend
   /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
   发动它的怪兽记在这一环上：`IgnEffect.selfRef`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
   | turnSet (again : Bool := false)
@@ -3447,6 +3460,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .dump f => .dump f
   | .foeDump f => .foeDump f
   | .foeDiscard => .foeDiscard
+  | .foeSend => .foeKeep 0 true
   | .turnSet a => .turnSet a
   | .selfPos p s => .selfPos p s
   | .negateAttack aim over reward => .negateAttack over reward aim
@@ -4180,6 +4194,8 @@ inductive FluxWhen where
   | attacks
   /-- 有这个效果的这只怪兽是特殊召唤的（「只要特殊召唤的这张卡在怪兽区域存在」）。鲜花之女王 索娜塔（幻奏） -/
   | special
+  /-- 有这个效果的这只怪兽是从这里特殊召唤的（ygopro 的 `IsSummonLocation`）。九尾狐、堕天使 埃地·阿拉耶（墓地） -/
+  | born (b : Birth)
   /-- 被影响的这只怪兽是攻击表示（`atk`）或者守备表示。最强之盾 -/
   | stance (atk : Bool)
   deriving Repr, DecidableEq
@@ -4266,6 +4282,9 @@ structure Shield where
   notMain2 : Bool := false
   maxAtk : Option Nat := none
   special : Bool := false
+  /-- 这些条件都满足的时候才有（`FluxWhen.holds`；「被影响的怪兽」是有这个效果的怪兽自己）。十字剑猎手（自己场上还有
+  别的昆虫族怪兽）、永火矮人（自己没有手卡）、九尾狐（这张卡是从墓地特殊召唤的） -/
+  whens : List FluxWhen := []
   deriving Repr, DecidableEq
 
 /-- 「对方不能选择……作为攻击对象」（`MonsterSpec.screen`，`State.screened`）：这只怪兽表侧表示在场上时，它的控制者的
@@ -4619,8 +4638,10 @@ inductive FieldWhen where
   /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算；`came`：攻击的怪兽是怎么出场的）。
   拦截恶魔、美西螈绅士；No.39 希望皇 霍普·源望（`any`）；幻变骚灵·拖拽山妪（特殊召唤的怪兽） -/
   | foeAttack (direct : Bool := false) (any : Bool := false) (came : Came := .any)
-  /-- 自己的满足 `f` 的怪兽攻击宣言（被攻击的不算）。驱动勇士（电子界族） -/
-  | declares (f : MonsterFilter)
+  /-- 自己的满足 `f` 的怪兽攻击宣言（被攻击的不算）。`down` 为真的话，要是向守备表示怪兽（里侧的也算）的攻击宣言；
+  `other` 为真的话，不看这张卡自己的攻击宣言（`FieldWhen.own`）。驱动勇士（电子界族）、枪兵恶魔（`down`）、
+  机皇兵 神智一型（「机皇」怪兽，`down`、`other`） -/
+  | declares (f : MonsterFilter) (down : Bool := false) (other : Bool := false)
   /-- 「这张卡攻击宣言时」（`direct`：`some true` 只看直接攻击，`some false` 只看对怪兽的攻击）：只看这只怪兽自己
   （`FieldWhen.own`）。勇气机关车 勇敢噗噗 -/
   | attacks (direct : Option Bool := none)
@@ -7330,7 +7351,7 @@ def State.isOpen (s : State) : Bool := s.window.isNone
 第二步（`Effect.dealt`）是另一方；别的是这一环的控制者 -/
 def Link.chooser (l : Link) : Side :=
   match l.effect with
-  | .cede .. | .foeDump .. | .foeDiscard | .foeKeep _ => l.who.other
+  | .cede .. | .foeDump .. | .foeDiscard | .foeKeep .. => l.who.other
   | .deal d => d.lead l.who
   | .dealt d _ => (d.lead l.who).other
   | _ => l.who

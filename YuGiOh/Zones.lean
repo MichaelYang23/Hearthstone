@@ -1854,7 +1854,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     cases to with
     | field f => simp only [State.resolve, State.wardBy]; zones_tac
     | now f => simp only [State.resolve, State.wardBy]; zones_tac
-    | one f turn =>
+    | one f turn blunt up =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
         simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | fusion f m =>

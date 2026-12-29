@@ -3518,6 +3518,9 @@ def tune_target(m: re.Match) -> str:
     return f".setStat {{ who := .one {f}, val := .same, atk := false, tune := true }}"
 
 
+# "it" this turn (`Ward.drill`): Bujingi Ibis, H - Heated Heart, Performapal Spikeagle
+DRILL_IT = (r"if it attacks a Defense Position monster(?P<now> this turn)?, inflict piercing battle damage to your "
+            r"opponent\.")
 HAND_IGNITION_COST = r"You can (?:discard this card|send this card from your hand)(?: to the (?:GY|Graveyard))?"
 HAND_IGNITION_TEMPLATES = [
     # Fluffal Bear (REASON_COST, not a discard)
@@ -3546,6 +3549,11 @@ HAND_IGNITION_TEMPLATES = [
      r"activate this effect\.",
      lambda m: (".main", f".pump {{ f := {flux_who(m['s'], side='some .mine')}, n := 0, twice := true, "
                 "solo := true }")),
+    # Bujingi Ibis: `Duel.IsAbleToEnterBP()`, a target that has no EFFECT_PIERCE (`blunt`), and on resolution
+    # still face-up (`up`)
+    (r"During your Main Phase 1: " + HAND_IGNITION_COST + r', then target 1 (?P<s>"[^"]+") monster you control; this '
+     rf"turn, {DRILL_IT}",
+     lambda m: (".main", f".ward (.one {flux_who(m['s'], side='some .mine')} false true true) [{{ drill := true }}]")),
     # "add 1 "Neo Space" from your Deck or Graveyard to your hand" (Neo Space Conductor), "add 1 "X" monster from your
     # Deck (or Graveyard) to your hand, except "This card"": `Effect.search`, chosen on resolution
     (HAND_IGNITION_COST + r'(?:; | to )add 1 "([^"]+)" from your Deck or (?:GY|Graveyard) to your hand\.',
@@ -3864,6 +3872,22 @@ SPELL_TEMPLATES += [
      r"cannot be destroyed by battle or card effects\.",
      lambda m: set_stat(set_target(m), f"(.origTo {m[m.lastindex]})").removesuffix(" }")
      + ", ward := some { battle := true, destroy := true }, fresh := true }"),
+]
+# "until the end of this turn, it gains 500 ATK, and if it attacks a Defense Position monster, inflict piercing battle
+# damage to your opponent" (EFFECT_UPDATE_ATTACK and EFFECT_PIERCE on the target that is still face-up: `SetStat.ward`
+# with `Ward.drill`). H - Heated Heart; Strike Slash: on the attack declaration of a monster of yours
+# (`Duel.GetAttacker()`)
+DRILL_TURN = "ward := some { drill := true } }"
+SPELL_TEMPLATES += [
+    (rf"Target 1 face-up monster you control; until the end of this turn, it gains (?P<n>\d+) ATK, and {DRILL_IT}",
+     lambda m: ".setStat { who := .one { side := some .mine }, val := .same, atk := false, "
+               f"plus := {m['n']}, {DRILL_TURN}"),
+]
+TRAP_TEMPLATES += [
+    (r"When a monster you control declares an attack: Until the End Phase, that monster gains (?P<n>\d+) ATK, also, "
+     + DRILL_IT,
+     lambda m: ("(.attack false (some .mine))", f".setStat {{ who := .fight {{ gain := some (.flat {m['n']}) }}, "
+                                                f"val := .same, {DRILL_TURN}")),
 ]
 # "This turn, ... cannot be destroyed ..." (`Effect.ward`): effects of the player (EFFECT_TYPE_FIELD registered with
 # `Duel.RegisterEffect`, RESET_PHASE+PHASE_END), so also on monsters that come later (`WardFor.field`). Aegis of the
@@ -5391,6 +5415,12 @@ TRIG_DOES = [
     # has the Field Zone too; Evil HERO Wild Cyclone)
     (r"(?P<opt>Destroy) all Set (?:Spell/Trap Cards|Spells/Traps) your opponent controls\.",
      lambda m: ".sweep { mine := false, faceUp := false }"),
+    # Feedran, the Winds of Mischief: the target gets EFFECT_PIERCE wherever it stands (`tc:IsRelateToEffect(e)`)
+    (r"(?P<opt>[Yy]ou can) target 1 face-up monster you control; " + DRILL_IT,
+     lambda m: ".ward (.one { side := some .mine } false) [{ drill := true }]"),
+    # Cyber Angel Dakini: `g:Select(1-tp,1,1,nil)` and `Duel.SendtoGrave(sg,REASON_RULE,1-tp)` (`Effect.foeKeep`)
+    (r"(?P<opt>[Yy]ou can) make your opponent send 1 monster they control to the (?:GY|Graveyard) \(their choice\)\.",
+     lambda m: ".foeSend"),
     # "You can target 1 face-up monster your opponent controls; change that target's battle position." (Otohime)
     (r"(?P<opt>[Yy]ou can) target 1 face-up monster your opponent controls; change that target's battle position\.",
      lambda m: ".repos false true { atk := true, dfn := true }"),
@@ -6062,6 +6092,9 @@ TRIG_DOES += [
      lambda m: hide("(.all true true)", "{ " + "came := .special, " * bool(m["sp"]) + "others := true }")),
     (rf"(?P<opt>[Yy]ou can) change all other face-up monsters on the field {HIDE_TO}\.",
      lambda m: hide("(.all true true)", "{ others := true }")),
+    # Silvera, Wolf Tamer of the White Forest
+    (rf"(?P<opt>[Yy]ou can) change all face-up monsters your opponent controls {HIDE_TO}\.",
+     lambda m: hide("(.all false true)")),
     (rf'(?P<opt>Change) all face-up (?P<hr>{RACE_RE})(?:-Type)? (?P<hs>"[^"]+") monsters you control {HIDE_TO}, except '
      r"this card\.",
      lambda m: hide("(.all true false)", lean_filter(m["hr"], series=f"some {json.dumps(m['hs'].strip(chr(34)))}",
@@ -6376,6 +6409,9 @@ IGNITION_TEMPLATES = [
      lambda m: ign(f".trig (.summonCard .hand {card_filter(m[2], **excepts(m))} none)", once=bool(m[1]))),
     (ONCE + r"You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", once=bool(m[1]))),
+    # Performapal Spikeagle: `Duel.IsAbleToEnterBP()`, a target that has no EFFECT_PIERCE (`WardFor.one`, `blunt`)
+    (ONCE + r"You can target 1 face-up monster you control; " + DRILL_IT,
+     lambda m: ign(".trig (.ward (.one { side := some .mine } false true) [{ drill := true }])", once=bool(m[1]))),
     (ONCE + r"You can target 1 monster on the field" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { faceDown := true })", once=bool(m[1]))),
     # Black Luster Soldier - Envoy of the Beginning (`Card.IsAbleToRemove`, face-down monsters and itself too)
@@ -6387,6 +6423,11 @@ IGNITION_TEMPLATES = [
     # Xyz Monsters: the cost is detaching materials (need not be once per turn).
     (ONCE + DETACH + r"; inflict (\d+) damage to your opponent\.",
      lambda m: ign(f".trig (.damage {m[3]} 0)", f".detach {m[2]}", once=bool(m[1]))),
+    # Number 83: Galaxy Queen: `Duel.GetFieldGroup(tp,LOCATION_MZONE,0)`, face-down monsters too, on each monster
+    (ONCE + DETACH + r"; until the opponent's next End Phase, the monsters you currently control cannot be destroyed "
+     r"by battle, and if they attack a Defense Position monster, inflict piercing battle damage to your opponent\.",
+     lambda m: ign(".trig (.ward (.now { faceDown := true }) [{ battle := true, drill := true }])", f".detach {m[2]}",
+                   once=bool(m[1]))),
     (ONCE + DETACH + r"; draw (1|2) cards?\.",
      lambda m: ign(f".trig (.draw {m[3]})", f".detach {m[2]}", once=bool(m[1]))),
     (ONCE + DETACH + rf"; add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
@@ -7631,6 +7672,9 @@ QUICK_DOES = [
                "negate := true }"),
     # Time Thief Perpetua
     (STACK, stack),
+    # Feedran, the Winds of Mischief: `IsFaceup() and IsCanChangePosition()`, not itself (`PosMap.others`)
+    (r"target 1 other face-up monster on the field; change its battle position\.",
+     lambda m: ".repos true true { atk := true, dfn := true, others := true }"),
     # Vallon, the Super Psy Skyblaster
     (rf"target 1 {HIDE_WHO}; change (?:it|that target) {HIDE_TO}\.", lambda m: hide(f=hide_filter(m))),
     (rf"Special Summon 1 {TRIG_LEVEL}{TRIG_WHO}monster{TRIG_STAT} from your (?P<src>hand or Deck|hand|Deck){TRIG_POS}"
@@ -8773,6 +8817,11 @@ CONTINUOUS_SPELL_TEMPLATES += [
      lambda m: {"effect": ".nothing", "auras": [f".exempt {{ normal := true, immune := {immune_rec(m[1])} }}"]}),
 ]
 CONTINUOUS_TRAP_TEMPLATES = [
+    # Dragon's Rage: EFFECT_PIERCE on the Dragon monsters in LOCATION_MZONE of the player (`Aura.stats` with `piercing`)
+    (rf"If your ({RACES_RE}) monster attacks a Defense Position monster, inflict piercing battle damage to your "
+     r"opponent\.",
+     lambda m: {"trigger": ".free", "effect": ".nothing",
+                "auras": [stats(f=lean_filter(m[1], side="some .mine"), pierce=True)]}),
     (r"Level (\d+) or higher monsters cannot attack\.",
      lambda m: {"trigger": ".free", "effect": ".nothing",
                 "auras": [f".noAttack {lean_filter(minLevel=m[1])}"]}),
@@ -8860,6 +8909,7 @@ TRIGGER_ZH = {
     ".main": "自己的主要阶段（从手卡发动的起动效果）",
     "(.foeTurn false)": "对方的主要阶段", "(.foeTurn true)": "对方的战斗阶段",
     "(.attack false none)": "怪兽宣言攻击时（自己的怪兽也算）",
+    "(.attack false (some .mine))": "自己的怪兽宣言攻击时",
 }
 
 
@@ -9200,7 +9250,8 @@ def atk_per_of(sent: str) -> str | None:
 # Commander Gottoms, Swordmaster ("Saber"), Genex Turbine, Spined Gillman ("Fish, Sea Serpent, and Aqua-Type"),
 # Hoshiningen ("All LIGHT monsters on the field gain 500 ATK, also all DARK monsters on the field lose 400 ATK").
 BOOST_CLAUSE = (rf"(?:[Aa]ll (?:face-up )?|(?={ATTR_RE} ))((?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
-                r"monsters (on the field|you control|your opponent controls) (gain|lose) (\d+) ATK")
+                r"(?:monsters|(Synchro) Monsters) (on the field|you control|your opponent controls) (gain|lose) (\d+) "
+                r"ATK")
 
 
 # The older wording of Hoshiningen's effect (Star Boy, Milus Radiant, Bladefly, Witch's Apprentice): the same
@@ -9221,13 +9272,14 @@ def boosts_of(sent: str) -> str | None:
     bs, zh = [], []
     for c in clauses:
         m = re.fullmatch(BOOST_CLAUSE, c)
-        if not m:
-            return None
-        side = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(m[2], {})
-        f = boost_filter(m[1], **side)
-        bs.append(f"{{ f := {f}, {'atkUp' if m[3] == 'gain' else 'atkDown'} := {m[4]} }}")
-        where = {"on the field": "场上", "you control": "自己场上", "your opponent controls": "对方场上"}[m[2]]
-        zh.append(f"{where}表侧表示的 `{f}` 怪兽攻击力{'上升' if m[3] == 'gain' else '下降'} {m[4]}")
+        if not m or (m[2] and not m[1].strip()):
+            return None  # (Synchro Monsters without a Type: `fluxes_of`, Top Runner)
+        side = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(m[3], {})
+        # (Silvera, Wolf Tamer of the White Forest: Synchro Monsters)
+        f = boost_filter(m[1], **({"type": f"some .{m[2].lower()}"} if m[2] else {}), **side)
+        bs.append(f"{{ f := {f}, {'atkUp' if m[4] == 'gain' else 'atkDown'} := {m[5]} }}")
+        where = {"on the field": "场上", "you control": "自己场上", "your opponent controls": "对方场上"}[m[3]]
+        zh.append(f"{where}表侧表示的 `{f}` 怪兽攻击力{'上升' if m[4] == 'gain' else '下降'} {m[5]}")
     k = "boosts := [" + ", ".join(bs) + "]"
     KEYWORD_ZH_DYN[k] = "，".join(zh)
     return k
@@ -9765,9 +9817,59 @@ def ward_rec(target: str | None = None, by: str | None = None, battle: bool = Fa
     return "{ " + ", ".join(f"{k} := {v}" for k, v in fs.items()) + " }", "、".join(zh)
 
 
+# "If your Dragon monster attacks a Defense Position monster, inflict piercing battle damage to your opponent."
+# (EFFECT_PIERCE on the monsters of LOCATION_MZONE of the controller: `Ward.drill`; `SetValue(DOUBLE_DAMAGE)`:
+# `Ward.double`), as a `Shield` like the protections. "another": `IsExistingMatchingCard(filter,...,1,e:GetHandler())`
+# (`Shield.whens`); "no cards in your hand": `Shield.noHand`. Of this card itself only what `MonsterSpec.piercing`
+# cannot say: double damage, "that was Special Summoned from the GY" (`IsSummonLocation(LOCATION_GRAVE)`:
+# `FluxWhen.born`).
+DRILL_END = (r"attacks a Defense Position monster, inflict (?P<two>double )?piercing battle damage(?: to your "
+             r"opponent)?\.")
+DRILL_WHO = (rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?(?P<kind>Ritual |Synchro )?[Mm]onster "
+             r"(?:you control )?")
+DRILL_ME = rf"If this card (?P<gy>that was Special Summoned from the (?:GY|Graveyard) )?{DRILL_END}"
+DRILL_RE = (rf"(?:While you control another (?P<oth>{RACE_RE}) monster, if|While you have (?P<nh>no) cards in your "
+            rf"hand, if|If) (?:your|an?) {DRILL_WHO}{DRILL_END}")
+# Edeh Arae: the script gives the effect to itself when it is Special Summoned from the GY; Silvera: one sentence for
+# the ATK and the piercing of the same monsters
+DRILL_SAME = [
+    (r"If this card is Special Summoned from the (?:GY|Graveyard), it gains this effect\.\s*● If this card attacks",
+     r"If this card that was Special Summoned from the GY attacks"),
+    (rf"({RACE_RE}) and ({RACE_RE}) (Synchro) Monsters you control gain (\d+) ATK, also if they attack a Defense "
+     r"Position monster, inflict",
+     r"All \1 and \2 \3 Monsters you control gain \4 ATK. If a \1 or \2 \3 Monster you control attacks a Defense "
+     r"Position monster, inflict"),
+]
+
+
+def drill_of(sent: str) -> tuple[list[str], list[str], str] | None:
+    """`ward_of` for a sentence of DRILL_ME or DRILL_RE."""
+    if m := re.fullmatch(DRILL_ME, sent):
+        if not m["two"] and not m["gy"]:
+            return None
+        who, fs = "这张卡", ["me := true"] + ["whens := [.born .grave]"] * bool(m["gy"])
+        when = "这张卡是从墓地特殊召唤的场合，" if m["gy"] else ""
+    elif m := re.fullmatch(DRILL_RE, sent):
+        f = flux_who(m["who"], type=f"some .{m['kind'].strip().lower()}" if m["kind"] else "", side="some .mine")
+        fs, when = [f"f := {f}"], ""
+        if m["nh"]:
+            fs, when = fs + ["noHand := true"], "自己没有手卡时，"
+        if m["oth"]:
+            per = f"{{ f := {card_filter(m['oth'])}, myField := true, other := true }}"
+            fs, when = fs + [f"whens := [.count {per} 1]"], f"自己场上有别的{RACE_ZH[m['oth']]}怪兽时，"
+        who = "自己场上" + ("" if f == "{ side := some .mine }" else f"表侧表示的 `{f}` ") + "怪兽"
+    else:
+        return None
+    fs.append("ward := { drill := true" + (", double := true" if m["two"] else "") + " }")
+    return [f"{{ {', '.join(fs)} }}"], [], (f"{when}{who}向守备表示怪兽攻击的场合，给与对方"
+                                            f"{'2 倍的' if m['two'] else ''}贯穿伤害")
+
+
 def ward_of(sent: str, name: str) -> tuple[list[str], list[str], str] | None:
     """The `Shield`s (as Lean records), the other `MonsterSpec` fields and the Chinese of a sentence of WARD_RE,
-    WARD_SCREEN_RE or WARD_POS_RE of the card `name`."""
+    WARD_SCREEN_RE, WARD_POS_RE or DRILL_RE of the card `name`."""
+    if r := drill_of(sent):
+        return r
     if sent == GEMINI_WARD:
         w, zh = ward_rec(by="card effects")
         f = "{ type := some .gemini, notType := some .normal, side := some .mine }"
@@ -9828,6 +9930,8 @@ def wards_of(c: dict, text: str) -> tuple[list[str], str]:
     """The `MonsterSpec` fields of the protection sentences of `text` (`ward_of`; one `shields := [...]` for all of
     them) and the rest of the text; or nothing and `text`."""
     text = re.sub(r"\s+(?=● While in )", " ", text)
+    for pat, to in DRILL_SAME:
+        text = re.sub(pat, to, text)
     shields, more, zh, rest = [], [], [], []
     for x in sentences(text):
         try:
@@ -12495,6 +12599,8 @@ RISE_COSTS = [
     # Jet Warrior: `CheckReleaseGroup` with `IsLevelBelow(2)`, a face-down monster too
     (r"Tribute 1 Level (?P<lv>\d+) or lower monster",
      lambda m: f".tribute 1 {{ minLevel := 1, maxLevel := {m['lv']}, faceDown := true }}", False),
+    # Nine-Tailed Fox: `Duel.GetReleaseGroup(tp)` with `aux.mzctcheckrel`, face-down monsters too
+    (r"Tribute (?P<n>2) monsters", lambda m: f".tribute {m['n']} {{ faceDown := true }}", False),
     # Infinitrack Tunneler: `CheckReleaseGroup` with `IsRace`, `IsAttribute`, a face-down monster too
     (rf"Tribute 1 (?P<who>(?:{ATTR_RE} )?{RACES_RE}|{ATTR_RE}) monster",
      lambda m: f".tribute 1 {lean_filter(m['who'], faceDown='true')}", False),
@@ -13220,6 +13326,11 @@ WATCH_WHEN = [
      lambda m: ".foeAttack false false .special"),
     (rf"(?P<pre>Once per turn, when|When) your ({RACE_RE}) monster declares an attack: ",
      lambda m: f".declares {boost_filter(m[2])}"),
+    # Lancer Archfiend, Meklord Army of Wisel (`a~=e:GetHandler()`): `d:IsDefensePos()`, a face-down one too
+    (r"(?P<pre>Once per turn, when) your monster declares an attack on your opponent's Defense Position monster: ",
+     lambda m: ".declares {} true"),
+    (r'(?P<pre>Once per turn, when) another ("[^"]+") monster you control declares an attack on a Defense Position '
+     r"monster: ", lambda m: f".declares {boost_filter(m[2])} true true"),
 ]
 # What an effect of an attack declaration does to that attack or to the attacking monster (`FieldWhen.foeAttack`,
 # `FieldWhen.declares`)
@@ -13231,6 +13342,13 @@ ATTACK_DOES = [
     # The attacking monster if it is still face-up and in battle (`tc:IsRelateToBattle()`), no target
     (r"[Yy]ou can that attacking monster gains (\d+) ATK, until the end of this turn\.",
      lambda m: f".setStat {{ who := .fight {{ gain := some (.flat {m[1]}) }}, val := .same }}"),
+    # EFFECT_PIERCE on the attacker that is still face-up (`a:IsRelateToEffect(e)`): Meklord Army of Wisel for this
+    # battle (RESET_PHASE+PHASE_DAMAGE), Lancer Archfiend ("that monster") until the end of the turn in its script
+    # (RESET_PHASE+PHASE_END)
+    (r"[Yy]ou can activate this effect; during that battle, if (that monster|it) attacks a Defense Position monster, "
+     r"inflict piercing battle damage to your opponent\.",
+     lambda m: ".setStat { who := .fight " + ("{}" if m[1] != "it" else "{ brief := true }")
+               + f", val := .same, atk := false, {DRILL_TURN}"),
 ]
 # "When this face-up Attack Position card is targeted for an attack: ..." (`FieldWhen.targeted`): a mandatory
 # EVENT_BE_BATTLE_TARGET trigger (EFFECT_TYPE_SINGLE) unless the text says "You can". `Watch.ready`: the condition
@@ -14004,6 +14122,9 @@ FOLLOWS = AIM_FOLLOWS + [
     # Gogogo Giant, Gogogo Ghost, Superheavy Samurai Magnet, Goblindbergh
     (r"(?:, then|, also, after that,) change this card to Defense Position",
      lambda m: (".fx (.selfPos { atk := true }) .me", {})),
+    # Feedran, the Winds of Mischief: only if the position changed (`Duel.ChangePosition(...)~=0`)
+    (r", then,? return this card to the hand",
+     lambda m: (".fx (.bounce { spellTraps := false }) .me", {"did": "turned"})),
     # Mathmech Equation
     (r", and if you do, it gains (\d+) ATK until the end of this turn",
      lambda m: (f".fx (.pump {{ n := {m[1]} }}) .landed", {})),
@@ -15508,7 +15629,8 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         for split in (wards_of, exempts_of, holds_of):
             kws, rest = split(c, text)
             if kws:
-                r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+                r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest and rest not in NO_SPECIAL \
+                    else (["noSpecial"] if rest else [], None, None, None, None)
                 if r is None or {k.split(" := ")[0] for k in r[0]} & {k.split(" := ")[0] for k in kws}:
                     return None
                 return kws + r[0], *r[1:]

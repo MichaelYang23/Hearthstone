@@ -413,6 +413,14 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「1 "X" Ritual Monster or "X" Ritual Spell」是 `sort := .rite`；卡名后面的种类（魔法、陷阱）由 `name_filter` 补上，不写的话只认怪兽。
 「You can only activate 1 "X" per turn」的卡在墓地还有别的效果时，发动被无效也不算（`Card.refunds`）。
 
+别的怪兽给的贯穿（`drill_of`、`DRILL_RE`、`DRILL_ME`）：
+「If your "X" monster attacks a Defense Position monster, inflict piercing battle damage」（X 可以是系列、种族、属性、仪式怪兽、同调怪兽）是 `Shield`，保护的内容是 `Ward.drill`；「inflict double piercing battle damage」再加上 `Ward.double`。
+「While you control another Insect monster」「While you have no cards in your hand」写进 `Shield.whens`；「If this card that was Special Summoned from the GY attacks …」是 `FluxWhen.born .grave`。
+堕天使 埃地·阿拉耶的「If this card is Special Summoned from the Graveyard, it gains this effect. ● If this card attacks …」、白森林的魔狼 森厄狼一句话里写了攻击力和贯穿，由 `DRILL_SAME` 换成上面的写法。
+「if it attacks a Defense Position monster this turn, inflict piercing battle damage」（`DRILL_IT`，前面是「target 1 face-up monster you control」）是这回合的 `Effect.ward`；武神器-尾羽张、娱乐伙伴 尖刺鹰的脚本不让选已经有贯穿的怪兽，记为 `WardFor.one` 的 `blunt`。
+攻击宣言时的诱发效果（枪兵恶魔、机皇兵 神智一型）是 `FieldWhen.declares`：枪兵恶魔的贯穿按脚本到回合结束，机皇兵 神智一型的只有那次战斗。
+「You can make your opponent send 1 monster they control to the GY (their choice)」（电子化天使-荼吉尼-）是 `.foeSend`：结算时由对方选，不取对象。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

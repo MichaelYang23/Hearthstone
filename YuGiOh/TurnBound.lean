@@ -3872,7 +3872,7 @@ theorem State.ward_core (s : State) (who : Side) (to : WardFor) (ws : List Ward)
   cases to with
   | field f => simp only [State.resolve, State.wardBy]; core_le
   | now f => simp only [State.resolve, State.wardBy]; core_le
-  | one f turn =>
+  | one f turn blunt up =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
       simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_eq_true] <;> core_le
 

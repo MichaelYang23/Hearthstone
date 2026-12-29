@@ -500,7 +500,7 @@ def Link.toJson (s : State) (l : Link) : Json :=
     -- 自己取第一张的时候，比较程序要等 Lean 这边选了卡再回答表示形式
     ("chooses", js ((s.lift l).canChoose l.who l.effect)),
     -- 选的怪兽是留下的那只（`Effect.foeKeep`：地磅计量；ygopro 选的是送去墓地的那些）
-    ("keeps", js (match l.effect with | .foeKeep _ => true | _ => false)),
+    ("keeps", js (match l.effect with | .foeKeep _ false => true | _ => false)),
     -- 「那之后，可以……」（`Link.may`）：ygopro 先问做不做（`Duel.SelectYesNo`），再选卡
     ("may", js l.may),
     -- 苦涩的决断（`More.dupe`）：Lean 只选 1 张，ygopro 接着再问加入手卡的那 1 张同名卡

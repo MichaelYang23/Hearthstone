@@ -384,7 +384,7 @@ import YuGiOh.TurnBound
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
   攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`），低的话自己的怪兽被破坏、
   自己受到差值的伤害（`State.fight_attack_lose`）；
-  攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
+  攻击守备表示的怪兽，没有贯穿（自己的能力、装备卡或者别的效果给的：`State.piercingOf`）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
   有贯穿时造成攻击力超过守备力的数值（`State.fight_piercing`），攻击力低于守备力时自己受到差值的伤害
   （`State.fight_rebound`；这两条说的是攻击力不看对方场上的怪兽的怪兽：里侧的怪兽先翻开，破坏之剑士会把它算进去）；
   对方场上有怪兽时，只有能直接攻击的怪兽（「……的场合，这张卡可以直接攻击」的条件满足的也算）才能直接攻击
@@ -1030,6 +1030,13 @@ import YuGiOh.TurnBound
   `State.ownGrave_spec`、`State.ownGrave_none`）。盖放的陷阱卡、速攻魔法卡这个回合不能发动，别的魔法卡能（`SetHow.put_jammed`、
   `State.layOne_jammed`）。结算之后直接盖放的卡（废铁稻草人；`Card.resets`）不送去墓地（`State.endLink_resets`），这个回合不能再
   发动（`State.endLink_resets_jammed`）。反转召唤才有的后半句（伤炎星-狼武松；`Did.ok_flipped`）。
+* **贯穿的更多来源**（`Ward.drill`，和「不会被破坏」写在一起）：别的怪兽的持续效果给自己场上一群怪兽的（激昂的牛头人；
+  `State.piercingOf_shield`），场上有别的怪兽、没有手卡（`Shield.on_whens`）、从墓地特殊召唤（九尾狐；`FluxWhen.holds_born`）
+  才有的，这回合给一只怪兽的（H-火热之心；`State.piercingOf_wards`）；2 倍的给与 2 倍的数值（炼装勇士·山铜狂战士；
+  `State.drillTwice_shield`、`State.fight_drilled`）。武神器-尾羽张不能以已经有贯穿的怪兽为对象（`State.refFor_ward_blunt`）。
+  枪兵恶魔只在自己的怪兽向守备表示怪兽攻击宣言时诱发（`FieldWhen.sees_declares_down`）。
+* **对方选 1 只怪兽送去墓地**（电子化天使-荼吉尼-；`State.resolve_foeSend`），「另外 1 只」改变表示形式的不能选自己
+  （恶作剧风之幼龙妖精；`State.selfAim_repos`）。
 -/
 
 namespace YuGiOh
@@ -3024,7 +3031,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     cases to with
     | field f => simp only [State.resolve, State.wardBy]; frame_tac
     | now f => simp only [State.resolve, State.wardBy]; frame_tac
-    | one f turn =>
+    | one f turn blunt up =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
         simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | fusion f m =>
@@ -11641,16 +11648,79 @@ theorem GraveCond.any_holds_flipTo (o : Option GraveCond) (s : State) (side : Si
     refine GraveCond.holds_congr ?_ ?_ ?_ <;> unfold State.flipTo <;> split <;> try rfl
     all_goals dsimp only; split <;> cases side <;> rfl
 
+/-- 一种保护（`Ward`）不带贯穿 -/
+def Ward.dull (w : Ward) : Prop := w.drill = false ∧ w.double = false
+
+/-- 场上没有别的效果给的贯穿（`Ward.drill`、`Ward.double`）：双方的怪兽（`MonsterSpec.shields`）、魔法与陷阱区的卡
+（`Aura.ward`）、「这回合自己场上的……」（`Player.shelters`）都不给（激昂的牛头人这样的怪兽不在场上） -/
+def State.noDrill (s : State) : Prop :=
+  ∀ w, (∀ c ∈ (s.player w).monsters, ∀ sh ∈ c.spec.shields, sh.ward.dull) ∧
+    (∀ x ∈ (s.player w).shelters, x.2.1.dull) ∧
+    ∀ c ∈ (s.player w).spellTraps, ∀ a ∈ c.card.kind.auras, ∀ f x, a = .ward f x → x.dull
+
+/-- 没有别的效果给的贯穿的话，这回合没有得到贯穿的怪兽 `m` 没有 `p` 这样的保护（`p` 只看贯穿） -/
+theorem State.warded_dull (s : State) (side : Side) (m : Monster) (p : Ward → Side → Bool) (hq : s.noDrill)
+    (hw : ∀ w ∈ m.wards, w.dull) (hp : ∀ w o, w.dull → p w o = false) : s.warded side m p = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [State.warded, List.any_eq_true, Bool.or_eq_true, Bool.and_eq_true] at h
+  obtain (⟨w, h1, h2⟩ | ⟨x, h1, ⟨h2, -⟩, -⟩) | ⟨w, -, ⟨c, hc, ⟨-, sh, hsh, ⟨h2, -⟩, -⟩, -⟩ |
+    ⟨c, hc, ⟨⟨-, a, ha, h2⟩, -⟩, -⟩⟩ := h
+  · simp [hp w side (hw w h1)] at h2
+  · simp [hp _ side ((hq side).2.1 x h1)] at h2
+  · simp [hp _ w ((hq w).1 c hc sh hsh)] at h2
+  · cases a with
+    | ward f x => simp [hp x w ((hq w).2.2 c hc _ ha f x rfl)] at h2
+    | _ => simp at h2
+
+/-- 没有别的效果给的贯穿的话，只剩下「只在这次战斗」的（`State.brief`） -/
+theorem State.drilled_dull (s : State) (side : Side) (m : Monster) (hq : s.noDrill) (hw : ∀ w ∈ m.wards, w.dull) :
+    s.drilled side m = (s.brief m).piercing := by
+  simp [State.drilled, State.warded_dull s side m _ hq hw fun w _ h => h.1]
+
+/-- 没有别的效果给的贯穿的话，战斗伤害不是 2 倍 -/
+theorem State.drillTwice_dull (s : State) (side : Side) (m : Monster) (hq : s.noDrill) (hw : ∀ w ∈ m.wards, w.dull) :
+    s.drillTwice side m = false := State.warded_dull s side m _ hq hw fun _ _ h => h.2
+
+theorem State.noDrill_congr {s t : State} (h1 : ∀ w, (t.player w).spellTraps = (s.player w).spellTraps)
+    (h2 : ∀ w, (t.player w).shelters = (s.player w).shelters)
+    (h3 : ∀ w, ∀ c ∈ (t.player w).monsters, ∀ sh ∈ c.spec.shields, sh.ward.dull) (h : s.noDrill) : t.noDrill :=
+  fun w => ⟨h3 w, h2 w ▸ (h w).2.1, h1 w ▸ (h w).2.2⟩
+
+/-- 改变一只怪兽：改变之后的样子不给别的怪兽贯穿的话，场上还是没有别的效果给的贯穿 -/
+theorem State.noDrill_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster) (hq : s.noDrill)
+    (hx : ∀ c ∈ (s.player side).monsters, c.id = id → ∀ sh ∈ (f c).spec.shields, sh.ward.dull) :
+    (s.updateMonster side id f).noDrill := by
+  refine State.noDrill_congr (fun w => by cases side <;> cases w <;> rfl) (fun w => by cases side <;> cases w <;> rfl)
+    (fun w c hc => ?_) hq
+  have key : ∀ (l : List Monster), (∀ x ∈ l, ∀ sh ∈ x.spec.shields, sh.ward.dull) →
+      (∀ x ∈ l, x.id = id → ∀ sh ∈ (f x).spec.shields, sh.ward.dull) →
+      c ∈ l.map (fun x => if x.id == id then f x else x) → ∀ sh ∈ c.spec.shields, sh.ward.dull := by
+    intro l h1 h2 h3
+    obtain ⟨x, hx1, rfl⟩ := List.mem_map.1 h3
+    split
+    · next h => exact h2 x hx1 (by simpa using h)
+    · exact h1 x hx1
+  cases side <;> cases w <;>
+    first
+    | exact key _ (hq _).1 hx hc
+    | exact (hq .mine).1 c hc
+    | exact (hq .opp).1 c hc
+
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster)
     (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
     (he : s.noImmune)
     (hy : ∀ c ∈ (s.player side).monsters, c.id = id → (f c).spec.exempts = [] ∧ (f c).immunes = [])
-    (hz : m.immunes = []) :
+    (hz : m.immunes = []) (hd : s.noDrill)
+    (hx : ∀ c ∈ (s.player side).monsters, c.id = id → ∀ sh ∈ (f c).spec.shields, sh.ward.dull)
+    (hw : ∀ w ∈ m.wards, w.dull) :
     (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
   simp only [State.piercingOf, GraveCond.any_holds_updateMonster, State.mods_updateMonster _ _ _ _ hn,
     State.deaf_nil _ _ _ he hz,
-    State.deaf_nil _ _ _ (State.noImmune_updateMonster s side id f he hy) hz]
+    State.deaf_nil _ _ _ (State.noImmune_updateMonster s side id f he hy) hz,
+    State.drilled_dull _ who m hd hw, State.drilled_dull _ who m (State.noDrill_updateMonster s side id f hd hx) hw,
+    State.brief_updateMonster]
 
 /-- 翻开怪兽：要么什么都没变（没有这只怪兽），要么改变它的表示形式，可能再加上诱发的反转效果 -/
 theorem State.flipTo_induct (P : State → Prop) (s : State) (side : Side) (id : Nat) (pos : Position) (h0 : P s)
@@ -11759,11 +11829,24 @@ theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Posit
     (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
   simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha hi hb hq he hz]
 
+/-- 翻开怪兽之后还是没有别的效果给的贯穿 -/
+theorem State.noDrill_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (hq : s.noDrill) :
+    (s.flipTo side id pos).noDrill := by
+  have h : (s.updateMonster side id (·.turn pos)).noDrill :=
+    State.noDrill_updateMonster s side id _ hq fun c hc _ => (hq side).1 c hc
+  exact State.flipTo_induct State.noDrill s side id pos hq h
+    (fun _ => State.noDrill_congr (fun w => by cases w <;> rfl) (fun w => by cases w <;> rfl) (fun w => by cases w with
+      | mine => exact (h .mine).1
+      | opp => exact (h .opp).1) h)
+
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
     (m : Monster) (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) (he : s.noImmune)
-    (hz : m.immunes = []) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
+    (hz : m.immunes = []) (hd : s.noDrill) (hw : ∀ w ∈ m.wards, w.dull) :
+    (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
   simp only [State.piercingOf, GraveCond.any_holds_flipTo, State.mods_flipTo _ _ _ _ _ _ hn, State.deaf_nil _ _ _ he hz,
-    State.deaf_nil _ _ _ (State.noImmune_flipTo s side id pos he) hz]
+    State.deaf_nil _ _ _ (State.noImmune_flipTo s side id pos he) hz,
+    State.drilled_dull _ who m hd hw, State.drilled_dull _ who m (State.noDrill_flipTo s side id pos hd) hw,
+    State.brief_flipTo]
 
 /-- **朱罗纪原角龙**：`faceDown` 为真时场上里侧表示的怪兽也数 -/
 theorem State.perCount_faceDown (s : State) (side : Side) (m : Monster) (f : CardFilter) (n : Nat) :
@@ -11962,15 +12045,16 @@ theorem State.fight_attack_lose (s : State) (b : Attack) (a d : Monster) (hpos :
   simp [State.fight, hpos, hlt, hnot, State.hurtBy_me_lp', State.hurt_mine_lp, State.battleDestroy_me, hb, hn]
 
 /-- **攻击守备表示的怪兽**：没有贯穿（自己的能力或者装备卡给的）的话，不管胜负都不给对方造成战斗伤害
-（这里要求被攻击的怪兽不是人造人-念力震慑者：翻开它会改变陷阱卡给的修正） -/
+（这里要求被攻击的怪兽不是人造人-念力震慑者：翻开它会改变陷阱卡给的修正；也没有激昂的牛头人这样给别的怪兽贯穿的卡，
+`State.noDrill`） -/
 theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hp : s.piercingOf .mine a = false) (hj : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.noTraps = false)
-    (he : s.noImmune) (hz : a.immunes = []) :
+    (he : s.noImmune) (hz : a.immunes = []) (hr : s.noDrill) (hw : ∀ w ∈ a.wards, w.dull) :
     (s.fight b a d).opp.lp = s.opp.lp := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp only [State.fight, hd, State.piercingOf_flipTo s .opp d.id _ _ _ hj he hz, hp]
+    simp only [State.fight, hd, State.piercingOf_flipTo s .opp d.id _ _ _ hj he hz hr hw, hp]
     split
     · simp [State.battleDestroy_opp, State.flipTo_opp]
     · split
@@ -11981,14 +12065,15 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
 （攻击的怪兽是破坏之剑士这样按场上的怪兽上升攻击力的怪兽的话，翻开的怪兽也算进去，所以这里不算它；
 被攻击的怪兽是机械王-原型这样的怪兽，或者是超级流星这样翻开之后改变别的怪兽的攻击力的怪兽、
 人造人-念力震慑者这样翻开之后让陷阱卡的效果无效的怪兽的话，也不算；
-有「只在伤害步骤内」的变化的怪兽也不算；灵魂障壁看翻开之后的局面） -/
+有「只在伤害步骤内」的变化的怪兽也不算；灵魂障壁看翻开之后的局面。别的效果给的贯穿、2 倍的贯穿见
+`State.fight_drilled`） -/
 theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hp : s.piercingOf .mine a = true) (hlt : s.defOf .opp { d with pos := .defense } < s.battleAtk b a)
     (hb : b.noDamage = false) (hn : s.opp.battleSafe = false) (ha : a.spec.atkPer = none)
     (hd' : d.spec.atkPer = none)
     (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
     (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) (hq : s.noPer) (he : s.noImmune) (hz : a.immunes = [])
-    (hz' : d.immunes = []) :
+    (hz' : d.immunes = []) (hr : s.noDrill) (hw : ∀ w ∈ a.wards, w.dull) :
     (s.fight b a d).opp.lp =
       s.opp.lp - (s.flipTo .opp d.id .defense).soaks .opp
         (d.takes a (s.battleAtk b a - s.defOf .opp { d with pos := .defense })) := by
@@ -11998,8 +12083,24 @@ theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.
     simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc hq he hz,
       State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi (fun c h1 h2 => (hc c h1 h2).2)
         hq he hz',
-      State.piercingOf_flipTo s .opp d.id _ _ _ (fun c h1 h2 => (hc c h1 h2).2) he hz, State.hurtBy_opp_lp',
+      State.piercingOf_flipTo s .opp d.id _ _ _ (fun c h1 h2 => (hc c h1 h2).2) he hz hr hw, State.hurtBy_opp_lp',
+      State.drillTwice_dull _ .mine a (State.noDrill_flipTo s .opp d.id .defense hr) hw,
       State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp, hb, hn]
+
+/-- **贯穿，也包括别的效果给的和 2 倍的**（激昂的牛头人、H-火热之心、青眼混沌极龙）：看翻开之后的局面 `t`，
+有贯穿的话给与攻击力超过守备力的数值的战斗伤害，`State.drillTwice` 的话是它的 2 倍 -/
+theorem State.fight_drilled (s t : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
+    (ht : t = s.flipTo .opp d.id .defense) (hp : t.piercingOf .mine a = true)
+    (hlt : t.defOf .opp { d with pos := .defense } < t.battleAtk b a) (hb : b.noDamage = false)
+    (hn : t.opp.battleSafe = false) :
+    (s.fight b a d).opp.lp = t.opp.lp - t.soaks .opp (d.takes a
+      ((if t.drillTwice .mine a then 2 else 1) * (t.battleAtk b a - t.defOf .opp { d with pos := .defense }))) := by
+  subst ht
+  cases hd : d.pos with
+  | attack => exact absurd hd hpos
+  | _ =>
+    cases h2 : (s.flipTo .opp d.id .defense).drillTwice .mine a <;>
+      simp [State.fight, hd, hlt, hp, h2, State.hurtBy_opp_lp', State.hurt_opp_lp, State.battleDestroy_opp, hb, hn]
 
 /-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害（破坏之剑士这样的怪兽同上） -/
 theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
@@ -21220,12 +21321,12 @@ theorem State.aimOk_none (s : State) (x : Source) (e : Effect) (h : e.aimsEvent 
 
 /-- 不是「攻击力（等级）变成……」、「攻击对象变成这张卡」、「用包括这张卡的怪兽融合召唤（仪式召唤）」、「把这张卡以外的……
 变成里侧守备表示」、从额外卡组特殊召唤（这张卡作为素材的升阶）、变成超量素材（这张卡得到素材）、只选对象（除这张卡以外）、
-破坏 1 只怪兽（除这张卡以外）的效果没有和发动的怪兽自己有关的条件 -/
+破坏 1 只怪兽（除这张卡以外）、改变 1 只怪兽的表示形式（除这张卡以外）的效果没有和发动的怪兽自己有关的条件 -/
 theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Monster) (h : ∀ z, e ≠ .setStat z)
     (h2 : e ≠ .redirect .me) (h3 : ∀ f z, e ≠ .fusion f z) (h4 : m = none ∨ ∀ z, e ≠ .toFaceDown z)
     (h5 : ∀ f k, e ≠ .fromExtra f k) (h6 : m = none ∨ ∀ k, e ≠ .more (.stack k))
     (h7 : m = none ∨ ∀ f k, e ≠ .more (.aim f k)) (h8 : m = none ∨ ∀ f b, e ≠ .destroyMonster f b)
-    (h9 : ∀ f b k, e ≠ .ritual f b k) : s.selfAim x e m = true := by
+    (h9 : ∀ f b k, e ≠ .ritual f b k) (h10 : m = none ∨ ∀ a b p, e ≠ .repos a b p) : s.selfAim x e m = true := by
   unfold State.selfAim
   split
   · rename_i z
@@ -21233,6 +21334,9 @@ theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Mon
   · rcases h4 with rfl | h4
     · simp
     · exact absurd rfl (h4 _)
+  · rcases h10 with rfl | h10
+    · simp
+    · exact absurd rfl (h10 _ _ _)
   · rcases h8 with rfl | h8
     · simp
     · exact absurd rfl (h8 _ _)
@@ -21247,6 +21351,11 @@ theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Mon
     · simp
     · exact absurd rfl (h7 _ _)
   · rfl
+
+/-- **恶作剧风之幼龙妖精**：改变「另外 1 只」怪兽的表示形式，不能选自己；别的怪兽没有这个限制 -/
+theorem State.selfAim_repos (s : State) (x : Source) (a b : Bool) (p : PosMap) (m : Monster) (hp : p.others = true) :
+    s.selfAim x (.repos a b p) (some m) = (x.id != some m.id) := by
+  simp [State.selfAim, hp, bne]
 
 /-- **「以另外 1 只……为对象」不能选自己**（三角蜻蜓龙、星辉龙、复制植物） -/
 theorem State.selfAim_others (s : State) (x : Source) (z : SetStat) (f : MonsterFilter) (m : Monster)
@@ -21339,7 +21448,7 @@ theorem State.aimOk_attacker (s : State) (x : Source) (e : Effect) (he : e.aimsE
   have hs := State.selfAim_free s x e none (fun z hz => by simp [hz, Effect.aimsEvent] at he)
     (fun h => by simp [h, Effect.aimsEvent] at he) (fun f z h => by simp [h, Effect.aimsEvent] at he) (.inl rfl)
     (fun f k h => by simp [h, Effect.aimsEvent] at he) (.inl rfl) (.inl rfl) (.inl rfl)
-    (fun f b k h => by simp [h, Effect.aimsEvent] at he)
+    (fun f b k h => by simp [h, Effect.aimsEvent] at he) (.inl rfl)
   cases e with
   | destroySummoned k b a => exact absurd rfl (hd k b a)
   | smite z => simp_all [State.aimOk]
@@ -21494,7 +21603,8 @@ theorem State.resolve_ward_one (s : State) (who side : Side) (f : MonsterFilter)
     (x : Option Source) {m : Monster}
     (hm : m ∈ ((s.resolve who (.ward (.one f true) ws) (some (.monster id)) x).player side).monsters)
     (hid : m.id = id) : (∀ w ∈ ws, w ∈ m.wards) ∧ m.pos = .defense := by
-  simp only [State.resolve, State.wardBy, ↓reduceIte, State.updateMonster_monsters, State.flipTo_monsters] at hm
+  simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_and, Bool.false_eq_true, State.updateMonster_monsters,
+    State.flipTo_monsters] at hm
   cases side <;> simp only [reduceCtorEq, ↓reduceIte, List.map_map, List.mem_map, Function.comp] at hm <;>
   · obtain ⟨a, -, ha⟩ := hm
     by_cases h : a.id = id
@@ -23033,11 +23143,23 @@ theorem State.resolve_foeKeep (s : State) (who : Side) (gap id : Nat) (x : Optio
   · simp only [↓reduceIte]
     congr 1
     funext m
-    simp [bne]
+    simp
   · cases who <;> rfl
 
+/-- **电子化天使-荼吉尼-**（`Effect.foeKeep` 的 `drop`）：对方场上有怪兽就能发动；对方选的那 1 只送去墓地，别的留下 -/
+theorem State.resolve_foeSend (s : State) (who : Side) (gap id : Nat) (x : Option Source) :
+    (s.refFor who (.foeKeep gap true) none = some none ↔ 1 ≤ (s.player who.other).monsters.length) ∧
+      ((s.resolve who (.foeKeep gap true) (some (.monster id)) x).player who.other).monsters =
+        (s.player who.other).monsters.filter (·.id != id) := by
+  constructor
+  · cases h : (s.player who.other).monsters <;> simp [State.refFor, h]
+  · simp only [State.resolve]
+    rw [State.removeMonsters_monsters]
+    simp only [↓reduceIte]
+    congr 1
+
 /-- 留下哪一只由对方选 -/
-theorem Link.chooser_foeKeep {l : Link} {gap : Nat} (h : l.effect = .foeKeep gap) :
+theorem Link.chooser_foeKeep {l : Link} {gap : Nat} {drop : Bool} (h : l.effect = .foeKeep gap drop) :
     l.chooser = l.who.other := by
   simp [Link.chooser, h]
 
@@ -28501,6 +28623,19 @@ theorem FieldWhen.sees_declares (s : State) (who : Side) (f : MonsterFilter) (si
     (FieldWhen.declares f).sees s who (.attack ((side, m) :: ms)) = (side == who && f.matches who side m) := by
   simp [FieldWhen.sees]
 
+/-- **「向守备表示怪兽攻击宣言时」**（枪兵恶魔，`FieldWhen.declares` 的 `down`）：攻击表示的攻击对象不算，直接攻击也不算 -/
+theorem FieldWhen.sees_declares_down (s : State) (who : Side) (f : MonsterFilter) (other : Bool) (x : Side × Monster)
+    (ys : List (Side × Monster)) (h : ∀ y ∈ ys, y.2.pos = .attack) :
+    (FieldWhen.declares f true other).sees s who (.attack (x :: ys)) = false := by
+  cases ys with
+  | nil => simp [FieldWhen.sees]
+  | cons y ys => simp [FieldWhen.sees, h y List.mem_cons_self]
+
+/-- **「这张卡以外的……怪兽攻击宣言时」**（机皇兵 神智一型，`FieldWhen.declares` 的 `other`）：自己攻击的时候不诱发 -/
+theorem FieldWhen.own_declares (f : MonsterFilter) (down : Bool) (x : Side × Monster) (ys : List (Side × Monster)) :
+    (FieldWhen.declares f down true).own (.attack (x :: ys)) x.2.id = false := by
+  simp [FieldWhen.own]
+
 /-- **看别的卡的诱发效果的代价和后半句**（自然蝴蝶、天眼通，`Watch.cost`、`Watch.follow`）：诱发时记在待发动的效果上 -/
 theorem Watch.pend_cost (w : Watch) (who : Side) (m : Monster) (h : Happening) :
     (w.pend who m h).cost = w.cost ∧ (w.pend who m h).follow = w.follow := by
@@ -30920,5 +31055,49 @@ theorem SpecCond.ok_even {spec : MonsterSpec} : SpecCond.even.ok spec = true ↔
     spec.atk = spec.dfn ∧ spec.anyAtk = false ∧ spec.anyDfn = false ∧ spec.isLink = false := by
   simp only [SpecCond.ok, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq]
   exact ⟨fun ⟨⟨⟨a, b⟩, c⟩, d⟩ => ⟨d, a, b, c⟩, fun ⟨d, a, b, c⟩ => ⟨⟨⟨a, b⟩, c⟩, d⟩⟩
+
+/-! ## 贯穿：给一群怪兽、2 倍、这回合给一只怪兽 -/
+
+/-- **「自己的……怪兽向守备表示怪兽攻击的场合」**（激昂的牛头人）：条件满足的 `Shield` 带着贯穿的话，它管得到的怪兽
+有贯穿 -/
+theorem State.piercingOf_shield {s : State} {who side : Side} {c m : Monster} {sh : Shield}
+    (hc : c ∈ (s.player who).monsters) (hu : c.faceUp = true) (hs : sh ∈ c.spec.shields) (hp : sh.ward.drill = true)
+    (ho : sh.on s who c = true) (hv : sh.covers s who c side m = true) (hz : s.deafTo false side m c.id = false) :
+    s.piercingOf side m = true := by
+  have h : s.warded side m (fun w _ => w.drill) = true := State.warded_shield hc hu hs hp ho hv hz
+  simp [State.piercingOf, State.drilled, h]
+
+/-- **「给与对方 2 倍的战斗伤害」**（炼装勇士·山铜狂战士、青眼混沌极龙）：和贯穿一样，看有没有一个 2 倍的 -/
+theorem State.drillTwice_shield {s : State} {who side : Side} {c m : Monster} {sh : Shield}
+    (hc : c ∈ (s.player who).monsters) (hu : c.faceUp = true) (hs : sh ∈ c.spec.shields) (hp : sh.ward.double = true)
+    (ho : sh.on s who c = true) (hv : sh.covers s who c side m = true) (hz : s.deafTo false side m c.id = false) :
+    s.drillTwice side m = true := State.warded_shield hc hu hs hp ho hv hz
+
+/-- **这回合得到的贯穿**（H-火热之心、娱乐伙伴 尖刺鹰） -/
+theorem State.piercingOf_wards {s : State} {side : Side} {m : Monster} {w : Ward} (h : w ∈ m.wards)
+    (hp : w.drill = true) : s.piercingOf side m = true := by
+  have h : s.warded side m (fun w _ => w.drill) = true := State.warded_own h hp
+  simp [State.piercingOf, State.drilled, h]
+
+/-- 条件有一个不满足的话，这个 `Shield` 不适用（十字剑猎手：自己场上没有别的昆虫族怪兽） -/
+theorem Shield.on_whens {sh : Shield} {s : State} {who : Side} {c : Monster} {x : FluxWhen} (h : x ∈ sh.whens)
+    (hx : x.holds s who (some c) c = false) : sh.on s who c = false := by
+  have h : sh.whens.all (·.holds s who (some c) c) = false := by
+    rw [Bool.eq_false_iff]
+    intro ha
+    simp [List.all_eq_true.1 ha x h] at hx
+  simp only [Shield.on, h, Bool.and_false]
+
+/-- **「从墓地特殊召唤的这张卡」**（九尾狐、堕天使 埃地·阿拉耶）：从手卡、卡组特殊召唤的，通常召唤的都不算 -/
+theorem FluxWhen.holds_born (s : State) (who : Side) (c m : Monster) (b : Birth) :
+    (FluxWhen.born b).holds s who (some c) m = true ↔ c.sp = some b := by
+  simp [FluxWhen.holds]
+
+/-- **武神器-尾羽张**：已经有贯穿的怪兽不能成为对象；不能再进入战斗阶段的话也不能发动 -/
+theorem State.refFor_ward_blunt (s : State) (who side : Side) (f : MonsterFilter) (ws : List Ward) (i : Nat)
+    {up : Bool} {m : Monster}
+    (hm : (s.player side).monsters[i]? = some m) (h : s.piercingOf side m = true ∨ s.canEnterBP = false) :
+    s.refFor who (.ward (.one f false true up) ws) (some (.monster side i)) = none := by
+  rcases h with h | h <;> simp [State.refFor, hm, h]
 
 end YuGiOh
