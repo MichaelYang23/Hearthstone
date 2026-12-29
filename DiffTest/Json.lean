@@ -143,7 +143,8 @@ def Action.toJson (a : Action) : Json :=
         | some (j, d, z) => Json.mkObj [("idx", js j), ("defense", js d), ("zone", Zone.toJson z)]
         | none => Json.null)]
   | .scale i => base "scale" [("idx", js i)]
-  | .proc i d cs => base "proc" [("idx", js i), ("defense", js d), ("cost", nats cs)]
+  | .proc i d cs o => base "proc" [("idx", js i), ("defense", js d), ("cost", nats cs), ("src", js (match o with
+      | .deck => "deck" | .grave => "grave" | .extra => "extra" | _ => "hand"))]
   | .rise g i t d => base "rise" [("grave", js g), ("idx", js i), ("target", optTarget t), ("cost", nats d)]
   | .activateField i k t d => base "activateField" [("idx", js i), ("k", js k), ("target", optTarget t),
       ("cost", nats d)]
@@ -160,25 +161,28 @@ def payKind : Cost → String
   | .detach _ => "mats"
   | _ => "none"
 
-/-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
+/-- `o` 的第 `i` 张卡（`Action.proc`）和它离开之后的自己（`State.procFrom`：不从手卡的话先拿到手卡最后） -/
+def procSeat (s : State) (i : Nat) (o : Birth) : Option (Card × Player) :=
+  match o with
+  | .hand => (s.me.hand[i]?).map fun c => (c, s.me.without false i)
+  | o => (s.me.fetch o i).bind fun q => q.hand[s.me.hand.length]?.map fun c => (c, q.without false s.me.hand.length)
+
+/-- `o` 的第 `i` 张卡的召唤规则（`MonsterSpec.procAt`） -/
+def procOf (s : State) (i : Nat) (o : Birth) : Option Proc :=
+  (procSeat s i o).bind fun (c, _) => match c.kind with
+    | .monster spec => spec.procAt o
+    | _ => none
+
+/-- 召唤规则的特殊召唤 `o` 的第 `i` 张卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
 `"banish"`（墓地的卡的编号）、`"send"`（对方的魔法·陷阱卡的编号）、`"pick"`（`Cost.pick`，见 `pickedCards`）、`"none"` -/
-def procCostKind (s : State) (i : Nat) : String :=
-  match s.me.hand[i]? with
-  | some c =>
-    match c.kind with
-    | .monster spec =>
-      match spec.proc with
-      | some p =>
-        match p.cost with
-        | .none => "none"
-        | .discard => "discard"
-        | .tribute _ => "tribute"
-        | .banish _ => "banish"
-        | .send _ => "send"
-        | .pay c _ => payKind c
-      | none => "none"
-    | _ => "none"
-  | none => "none"
+def procCostKind (s : State) (i : Nat) (o : Birth) : String :=
+  match (procOf s i o).map Proc.cost with
+  | some .discard => "discard"
+  | some (.tribute _) => "tribute"
+  | some (.banish _) => "banish"
+  | some (.send _) => "send"
+  | some (.pay c _) => payKind c
+  | some .none | none => "none"
 
 /-- 场上的怪兽的效果的代价（`IgnCost`）是哪一种：`"discard"`、`"bottom"`（动作里的编号是手卡的编号）、
 `"detach"`（超量素材的编号）、`"tribute"`、`"self"`、`"pair"`（怪兽的编号）、`"exile"`（把自己除外，编号是自己的）、
@@ -208,12 +212,10 @@ def quickCostKind (s : State) (i : Nat) : String :=
 def trigCostKind (s : State) (k : Nat) : String :=
   (s.pending[k]?.map fun q => if q.leaves then "leave" else costKind q.cost).getD "none"
 
-/-- 召唤规则的特殊召唤第 `i` 张手卡要把自己场上的怪兽全部作为代价（`PickCost.all`）吗：ygopro 不问选哪些 -/
-def procTakesAll (s : State) (i : Nat) : Bool :=
-  match (s.me.hand[i]?).map Card.kind with
-  | some (.monster spec) => match spec.proc.map Proc.cost with
-    | some (.pay (.pick k) _) => k.all
-    | _ => false
+/-- 召唤规则的特殊召唤 `o` 的第 `i` 张卡要把自己场上的怪兽全部作为代价（`PickCost.all`）吗：ygopro 不问选哪些 -/
+def procTakesAll (s : State) (i : Nat) (o : Birth) : Bool :=
+  match (procOf s i o).map Proc.cost with
+  | some (.pay (.pick k) _) => k.all
   | _ => false
 
 /-- 把自己特殊召唤的效果（`Rise`；`g` 为真时是墓地的第 `i` 张卡的，不然是第 `i` 张手卡的）的代价是哪一种（`payKind`） -/
@@ -251,19 +253,15 @@ def pickedCards (p : Player) (d : List Nat) (grave := false) : Json :=
       else at' "deck" ((p.deck[j / 4]?).map fun c => (Option.none, c.name))).toArray
 
 /-- 动作 `a` 的代价是从手卡、场上、卡组里选的（`Cost.pick`）的话，选的卡（`pickedCards`）和怎么支付：
-`"send"`、`"tribute"`、`"banish"`、`"reveal"`、`"hand"`、`"discard"`（`PickHow`） -/
+`"send"`、`"tribute"`、`"banish"`、`"reveal"`、`"hand"`、`"deck"`、`"discard"`（`PickHow`） -/
 def pickOf (s : State) (a : Action) : Option (Json × String) :=
-  let pick := fun (c : Card) => match c.kind with
-    | .monster spec => (spec.proc.map Proc.cost).bind fun
-      | .pay (.pick k) _ => some k
-      | _ => none
-    | _ => none
   let how := fun (k : PickCost) => match k.how with
     | .send => "send"
     | .tribute => "tribute"
     | .banish => "banish"
     | .reveal => "reveal"
     | .hand => "hand"
+    | .deck => "deck"
     | .discard => "discard"
   let played := fun (fromHand : Bool) (i : Nat) (d : List Nat) =>
     (s.source fromHand i).bind fun (c, _) => match c.kind.cost with
@@ -278,7 +276,9 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
       | .pick k => some (pickedCards (s.me.without g i) d k.grave, how k)
       | _ => none
     | _ => none
-  | .proc i _ d => (s.me.hand[i]?.bind pick).map fun k => (pickedCards (s.me.without false i) d k.grave, how k)
+  | .proc i _ d o => (procSeat s i o).bind fun (_, q) => match (procOf s i o).map Proc.cost with
+    | some (.pay (.pick k) _) => some (pickedCards q d k.grave, how k)
+    | _ => none
   | .activateField i k _ d => (fieldFxOf s i k).bind fun f => match f.cost with
     | .pick c => some (pickedCards (s.player s.priority) d c.grave, how c)
     | _ => none
@@ -414,8 +414,8 @@ def Action.toJsonWith (s : State) (a : Action) : Json :=
       (js (exiles false i))) false i t d
   | .summon i ts => (Action.toJson a).setObjVal! "way" (js (oneTributeWay s i .attack ts))
   | .set i ts => (Action.toJson a).setObjVal! "way" (js (oneTributeWay s i .faceDown ts))
-  | .proc i _ _ => ((Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))).setObjVal! "pickAll"
-      (js (procTakesAll s i))
+  | .proc i _ _ o => ((Action.toJson a).setObjVal! "costKind" (js (procCostKind s i o))).setObjVal! "pickAll"
+      (js (procTakesAll s i o))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | .quick i _ _ => (Action.toJson a).setObjVal! "costKind" (js (quickCostKind s i))
   | .rise g i _ _ => (Action.toJson a).setObjVal! "costKind" (js (riseCostKind s g i))

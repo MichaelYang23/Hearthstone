@@ -421,6 +421,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 攻击宣言时的诱发效果（枪兵恶魔、机皇兵 神智一型）是 `FieldWhen.declares`：枪兵恶魔的贯穿按脚本到回合结束，机皇兵 神智一型的只有那次战斗。
 「You can make your opponent send 1 monster they control to the GY (their choice)」（电子化天使-荼吉尼-）是 `.foeSend`：结算时由对方选，不取对象。
 
+不从手卡的召唤规则的特殊召唤（`far_of`、`with_far`，记为 `MonsterSpec.far`：从哪里 `src`、怎么特殊召唤 `proc`）：
+「You can Special Summon this card (from your hand or Deck) by sending 1 face-up … and 1 face-up … monster you control to the GY」（凭依装着、凭依觉醒）：手卡的写进 `proc`，卡组的写进 `far`，两个只有拿卡的地方不同。
+「(from your hand or GY) by banishing 3 "Infernoid" monsters from your hand or GY」（狱火机）也一样；「while the total Levels and Ranks of all Effect Monsters you control are 8 or lower」是 `StatSum.stars`。光脉冲星龙从手卡和从墓地的代价不一样，两个分开写。
+「Must first be Special Summoned (from your Extra Deck) by banishing the above cards you control」「by shuffling the above cards you control into the Deck」「by sending the above cards you control to the GY」是接触融合（`CONTACT_RE`、`contact_of`）：`far.src` 是 `.extra`，代价按素材的写法一张一张地选，回到卡组的是 `PickHow.deck`。
+「(You do not use "Polymerization".)」不用另外写。
+「If this card Special Summoned by its effect attacks a Defense Position monster」（凭依装着的贯穿伤害）是 `FluxWhen.proc`；「When this card is Special Summoned by its effect」（凭依觉醒）是只在召唤规则的特殊召唤成功时诱发的 `SpHow.proc`。
+「(Flip effects are not activated.)」（VW-强击虎）是 `PosMap.quiet`；「change that attack target's battle position」（VWXYZ-神龙强击炮）是 `PosMap.struck`；「except "Void" cards」（狱火机·莉莉丝）是 `Sweep.spare`。
+「return 1 card your opponent controls to the hand」「inflict damage to your opponent equal to the original ATK of 1 monster they control (your choice)」（凭依觉醒）不取对象，结算时选，是 `More.wreck` 的 `Touch.back`、`Touch.singe`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

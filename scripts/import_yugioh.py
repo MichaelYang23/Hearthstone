@@ -1126,7 +1126,8 @@ def fusion_slots(line: str) -> list[str]:
     for part in line.split(" + "):
         m = re.fullmatch(r'"([^"]+)"', part)
         if m:
-            slots.append(name_filter(m[1]))
+            # "Elemental Hero Neos" on Elemental HERO Air Neos
+            slots.append(name_filter(m[1].replace("Elemental Hero ", "Elemental HERO ")))
             continue
         m = re.fullmatch(r"(\d+) (.*?)(monsters?|(?:Normal|Fusion|Ritual|Synchro|Xyz|Link) Monsters?)"
                          r"(?: with (\d+) or less (ATK|DEF))?", part)
@@ -1261,6 +1262,7 @@ SUMMON_TAIL = (r"(?:, but (?:(?:it|that (?:monster|target)) cannot (?:declare an
                rf"(?:, also (?:{END_LEAVE}|(?P<nsb>{NO_SYNCHRO})))?)?")
 SUMMON_SRC = {"hand": (".hand", ("fromHand",)), "Deck": (".deck", ("fromDeck",)),
               "hand or Deck": (".handOrDeck", ("fromHand", "fromDeck")),
+              "GY": ("{ fromGrave := true }", ("fromGrave",)),
               "hand or GY": (".handOrGrave", ("fromHand", "fromGrave")),
               "Deck or GY": (".deckOrGrave", ("fromDeck", "fromGrave")),
               "hand, Deck, or GY": ("{ fromHand := true, fromDeck := true, fromGrave := true }",
@@ -4698,6 +4700,10 @@ MONSTER_TRIGGER_TEMPLATES = [
      r"(?:When|If) this attacking card destroys an opponent's monster by battle: (?:You can activate this effect; this "
      r"card|It) can make a second attack in a row\.",
      lambda m: trig("(.destroysByBattle false)", ".encore", optional=True, can_miss=True)),
+    # Infernoid Adramelech: `bc:IsLocation(LOCATION_GRAVE)`, a direct attack is possible, too
+    (r"When this card destroys an opponent's monster by battle and sends it to the (?:GY|Graveyard): You can activate "
+     r"this effect; this card can make a second attack in a row\.",
+     lambda m: trig("(.destroysByBattle true)", ".encore", optional=True, can_miss=True)),
     (rf"While there is an? ({ATTR_RE}) monster on the field, if this card destroyed your opponent's monster by battle, "
      r"it can attack once again in a row\.",
      lambda m: trig("(.destroysByBattle false)", ".encore", optional=True, can_miss=True,
@@ -5064,7 +5070,9 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card is (?P<by>Fusion|Ritual|Synchro|Xyz|Link) Summoned(?::|,) ",
      lambda m: f"(.summonedBy .{m['by'].lower()})"),
     # By its own summon procedure: `GetSummonType()==SUMMON_TYPE_SPECIAL+SUMMON_VALUE_SELF`. Scrap Breaker
-    (r"(?P<wi>When|If) this card is Special Summoned this way(?::|,) ", lambda m: "(.summonedBy .proc)"),
+    # "by its effect": the "Awakening of the Possessed" monsters
+    (r"(?P<wi>When|If) this card is Special Summoned (?:this way|by its effect)(?::|,) ",
+     lambda m: "(.summonedBy .proc)"),
     (r"(?P<wi>When|If) this card is Flip Summoned(?::|,) ", lambda m: ".flipSummoned"),
     (r"(?P<wi>When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) ",
      lambda m: ".battleDestroyed"),
@@ -6206,6 +6214,19 @@ def born_sweep(m: re.Match) -> str:
 
 # A card in the opponent's Spell & Trap Zone: `c:GetSequence()<5`, not the Field Zone (`FieldFilter.noField`)
 ZONE_CARD = "{ monsters := false, side := some .opp, noField := true }"
+
+
+def st_of_two(a: str, b: str) -> str:
+    """The `CardFilter` of "1 `a` card or 1 `b` Spell/Trap" (archetypes in quotes), if every card of `a` is a Spell or a
+    Trap."""
+    x, y = a.strip('"'), b.strip('"')
+    if x not in SERIES or y not in SERIES or any(
+            x in (c.get("archetypes") or []) and c["cardType"] == "Monster" for c in CARD_BY_EN.values()):
+        raise Unsupported(f"{a} {b}")
+    return (f"{{ series := some {json.dumps(x, ensure_ascii=False)}, orSeries := some "
+            f"{json.dumps(y, ensure_ascii=False)}, sort := .spellTrap }}")
+
+
 TRIG_DOES += [
     (rf"(?P<opt>[Yy]ou can destroy|[Dd]estroy) all Special Summoned monsters {BORN_WHERE}\.", born_sweep),
     # Soul Scissors, Pyrorex the Elemental Lord: `aux.TRUE`, a face-down monster too
@@ -6232,8 +6253,10 @@ TRIG_DOES += [
     (r"(?P<opt>[Yy]ou can) target 1 Defense Position monster on the field; change that target to face-up Attack "
      r"Position\.", lambda m: ".repos true true { dfn := true, down := some true }"),
     # Blackwing - Elphin the Raven: a face-down monster is turned to face-up Attack Position
-    (r"(?P<opt>[Yy]ou can) target 1 monster your opponent controls; change that target's battle position\.",
-     lambda m: ".repos false true { atk := true, dfn := true, down := some true }"),
+    (r"(?P<opt>[Yy]ou can) target 1 monster your opponent controls; change that target's battle position"
+     r"(?P<quiet> \(Flip effects are not activated\))?\.",
+     lambda m: ".repos false true { atk := true, dfn := true, down := some true"
+               + (", quiet := true" if m["quiet"] else "") + " }"),
     # Batteryman Charger ("except" before "from"), White Tiger Summoner
     (rf"(?P<opt>[Yy]ou can Special Summon) 1 {TRIG_LEVEL}{TRIG_WHO}monster{EXCEPT}, from your "
      rf"(?P<src>hand or Deck|hand|Deck){TRIG_POS}{SUMMON_TAIL}\.",
@@ -6250,6 +6273,33 @@ TRIG_DOES += [
      r'(?:1 )?"(?P<nm>[^"]+)" from your Deck to your hand\.',
      lambda m: f".search {search_filter(m['who'], m['noun'], **excepts(m))[:-2]}, also := some "
                f"{name_zh(m['nm'])} }} false"),
+    # "1 "Spiritual Fire Art" card or 1 "Possessed" Spell/Trap" (the "Awakening of the Possessed" monsters): every card
+    # of the first archetype is a Spell or a Trap (`art_or_possessed`)
+    (r"(?P<opt>[Yy]ou can add) 1 (?P<wa>\"[^\"]+\") card or 1 (?P<wb>\"[^\"]+\") Spell/Trap from your Deck to your "
+     r"hand\.", lambda m: f".search {st_of_two(m['wa'], m['wb'])} false"),
+    # Familiar-Possessed - Dharc: `IsLevel(3,4)`
+    (rf"(?P<opt>[Yy]ou can add) 1 Level (?P<l1>\d+) or (?P<l2>\d+) {TRIG_WHO}monster from your Deck to your hand\.",
+     lambda m: f".search {card_filter(m['who'], minLevel=m['l1'], maxLevel=m['l2'])} false"),
+    # Chosen at resolution, from the GY (`SummonFrom.fromGrave`), negated: Awakening of the Possessed - Nefariouser
+    # Archfiend
+    (rf"(?P<opt>[Yy]ou can Special Summon) 1 {TRIG_LEVEL}{TRIG_WHO}monster from your (?P<src>GY){TRIG_POS}"
+     rf"{SUMMON_TAIL}\.",
+     lambda m: f".summonCard {summon_from(m, m['src'])} {card_filter(m['who'], **trig_extra(m))} "
+               f"{summon_pos(m['pos'])}"),
+    # A card of the opponent chosen at resolution (`More.wreck`): back to the hand (`Touch.back`), damage equal to
+    # `GetBaseAttack()` of a face-up monster whose original ATK is not 0 (`Touch.singe`). Awakening of the Possessed -
+    # Rasenryu, Greater Inari Fire
+    (r"(?P<opt>[Yy]ou can) return 1 card your opponent controls to the hand\.",
+     lambda m: ".more (.wreck { side := some .opp } (how := .back))"),
+    (r"(?P<opt>[Yy]ou can) inflict damage to your opponent equal to the original ATK of 1 monster they control \(your "
+     r"choice\)\.",
+     lambda m: ".more (.wreck { spellTraps := false, side := some .opp, faceDown := false } (how := .singe))"),
+    # Infernoid Nehemoth: `aux.TRUE`, face-down monsters too, `aux.ExceptThisCard(e)`
+    (r"(?P<opt>[Yy]ou can) destroy all other monsters on the field\.",
+     lambda m: ".destroyMonsters true true { faceDown := true, others := true }"),
+    # Infernoid Lilith: `c:IsFacedown() or not c:IsSetCard(0xc5)` (`Sweep.spare`)
+    (r"(?P<opt>[Yy]ou can) destroy all Spells and Traps on the field, except (?P<ex>\"[^\"]+\") cards\.",
+     lambda m: f".sweep {{ spare := some {strict_filter(m['ex'], sort='.any')} }}"),
     # Manju of the Ten Thousand Hands: `IsType(TYPE_RITUAL)` (`CardSort.rite`)
     (r"(?P<opt>[Yy]ou can add) 1 Ritual Monster or 1 Ritual Spell(?: Card)? from your Deck to your hand\.",
      lambda m: ".search { sort := .rite } false"),
@@ -6578,6 +6628,8 @@ IGN_MORE = [
     # "destroy all other cards on the field." (`Sweep.others`): `aux.ExceptThisCard(e)`, needs another card on the field
     # (`State.selfOk`). Judgment Dragon, Demise, King of Armageddon
     (r"destroy all other cards on the field\.", lambda m: ".sweep { monsters := true, others := true }"),
+    # Elemental HERO Storm Neos
+    (r"destroy all Spells and Traps on the field\.", lambda m: ".sweep {}"),
     (rf'Special Summon 1 "(?P<nm>[^"]+)" from your (?P<src>hand or Deck|hand|Deck){TRIG_POS}{SUMMON_TAIL}\.',
      lambda m: f".summonCard {summon_from(m, m['src'])} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
     # Gateway Dragon, Cipher Twin Raptor
@@ -6854,6 +6906,10 @@ IGNITION_TEMPLATES += [
     (ONCE + DISCARD + r"; destroy all (face-up )?monsters your opponent controls\.",
      lambda m: ign(".trig (.destroyMonsters false true " + ("{}" if m[6] else "{ faceDown := true }") + ")",
                    discard_cost(m), once=bool(m[1]))),
+    # XZ-Tank Cannon, YZ-Tank Dragon: a target that is face-down when the effect is activated and when it resolves
+    (ONCE + DISCARD + r", then target 1 face-down (Spell/Trap|monster) your opponent controls; destroy that target\.",
+     lambda m: ign(f".trig (.destroyCard {{ {'monsters' if m[6] == 'Spell/Trap' else 'spellTraps'} := false, side := "
+                   "some .opp, faceUp := false })", discard_cost(m), once=bool(m[1]))),
     (ONCE + DISCARD + r" to destroy 1 face-down card\.",
      lambda m: ign(".trig (.destroyCard { faceUp := false })", discard_cost(m), once=bool(m[1]))),
 ]
@@ -7553,6 +7609,9 @@ QUICK_WHEN = [
      r"activated \(Quick Effect\): ", "(.monsterEffect true)", {}),
     # Evolzar Dolkka: `re:GetHandler()~=e:GetHandler()`, either player's
     (r"When another monster's effect is activated \(Quick Effect\): ", "(.monsterEffect false)", {"others": True}),
+    # Infernoid Lilith
+    (r"Once per turn, when another monster's effect is activated \(Quick Effect\): ", "(.monsterEffect false)",
+     {"others": True, "once": True}),
     # Heroic Champion - Kusanagi (the once per turn stands in front)
     (r"Once per turn, during either player's turn, when a Trap Card is activated: ", ".trapActivated", {"once": True}),
     # Chevalier de Fleur, Void Ogre Dragon
@@ -7608,6 +7667,8 @@ QUICK_COSTS = [
     (r"[Yy]ou can Tribute 1 (?P<up>face-up )?(?P<o>other )?(?P<w>\"[^\"]+\"|(?:" + RACE_RE + r")) "
      r"monster(?:; |, then )",
      lambda m: ".tribute 1 " + quick_tribute(m)),
+    # The Infernoid monsters: `CheckReleaseGroup(tp,nil,1,nil)`, a face-down monster or this card itself, too
+    (r"[Yy]ou can Tribute 1 monster(?:; |, then )", lambda m: ".tribute 1 { faceDown := true }"),
     # Naturia Gaiastrio (sent, not discarded); Witchcrafter Edel, Witchcrafter Haine
     (r"[Yy]ou can send (?P<n>\d) (?P<w>[^;,]+?) from your hand to the (?:GY|Graveyard)(?:; |, then )",
      lambda m: ign_discard(m["n"], m["w"])),
@@ -7645,6 +7706,9 @@ def quick_tribute(m: re.Match) -> str:
 NEGATE_CARD = r"negate the activation, and if you do, destroy (?:it|that card|that monster)\."
 QUICK_DOES = [
     (NEGATE_CARD, lambda m: ".negateActivation {}"),
+    # Infernoid Lilith
+    (r"negate the activation, and if you do, banish (?:it|that card|that monster)\.",
+     lambda m: ".negateActivation { to := some .banish }"),
     # Number 65: Djinn Buster: the monster is not destroyed (`Negation.spare`)
     (r"negate the activation\.", lambda m: ".negateActivation { spare := true }"),
     (r"negate the Summon(?: or activation)?, and if you do, destroy (?:that monster\(s\)|it)\.",
@@ -7653,6 +7717,9 @@ QUICK_DOES = [
      lambda m: ".negateSummon { minLevel := 5 } .destroy" if "Level 5 or higher" in m.string else ".negateSummon {} "
      ".destroy"),
     (r"negate that attack, then end the Battle Phase\.", lambda m: ".negateAttack true .none false"),
+    # Infernoid Adramelech
+    (r"target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard); banish it\.",
+     lambda m: f".banishGrave {grave_filter(m[1])}"),
     # Prominence, Molten Swordsman: this card itself
     (r"this card gains (?P<n>\d+) ATK until the End Phase\.", lambda m: f".grow {{ n := {m['n']} }}"),
     # Zoodiac Drident ("on the field")
@@ -9087,6 +9154,12 @@ ATK_PER_MORE = [
      "对方场上的卡（里侧表示的也算）"),
     (GAINS + r"Spell/Trap your opponent controls()\.", ("oppSpellTraps", "faceDown"), "{ sort := .any }",
      "对方的魔法与陷阱区的卡（里侧表示的也算）"),
+    # Elemental HERO Flare Neos: `Card.IsType,0,LOCATION_ONFIELD,LOCATION_ONFIELD,nil,TYPE_SPELL+TYPE_TRAP`
+    (GAINS + r"Spell/Trap Card on the field()\.", ("mySpellTraps", "oppSpellTraps", "faceDown"), "{ sort := .any }",
+     "场上的魔法·陷阱卡（里侧表示的也算）"),
+    # Elemental HERO Magma Neos: `GetFieldGroupCount(0,LOCATION_ONFIELD,LOCATION_ONFIELD)`, this card, too
+    (GAINS + r"card on the field()\.", ("myField", "oppField", "mySpellTraps", "oppSpellTraps", "faceDown"),
+     "{ sort := .any }", "场上的卡（里侧表示的、这张卡自己也算）"),
     (GAINS + r"Continuous Spell in your Spell & Trap Zone()\.", ("mySpellTraps",),
      "{ sort := .spell (some .continuous) }", "自己的魔法与陷阱区的表侧表示的永续魔法"),
     # The cards of an archetype in your GY, Spells and Traps too (Elemental HERO Shining Phoenix Enforcer:
@@ -9503,6 +9576,11 @@ def flux_effect(s: str, equipped: bool, monster: bool) -> list[tuple[dict, str]]
     if m := re.fullmatch(r"Increase the DEF of all Defense Position monsters by (\d+) points", s):
         a = flux_amounts("gain", int(m[1]), "DEF")
         return [(dict(f="{ defense := some true }", **a), f"场上的表侧守备表示的怪兽{zh_amt(a)}")]
+    # Armityle the Chaos Phantom: "Gains 10,000 ATK"
+    s = re.sub(r"(?<=ains )(\d+),(\d{3})(?= ATK)", r"\1\2", s)
+    # Elemental HERO Air Neos: the value is the difference, 0 while your LP are not lower (`FLUX_FIXED`)
+    if monster and s == "this card gains ATK equal to the difference":
+        return [(dict(me="true", atkUp=1, per=per(ANY, "gap")), "这张卡攻击力上升那个差")]
     # "All Aqua-Type/WATER/Level 2 or lower monsters": all three (`IsLevelBelow(2) and IsAttribute and IsRace`); a
     # monster with no Level is not "Level 2 or lower"
     if m := re.fullmatch(rf"All ({RACE_RE})-Type/({ATTR_RE})/Level (\d+) or lower monsters gain (\d+) ATK", s):
@@ -9549,6 +9627,9 @@ def flux_effect(s: str, equipped: bool, monster: bool) -> list[tuple[dict, str]]
     return [(base | a, zh + zh_amt(a))]
 
 
+LOWER_LP = r"your (?:LP|Life Points) (?:is|are) lower than your opponent's"
+
+
 def flux_parts(sent: str, equipped: bool = False, monster: bool = False) -> list[tuple[dict, str]]:
     """The `Flux`es of a sentence (`Unsupported` if it is none): its conditions are in `whens`."""
     s = sent.removesuffix(".")
@@ -9573,6 +9654,10 @@ def flux_parts(sent: str, equipped: bool = False, monster: bool = False) -> list
         s, conds = m[1], [m[2]]
     if m := re.fullmatch(r"(.+?) (during your (?:opponent's )?(?:turn|Battle Phase) only)", s):
         s, conds = m[1], conds + [m[2]]
+    # Elemental HERO Air Neos: the condition is in the value (`StatPer.gap`)
+    if s == "this card gains ATK equal to the difference" and re.fullmatch(LOWER_LP, conds[0] if conds else ""):
+        conds = []
+        return [(d | dict(fixed="true"), f"自己基本分比对方低的场合，{z}") for d, z in flux_effect(s, equipped, monster)]
     whens = [flux_cond(x) for x in conds]
     # "this card gains 1000 ATK for each" (Batteryman AA): each copy of the name in the condition
     if s.endswith(" for each") and (m := re.fullmatch(r"all (\"[^\"]+\")\(s\) you control are in .+", conds[0] if conds
@@ -9823,11 +9908,12 @@ def ward_rec(target: str | None = None, by: str | None = None, battle: bool = Fa
 # (`Shield.whens`); "no cards in your hand": `Shield.noHand`. Of this card itself only what `MonsterSpec.piercing`
 # cannot say: double damage, "that was Special Summoned from the GY" (`IsSummonLocation(LOCATION_GRAVE)`:
 # `FluxWhen.born`).
-DRILL_END = (r"attacks a Defense Position monster, inflict (?P<two>double )?piercing battle damage(?: to your "
+DRILL_END = (r"attacks a Defense Position monster, inflict (?P<two>double )?piercing [Bb]attle [Dd]amage(?: to your "
              r"opponent)?\.")
 DRILL_WHO = (rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?(?P<kind>Ritual |Synchro )?[Mm]onster "
              r"(?:you control )?")
-DRILL_ME = rf"If this card (?P<gy>that was Special Summoned from the (?:GY|Graveyard) )?{DRILL_END}"
+DRILL_ME = (r"If this card (?:(?P<gy>that was Special Summoned from the (?:GY|Graveyard) )|(?P<own>(?:was )?Special "
+            rf"Summoned by (?:its|its own|this) effect (?:and )?))?{DRILL_END}")
 DRILL_RE = (rf"(?:While you control another (?P<oth>{RACE_RE}) monster, if|While you have (?P<nh>no) cards in your "
             rf"hand, if|If) (?:your|an?) {DRILL_WHO}{DRILL_END}")
 # Edeh Arae: the script gives the effect to itself when it is Special Summoned from the GY; Silvera: one sentence for
@@ -9845,10 +9931,12 @@ DRILL_SAME = [
 def drill_of(sent: str) -> tuple[list[str], list[str], str] | None:
     """`ward_of` for a sentence of DRILL_ME or DRILL_RE."""
     if m := re.fullmatch(DRILL_ME, sent):
-        if not m["two"] and not m["gy"]:
+        if not (m["two"] or m["gy"] or m["own"]):
             return None
-        who, fs = "这张卡", ["me := true"] + ["whens := [.born .grave]"] * bool(m["gy"])
-        when = "这张卡是从墓地特殊召唤的场合，" if m["gy"] else ""
+        # The "Familiar-Possessed" monsters: `GetSummonType()==SUMMON_TYPE_SPECIAL+SUMMON_VALUE_SELF`
+        who, fs = "这张卡", ["me := true"] + ["whens := [.born .grave]"] * bool(m["gy"]) \
+            + ["whens := [.proc]"] * bool(m["own"])
+        when = "这张卡是从墓地特殊召唤的场合，" if m["gy"] else "这张卡是用自己的召唤规则特殊召唤的场合，" if m["own"] else ""
     elif m := re.fullmatch(DRILL_RE, sent):
         f = flux_who(m["who"], type=f"some .{m['kind'].strip().lower()}" if m["kind"] else "", side="some .mine")
         fs, when = [f"f := {f}"], ""
@@ -10933,7 +11021,8 @@ PROC_LATER = r"If you Summon this way, during your next Standby Phase: Return th
 def proc_tail_of(c: dict, fields: list[str], rest: list[str]) -> tuple[list[str], list[str]]:
     """The fields of a `Proc` with those of the sentences right after the one of the procedure (PROC_MADE, PROC_LATER,
     PROC_OATHS, "You can only Special Summon "<this card>" once per turn this way."), and the sentences left. A trigger
-    effect "When you do: ..." becomes "When this card is Special Summoned this way: ..."."""
+    effect "When you do: ..." or "When Summoned this way: ..." becomes "When this card is Special Summoned this way:
+    ..."."""
     fields = list(fields)
     for pat, f in PROC_MADE:
         m = re.fullmatch(pat, rest[0]) if rest else None
@@ -10950,8 +11039,9 @@ def proc_tail_of(c: dict, fields: list[str], rest: list[str]) -> tuple[list[str]
         rest = rest[1:]
     if oath:
         fields.append(f"oath := {{ {oath} }}")
-    if rest and rest[0].startswith("When you do: "):
-        rest = ["When this card is Special Summoned this way: " + rest[0].removeprefix("When you do: ")] + rest[1:]
+    # "When Summoned this way: ...": Familiar-Possessed - Lyna
+    if rest and (m := re.match(r"When (?:you do|Summoned this way): ", rest[0])):
+        rest = ["When this card is Special Summoned this way: " + rest[0][m.end():]] + rest[1:]
     return fields, rest
 
 
@@ -11109,6 +11199,26 @@ def pay_of(what: str) -> list[str]:
             return ["cost := " + pick(strict_filter(m["who"]), "grave", how="banish", more=True)]
         if what == "banishing 1 face-up monster you control":
             return ["cost := " + pick("{}", "field", how="banish")]
+        # The "Familiar-Possessed" monsters (a named monster and one with the Attribute), the "Awakening of the
+        # Possessed" monsters (a Spellcaster and a Level 4 or lower one): two face-up cards, one for each condition
+        # (`aux.gffcheck`)
+        if m := re.fullmatch(r'sending 1 face-up (?P<a>"[^"]+"|.+? monster)(?: you control)? and 1 face-up (?P<b>.+? '
+                             r"monster) you control to the (?:GY|Graveyard)", what):
+            return ["cost := " + pick("{}", "field", n="2") + f" [{cost_filter(m['a'])}, {cost_filter(m['b'])}]"]
+        # Dystopia the Despondent (4 Level 1 monsters)
+        if m := re.fullmatch(r"sending (?P<n>\d+) face-up (?P<who>.+? monsters) you control to the (?:GY|Graveyard)",
+                             what):
+            return ["cost := " + pick(cost_filter(m["who"]), "field", n=m["n"])]
+        # Plasma Warrior Eitom
+        if m := re.fullmatch(r"Tributing 1 (?P<who>Level \d+ or higher monster)", what):
+            return [f"cost := .tribute {cost_filter(m['who'])}"]
+        # The big "Infernoid" monsters: `sum>8` refuses, `GetSum` of the Levels (Ranks) of the face-up Effect Monsters
+        if m := re.fullmatch(r"banishing (?P<n>\d+) (?P<who>.+? monsters) from your hand or (?:GY|Graveyard) while the "
+                             r"total Levels and Ranks of all Effect Monsters you control are (?P<k>\d+) or lower",
+                             what):
+            per = "{ f := { only := some .effect }, sum := some .stars, myField := true }"
+            return [f"cond := .count {per} 0 (some {m['k']})",
+                    "cost := " + pick(cost_filter(m["who"]), "hand", "grave", n=m["n"], how="banish")]
         # Garbage Lord: `Duel.CheckLPCost(tp,2000)`
         if m := re.fullmatch(r"paying (\d+) (?:LP|Life Points)", what):
             return [f"cost := .pay (.payLP {m[1]})"]
@@ -11126,6 +11236,79 @@ def pay_of(what: str) -> list[str]:
 # (Extra Deck monsters), the "/Assault Mode" monsters, Silent Swordsman LV7 (the card can be a monster).
 ONLY_WITH_RE = (r'Must (?P<first>first )?be Special Summoned (?:with|by) "(?P<n>[^"]+)"'
                 r"(?:,? and cannot be Special Summoned by other ways)?\.")
+
+
+# Summon procedures that (also) work from another place than the hand (`MonsterSpec.far`, a `Far`): "(from your hand or
+# Deck)" (the range of the EFFECT_SPSUMMON_PROC is LOCATION_HAND+LOCATION_DECK) and "(from your hand or GY)" are the
+# same procedure twice, `proc` and `far`; Lightpulsar Dragon has another cost in the GY. A "When this card is Special
+# Summoned this way" trigger does not look at the place. "(from your Extra Deck)" is `contact_of`.
+FAR_PLACE = r"\(from your hand or (Deck|GY|Graveyard)\)"
+FAR_SEND_RE = (r"You can Special Summon this card \(from your (?:GY|Graveyard)\) by sending (?P<what>.+?) from your "
+               r"hand to the (?:GY|Graveyard)\.")
+FAR_ZH = {"deck": "卡组", "grave": "墓地"}
+
+
+def far_of(text: str) -> tuple[str, str, str]:
+    """`text` with a summon procedure of FAR_PLACE among its first two sentences as one from the hand only, the other
+    place (a `Birth`) and nothing; or `text` without a sentence FAR_SEND_RE, `grave` and its `Proc`; or `text` and
+    nothing."""
+    sents = sentences(text)
+    for i, x in enumerate(sents[:2]):
+        m = re.search(FAR_PLACE, x)
+        if m and re.match(r"(?:You can|Must(?: first)? be) Special Summon", x):
+            place = "deck" if m[1] == "Deck" else "grave"
+            return " ".join(sents[:i] + [x.replace(m[0], "(from your hand)")] + sents[i + 1:]), place, ""
+        if m := re.fullmatch(FAR_SEND_RE, x):
+            try:
+                fs = banish_filters(m["what"])
+            except Unsupported:
+                continue
+            return (" ".join(sents[:i] + sents[i + 1:]), "grave",
+                    f"{{ cost := .pay (.pick {{ n := {len(fs)}, f := {{}}, hand := true }}) [{', '.join(fs)}] }}")
+    return text, "", ""
+
+
+def with_far(r: tuple | None, place: str, alone: str) -> tuple | None:
+    """The abilities `r` of a monster whose summon procedure from the hand also works from `place` (`far_of`), or None
+    if they have no such procedure."""
+    procs = [k for k in r[0] if k.startswith("proc := some ")] if r else []
+    if len(procs) != 1:
+        return None
+    k = f"far := some {{ src := .{place}, proc := {alone or procs[0].removeprefix('proc := some ')} }}"
+    KEYWORD_ZH_DYN[k] = (f"从{FAR_ZH[place]}的" + proc_zh(f"proc := some {alone}")) if alone else \
+        f"召唤规则的特殊召唤也可以从{FAR_ZH[place]}"
+    return r[0] + [k], *r[1:]
+
+
+# "Must first be Special Summoned (from your Extra Deck) by shuffling the above cards you control into the Deck." and
+# the like: `aux.AddContactFusionProcedure`, an EFFECT_SPSUMMON_PROC with the range LOCATION_EXTRA whose cost are the
+# Fusion Materials on the field (face-down ones too), `MonsterSpec.far` with `src := .extra`. "Must first be" is
+# EFFECT_SPSUMMON_CONDITION with `not e:GetHandler():IsLocation(LOCATION_EXTRA)`: no Fusion Summon by a card
+# (`MonsterSpec.only` with a name no card has), but once it was Summoned this way effects can Special Summon it
+# (`Card.proper`); "Must be" (Elder Entity N'tss) is also `MonsterSpec.noSpecial`.
+CONTACT_RE = (r"(?:Must (?P<first>first )?be Special Summoned \(from your Extra Deck\) by (?P<how>shuffling|banishing|"
+              r"sending) the above cards you control(?: into the Deck| to the (?:GY|Graveyard))?|This card can only be "
+              r"Special Summoned from your Extra Deck by (?P<old>returning) the above cards you control to the Deck)\."
+              r'(?: \(You do not use "Polymerization"\.\))?\s*')
+CONTACT_HOW = {"shuffling": (", how := .deck", "回到卡组"), "returning": (", how := .deck", "回到卡组"),
+               "banishing": (", how := .banish", "除外"), "sending": ("", "送去墓地")}
+
+
+def contact_of(line: str, text: str) -> tuple[str, list[str]]:
+    """The text of a Fusion Monster (after its materials `line`) without a leading CONTACT_RE, and the abilities of
+    that sentence."""
+    m = re.match(CONTACT_RE, text)
+    if not m:
+        return text, []
+    fs = fusion_slots(line)
+    how, zh = CONTACT_HOW[m["how"] or m["old"]]
+    far = (f"far := some {{ src := .extra, proc := {{ cost := .pay (.pick {{ n := {len(fs)}, f := {{}}, field := true, "
+           f"down := true{how} }}) [{', '.join(fs)}] }} }}")
+    first = m["first"] or m["old"]
+    KEYWORD_ZH_DYN[far] = f"把自己场上的融合素材怪兽{zh}，从额外卡组特殊召唤（接触融合，不需要「融合」）"
+    only = 'only := some "接触融合"'
+    KEYWORD_ZH_DYN[only] = f"{'首先' if first else ''}必须用这个方法特殊召唤"
+    return text[m.end():], ([] if first else ["noSpecial"]) + [far, only]
 
 
 def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
@@ -11353,6 +11536,9 @@ def proc_cond_zh(cond: str) -> str:
             depth += {"(": 1, ")": -1}.get(cond[i], 0)
             i += 1
         return proc_cond_zh(cond[m.end():i - 1]) + ("、而且" if m[1] == "both" else "、或者") + proc_cond_zh(cond[i + 2:-1])
+    if m := re.fullmatch(r"\.count \{ f := \{ only := some \.effect \}, sum := some \.stars, myField := true \} 0 "
+                         r"\(some (\d+)\)", cond):
+        return f"自己场上的效果怪兽的等级·阶级的合计在 {m[1]} 以下"
     m = re.fullmatch(r"\.count \{ f := (\{.*?\}), ((?:\w+ := true(?:, )?)+) \} (\d+)(?: \(some (\d+)\))?", cond)
     if m:
         keys = re.findall(r"(\w+) := true", m[2])
@@ -13321,6 +13507,8 @@ WATCH_WHEN = [
     # attack), Bravedrive (your attacking monster, `FieldWhen.declares`)
     (r"(?P<pre>Once per turn, when|When) your opponent's monster declares an attack: ", lambda m: ".foeAttack false"),
     (r"(?P<pre>When) any player's monster declares an attack: ", lambda m: ".foeAttack false true"),
+    # VWXYZ-Dragon Catapult Cannon: this card's own attack (EFFECT_TYPE_SINGLE), not a direct one
+    (r"(?P<pre>When) this card declares an attack on an opponent's monster: ", lambda m: ".attacks (some false)"),
     # Altergeist Dragvirion: `tc:IsControler(1-tp) and tc:IsSummonType(SUMMON_TYPE_SPECIAL)`
     (r"(?P<pre>When) an opponent's Special Summoned monster declares an attack: ",
      lambda m: ".foeAttack false false .special"),
@@ -13335,6 +13523,11 @@ WATCH_WHEN = [
 # What an effect of an attack declaration does to that attack or to the attacking monster (`FieldWhen.foeAttack`,
 # `FieldWhen.declares`)
 ATTACK_DOES = [
+    # `Duel.GetAttackTarget()` as the target (`PosMap.struck`); without Flip effects (`PosMap.quiet`)
+    (r"[Yy]ou can target the attack target; change that attack target's battle position(?P<quiet> \(Flip effects are "
+     r"not activated\))?\.",
+     lambda m: ".repos false true { atk := true, dfn := true, down := some true"
+               + (", quiet := true" if m["quiet"] else "") + ", struck := true }"),
     (r"[Yy]ou can negate (?:the|that) attack\.", lambda m: ".negateAttack"),
     # `a:IsFaceup() and a:IsType(TYPE_XYZ)`: `a:GetRank()*500`, on this card (EFFECT_UPDATE_ATTACK without an end)
     (r"[Yy]ou can negate the attack, and if you negated an Xyz Monster's attack, this card gains ATK equal to that "
@@ -13463,8 +13656,8 @@ def watch_plain(c: dict, x: str, more: tuple = ()) -> dict | None:
         opt = body[:7].lower() == "you can"
         try:
             when = make(m)
-            does = ATTACK_DOES + TRIG_DOES if when.startswith((".foeAttack ", ".declares ", ".targeted ")) \
-                else TRIG_DOES
+            does = ATTACK_DOES + TRIG_DOES \
+                if when.startswith((".foeAttack ", ".declares ", ".targeted ", ".attacks ")) else TRIG_DOES
             does = extra + does
             effect = next((e for b in (body, body[0].lower() + body[1:], body[0].upper() + body[1:])
                            if (e := match_template(does, b))), None)
@@ -13768,6 +13961,10 @@ OUT_OF_TURN = "|".join((
     r"Spell directly from your Deck\.",
     # The Elemental Lords: a later turn
     r"If this face-up card leaves the field, skip the Battle Phase of your next turn\.",
+    # Elemental HERO Air Neos; Magma Neos, Storm Neos: "this way" is in the End Phase
+    r"This card returns to the Extra Deck during the End Phase\.",
+    r"If this card is (?:shuffled|returned) into the Extra Deck this way: (?:Return all cards on the field to the hand|"
+    r"Shuffle all cards on the field into the Deck)\.",
     # Odin, Father of the Aesir: by its effect in the End Phase; Ultimate Insect LV1: in the Standby Phase
     r"When Summoned this way: You can draw 1 card\.",
     # Majestic Mech - Goryu, Pyrotech Mech - Shiryu: Tribute Summoned with 1 Tribute (ONE_TRIBUTE_RE)
@@ -14605,6 +14802,8 @@ def plain_text(en: str) -> str:
     en = en.replace("Xyz monster in your", "Xyz Monster in your")
     en = re.sub(r" (?:This effect cannot be negated by the effect of|This effect is unaffected by|This card's "
                 r'activation and effect are unaffected by) "Necrovalley"\.$', "", en)
+    # What a position change does not do (`PosMap.quiet`) belongs to its sentence: VW-Tiger Catapult
+    en = re.sub(r"\. \((Flip effects are not activated)\.\)", r" (\1).", en)
     return re.sub(r'^\(This card is not treated as an? "[^"]+" card\.\)\s+', "",
                   en.replace('monster "Fur Hire"', '"Fur Hire" monster'))
 
@@ -15604,6 +15803,10 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         # Tellarknight Lyran: the archetype is among the card's archetypes, as in `hard_once`
         if (x := re.match(ALWAYS_TREATED, text)) and all(a in c.get("archetypes", []) for a in x.groups() if a):
             return classify_monster(dict(c, text=dict(c["text"], en=text[x.end():])))
+        # A summon procedure that also works from the Deck or the GY (`far_of`)
+        rest, place, alone = far_of(text)
+        if place and (r := with_far(classify_monster(dict(c, text=dict(c["text"], en=rest))), place, alone)):
+            return r
         # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
         if (rest := in_turn(text)) != text:
             r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
@@ -15989,6 +16192,13 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
             return None
         KEYWORD_ZH_DYN.update(over)
         return (list(over) + r[0][0], *r[0][1:]), r[1]
+    rest, contact = contact_of(first.strip(), rest.strip()) if k == "Fusion" else (rest, [])
+    if contact:
+        r = classify_extra(dict(c, text=dict(c["text"], en=first + "\n" + rest))) if rest else \
+            (([], None, None, None, None), kind_lean)
+        if r is None or any(x in contact or x.startswith(("far := ", "only := ")) for x in r[0][0]):
+            return None
+        return (contact + r[0][0], *r[0][1:]), r[1]
     rest, only = summon_only(k, rest.strip())
     if "Effect" not in tl:
         # Archfiend Black Skull Dragon, Cyber Saurus: what the data say anyway (`Card.series`)
@@ -17508,7 +17718,8 @@ def effect_doc(c: dict, r: tuple) -> str:
     if kws:
         # An Extra Deck monster that can only be Special Summoned by the Summon of its kind (`summon_only`).
         e = next((x for x in EXTRA if x in c["typeLine"]), None)
-        return " · " + "、".join(f"只能{EXTRA_ZH[e][:2]}召唤" if k == "noSpecial" and e else
+        contact = any(k.startswith("far := some { src := .extra") for k in kws)
+        return " · " + "、".join(f"只能{'接触融合' if contact else EXTRA_ZH[e][:2] + '召唤'}" if k == "noSpecial" and e else
                                 special_zh(kws, "Ritual" in c["typeLine"]) if k == "noSpecial" else keyword_zh(k)
                                 for k in kws) + \
             (" · 诱发效果（" + when + "）" + (" · 诱发即时效果" if qk else "") if tr else

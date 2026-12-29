@@ -907,12 +907,13 @@ def State.updateFirst (s : State) (side : Side) (id : Nat) (f : Monster → Mons
 def Monster.turn (m : Monster) (pos : Position) : Monster :=
   { m with pos, turnedUp := m.turnedUp || m.pos == .faceDown }
 
-/-- `side` 一方编号为 `id` 的怪兽变成表侧表示 `pos`；原来是里侧表示的话，它的反转效果诱发（`Monster.turnedUp`） -/
-def State.flipTo (s : State) (side : Side) (id : Nat) (pos : Position) : State :=
+/-- `side` 一方编号为 `id` 的怪兽变成表侧表示 `pos`；原来是里侧表示的话，它的反转效果诱发（`Monster.turnedUp`；
+`quiet` 为真时不诱发，`PosMap.quiet`） -/
+def State.flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (quiet : Bool := false) : State :=
   match (s.player side).monster? id with
   | some m =>
     let t := s.updateMonster side id (·.turn pos)
-    if m.pos == .faceDown then t.addPending (m.fires side .flip) else t
+    if m.pos == .faceDown && !quiet then t.addPending (m.fires side .flip) else t
   | none => s
 
 /-- 改变表示形式的效果 `p` 改变怪兽 `m` 的表示形式吗（连接怪兽不能改变表示形式） -/
@@ -926,7 +927,7 @@ def State.reposAt (s : State) (p : PosMap) (side : Side) (id : Nat) : State :=
   | some m =>
     if m.spec.isLink then s else
       match p.apply m.pos with
-      | some pos => s.flipTo side id pos
+      | some pos => s.flipTo side id pos p.quiet
       | none => s
   | none => s
 
@@ -1128,10 +1129,10 @@ def FieldFilter.ok (f : FieldFilter) (who side : Side) (faceUp : Bool) : Bool :=
     | none => true
 
 /-- `Effect.sweep w` 的范围里有自己（`own`）或者对方魔法与陷阱区的卡 `c` 吗。灵摆区的怪兽卡当作魔法卡（不是通常、永续、装备
-那些种类的；ygopro 的 `GetType` 在灵摆区是 `TYPE_PENDULUM+TYPE_SPELL`） -/
+那些种类的；ygopro 的 `GetType` 在灵摆区是 `TYPE_PENDULUM+TYPE_SPELL`），表侧表示的满足 `w.spare` 的不算 -/
 def Sweep.hits (w : Sweep) (own : Bool) (c : SetCard) : Bool :=
   (if own then w.mine else w.opp) && (if c.faceUp then w.faceUp else w.faceDown) &&
-    !(w.noField && c.card.kind.isField) &&
+    !(w.noField && c.card.kind.isField) && !(c.faceUp && w.spare.any (·.matches c.card)) &&
     if c.card.isMonster then w.f.sort == .any || w.f.sort == .spell none || w.f.sort == .spellTrap
     else w.f.matches c.card
 
@@ -1285,6 +1286,7 @@ def StatSum.of (v : StatSum) (m : Monster) : Nat :=
   | .link => m.spec.linkRating
   | .dfn => m.origDfn
   | .atk => m.origAtk
+  | .stars => m.level + m.spec.rank
   | .mats f => m.xyzMats.countP fun x => f.matches x.1
   | .matAtk f => m.matSum f (·.atk)
   | .matDfn f => m.matSum f (·.dfn)
@@ -1484,6 +1486,7 @@ def FluxWhen.holds (x : FluxWhen) (s : State) (who : Side) (c : Option Monster) 
   | .attacks => s.battle.any (·.attacker == m.id)
   | .special => c.any (·.sp.isSome)
   | .born b => c.any (·.sp == some b)
+  | .proc => c.any (·.byProc)
   | .stance atk => (m.pos == .attack) == atk
 
 /-- 变化的数值最多是 `Flux.cap` -/
@@ -3892,7 +3895,8 @@ def State.atone (s : State) (who : Side) (id : Nat) (x : Option Source) : State 
 * 选了抽卡（`More.mayDraw`）；
 * 苦涩的决断（`More.dupe`）：选的卡还在卡组的话；
 * 选了场上的 1 张卡破坏（`More.wreck`；`x` 是效果的来源）：破坏了怪兽的话给与伤害（现在的攻击力）；选了手卡的话那张手卡
-  送去墓地；`Touch.send` 的话不是破坏，是送去墓地；`Touch.scorch` 的话只给与对方那只怪兽现在的攻击力数值的伤害；
+  送去墓地；`Touch.send` 的话不是破坏，是送去墓地；`Touch.scorch` 的话只给与对方那只怪兽现在的攻击力数值的伤害
+  （`Touch.singe`：原本的攻击力）；`Touch.back` 的话回到持有者的手卡（`State.bounceAll`）；
 * 攻击力（守备力）在某个数值以下的怪兽全部破坏（`More.raze`，没有要选的）；
 * 把卡变成超量素材（`State.stack`）；选了超量素材（`.mats`）取除（`State.stripMats`）；
 * 选了自己墓地的 1 张卡（`More.salvage`）：加入手卡；
@@ -3913,7 +3917,12 @@ def State.more (s : State) (who : Side) (m : More) (r : Option Ref) (x : Option 
   | .wreck _ _ _ .scorch .., some (.monster id) =>
     s.modifyPlayer who.other
       (·.damage (s.takes who.other (((s.findMon id).map fun p => s.atkOf p.1 p.2).getD 0)))
+  | .wreck _ _ _ .singe .., some (.monster id) =>
+    s.modifyPlayer who.other
+      (·.damage (s.takes who.other (((s.findMon id).map fun p => s.origAtkOf p.1 p.2).getD 0)))
   | .wreck _ _ _ .atone .., some (.monster id) => s.atone who id x
+  | .wreck _ _ _ .back .., some (.monster id) | .wreck _ _ _ .back .., some (.spellTrap id) =>
+    s.bounceAll x [({}, id)]
   | .wreck _ _ _ .send .., some (.monster id) =>
     (s.removeMonsters .mine (s.breaks (killer true x) .mine (·.id == id)) false true).removeMonsters .opp
       (s.breaks (killer true x) .opp (·.id == id)) false true
@@ -4876,7 +4885,8 @@ def State.choiceOf (s : State) (who : Side) : Effect → Option Target → Optio
     match (s.player side).monsters[i]? with
     | some m =>
       if f.monsters && f.ok who side m.faceUp && f.card.all (·.matches m.seen) && (but != some m.id &&
-          (how != .scorch || s.atkOf side m != 0) && f.came.ok m.sp) then some (.monster m.id) else none
+          (how != .scorch || s.atkOf side m != 0) && (how != .singe || s.origAtkOf side m != 0) &&
+          f.came.ok m.sp) then some (.monster m.id) else none
     | none => none
   | .more (.wreck f _ true ..), some (.discard [i]) =>
     match (s.player who).hand[i]? with
@@ -7657,6 +7667,7 @@ def Effect.burns : Effect → Bool × Bool
   | .redirect (.direct b) => (b, false)
   | .smite z => (z.burn != 0 || z.orig != 0, false)
   | .tally _ _ gain | .lost _ gain | .halfHurt _ _ gain => (!gain, false)
+  | .more (.wreck _ b _ how ..) => (b || how == .scorch || how == .singe, false)
   | .sendMonster h => (h.burn != 0, false)
   | .swarm w => (w.burn != 0, w.hurt != 0)
   | _ => (false, false)
@@ -7700,7 +7711,6 @@ def Next.burns : Next → Bool × Bool
   | .fx e _ foe => if foe then (e.burns.2, e.burns.1) else e.burns
   | .burn _ => (true, false)
   | .burnAtk both _ => (true, both)
-  | .pick (.more (.wreck _ b _ how ..)) _ _ => (b || how == .scorch, false)
   | .burnTop => (true, false)
   | .pick e _ _ => e.burns
   | _ => (false, false)
@@ -8317,7 +8327,10 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     else none
   | .repos mine opp p, some (.monster side i) =>
     match (s.player side).monsters[i]? with
-    | some m => if (if side == who then mine else opp) && p.moves m then some (some (.monster m.id)) else none
+    | some m =>
+      if (if side == who then mine else opp) && p.moves m && (!p.struck || s.battle.any (·.target == some m.id)) then
+        some (some (.monster m.id))
+      else none
     | none => none
   | .reborn own f dfn _ .grave _ _ _ _ foe, some (.grave side i z)
   | .reborn own f dfn _ .both _ _ _ _ foe, some (.grave side i z) =>
@@ -8607,11 +8620,13 @@ def Monster.payable (m : Monster) (send : Bool := false) : Bool :=
 「从场上离开的场合除外」的怪兽、要被战斗破坏的怪兽不可以 -/
 def Monster.homely (m : Monster) : Bool := !m.token && m.spec.extra.isNone && !(m.doomed || m.outcast)
 
-/-- 作为代价（`PickHow`）处理怪兽 `m` 可以吗 -/
+/-- 作为代价（`PickHow`）处理怪兽 `m` 可以吗。回到卡组（`PickHow.deck`；额外卡组的怪兽回到额外卡组）的和回到手卡的差不多，
+只是额外卡组的怪兽也可以 -/
 def PickHow.fits (h : PickHow) (m : Monster) : Bool :=
   match h with
   | .banish => true
   | .hand => m.homely
+  | .deck => !m.token && !(m.doomed || m.outcast)
   | _ => m.payable (h == .send)
 
 /-- 从手卡、场上、卡组里选代价（`Cost.pick`）时能选编号 `j` 的卡吗（`pickMonster` 这些；`p` 是发动的卡已经离开之后的玩家）：
@@ -8642,7 +8657,7 @@ def PickCost.lenOk (k : PickCost) (p : Player) (d : List Nat) : Bool :=
 场上的见 `State.payPick` -/
 def PickCost.payRest (k : PickCost) (h t : List Nat) (p : Player) : Player :=
   match k.how with
-  | .reveal | .hand => p
+  | .reveal | .hand | .deck => p
   | .banish =>
     if k.grave then { p with hand := dropIdxs h p.hand, grave := dropIdxs t p.grave,
                              banished := p.banished ++ (pickIdxs h p.hand ++ pickIdxs t p.grave) }
@@ -8715,11 +8730,11 @@ def Cost.chosen (c : Cost) (d : List Nat) (p : Player) : List Card :=
       if k.grave then (pickIdxs (picksIn 3 d) p.grave).map Card.lying else pickIdxs (picksIn 3 d) p.deck
   | _ => []
 
-/-- 作为代价 `c` 离场的自己的怪兽是第几只（`d` 是选的编号；回到手卡的不算：`State.payBackOne` 可能让它留在场上） -/
+/-- 作为代价 `c` 离场的自己的怪兽是第几只（`d` 是选的编号；回到手卡、卡组的不算：`State.payBackOne` 可能让它留在场上） -/
 def Cost.off (c : Cost) (d : List Nat) : List Nat :=
   match c with
   | .tribute .. => d
-  | .pick k => if k.how == .hand then [] else picksIn 0 d
+  | .pick k => if k.how.goes then [] else picksIn 0 d
   | _ => []
 
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
@@ -8739,32 +8754,33 @@ def PickHow.gone : PickHow → Gone
   | .banish => .exiled
   | _ => .sent
 
-/-- `who` 场上编号是 `id` 的卡作为代价回到手卡（`State.bounceSpellTrap`、`State.bounceMonster`）：手卡多了 1 张，所以用掉 1 次
-`Player.effectsLeft`，用完了的话留在场上（一回合的长度有限，见 `TurnBound.lean`；真的对局里用不完） -/
-def State.payBackOne (s : State) (who : Side) (id : Nat) : State :=
+/-- `who` 场上编号是 `id` 的卡作为代价回到手卡（`to`：或者卡组；`State.bounceSpellTrap`、`State.bounceMonster`）：手卡
+（卡组）多了 1 张，所以用掉 1 次 `Player.effectsLeft`，用完了的话留在场上（一回合的长度有限，见 `TurnBound.lean`；真的
+对局里用不完） -/
+def State.payBackOne (s : State) (who : Side) (id : Nat) (to : Home := .hand) : State :=
   if (s.player who).effectsLeft = 0 then s
   else
     let t := s.modifyPlayer who (·.spend 1)
     match (t.player who).spellTraps.find? (·.id == id), (t.player who).monsters.find? (·.id == id) with
-    | some c, _ => t.bounceSpellTrap who c
-    | none, some m => t.bounceMonster who m
+    | some c, _ => t.bounceSpellTrap who c to
+    | none, some m => t.bounceMonster who m to
     | none, none => t
 
-/-- **作为代价回到手卡**（`PickHow.hand`）：`who` 场上编号是 `ids` 的卡一张一张回到手卡；和它们连着的怪兽被破坏的话，场上的卡
-看它们的效果诱发（`State.mourn`）。回到手卡的怪兽「从场上离开的场合」的效果在 `State.toll` 里看 -/
-def State.payBack (s : State) (who : Side) (ids : List Nat) : State :=
-  if ids.isEmpty then s else (ids.foldl (·.payBackOne who ·) s).mourn
+/-- **作为代价回到手卡、卡组**（`PickHow.goes`）：`who` 场上编号是 `ids` 的卡一张一张回到手卡（`to`：或者卡组）；和它们连着的
+怪兽被破坏的话，场上的卡看它们的效果诱发（`State.mourn`）。回去的怪兽「从场上离开的场合」的效果在 `State.toll` 里看 -/
+def State.payBack (s : State) (who : Side) (ids : List Nat) (to : Home := .hand) : State :=
+  if ids.isEmpty then s else (ids.foldl (·.payBackOne who · to) s).mourn
 
-/-- 从手卡、场上、卡组里选的代价 `d` 里回到手卡的卡（`PickHow.hand`）的编号；不是回到手卡的代价的话没有 -/
+/-- 从手卡、场上、卡组里选的代价 `d` 里回到手卡、卡组的卡（`PickHow.goes`）的编号；不是这样的代价的话没有 -/
 def PickCost.backIds (k : PickCost) (d : List Nat) (p : Player) : List Nat :=
-  if k.how == .hand then
+  if k.how.goes then
     (pickIdxs (picksIn 0 d) p.monsters).map (·.id) ++ (pickIdxs (picksIn 1 d) p.spellTraps).map (·.id)
   else []
 
-/-- 从手卡、场上、卡组里选的代价（`Cost.pick`）里场上的卡离场：回到手卡的见 `State.payBack`；别的话怪兽和 `Cost.tribute` 一样
+/-- 从手卡、场上、卡组里选的代价（`Cost.pick`）里场上的卡离场：回到手卡、卡组的见 `State.payBack`；别的话怪兽和 `Cost.tribute` 一样
 （`State.payCost`），魔法·陷阱卡和 `Cost.sendST` 一样 -/
 def State.payPick (s : State) (who : Side) (k : PickCost) (d : List Nat) : State :=
-  if k.how == .hand then s.payBack who (k.backIds d (s.player who)) else
+  if k.how.goes then s.payBack who (k.backIds d (s.player who)) k.how.home else
   let s1 := if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone
   if (picksIn 1 d).isEmpty then s1
   else (s1.removeSpellTraps who (fun x => (pickIdxs (picksIn 1 d) (s.player who).spellTraps).any (·.id == x.id))
@@ -9017,9 +9033,15 @@ def Card.costFirst (c : Card) : Bool :=
   | some e => e.costFirst
   | none => false
 
-/-- 有优先权的一方发动卡 `c`：卡离开原来的位置、支付代价（解放怪兽的话，解放的怪兽已经送去墓地了）之后的局面 -/
+/-- `who` 发动卡 `c`：是场地魔法的话，自己原来的表侧表示的场地魔法这时就送去墓地（ygopro 的 `move_to_field`；
+发动之后被无效，原来的那张也已经不在了） -/
+def State.oust (s : State) (who : Side) (c : Card) : State :=
+  if c.kind.isField then s.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) false false else s
+
+/-- 有优先权的一方发动卡 `c`：卡离开原来的位置、支付代价（解放怪兽的话，解放的怪兽已经送去墓地了）之后的局面；
+场地魔法的话自己原来的场地魔法也已经送去墓地（`State.oust`） -/
 def State.paid (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) : State :=
-  (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d
+  ((s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d).oust s.priority c
 
 /-- 选对象时的局面：代价是解放怪兽、把自己场上的卡送去墓地的卡（`Cost.tributes`），和先支付代价的效果（`Card.costFirst`），
 是支付了代价之后的局面（`State.paid`：作为代价丢弃的卡已经在墓地里了，编号接在原来的墓地后面；
@@ -9845,8 +9867,14 @@ def ProcCost.chosen (c : ProcCost) (cs : List Nat) (p : Player) : List Card :=
   | .pay c _ => c.chosen cs p
   | _ => []
 
+/-- 从 `o` 的召唤规则的特殊召唤记作哪种方法：从额外卡组的是接触融合 -/
+def Birth.procHow : Birth → SpHow
+  | .extra => .contact
+  | _ => .proc
+
 /-- **召唤规则的特殊召唤**（`Action.proc`）：把第 `i` 张手卡（有 `MonsterSpec.proc` 的怪兽）特殊召唤到主要怪兽区，
-`d` 为真时表侧守备表示，代价是 `cs`（`State.procCostOk`）。
+`d` 为真时表侧守备表示，代价是 `cs`（`State.procCostOk`）。`o` 不是 `hand` 的话，这张卡是刚从那里拿过来的
+（`Player.fetch`、`State.procFrom`），看 `MonsterSpec.far`（`MonsterSpec.procAt`）。
 
 只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，不能被连锁），条件（`State.procCond`）要成立；
 每回合不限次数，`Proc.once` 的话这个卡名的这种特殊召唤 1 回合 1 次（`State.used`）；这回合不能特殊召唤这张卡的话
@@ -9854,30 +9882,47 @@ def ProcCost.chosen (c : ProcCost) (cs : List Nat) (p : Player) : List Card :=
 它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；把对方的魔法·陷阱卡送去墓地的话那张卡离场（不是破坏）；
 作为代价的墓地的卡除外。「之后这回合自己不能……」（`Proc.oath`）的记下来（支付代价的时候，这次召唤不看它）。
 召唤出来的怪兽的攻击力、等级按作为代价的卡变（`Proc.made`、`ProcMade.on`）。召唤成功之后打开响应窗口（`Event.special`）。 -/
-def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option State :=
+def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) (o : Birth := .hand) : Option State :=
   match s.me.hand[i]? with
   | some c =>
     match c.kind with
     | .monster spec =>
-      match spec.proc with
+      match spec.procAt o with
       | some p =>
         if s.isMain && s.procCond p.cond && p.posOk d && s.procCostOk (s.me.without false i) p.cost cs &&
-            s.maySpecial .mine c .proc && !(p.once && s.used.contains (.mine, c.name, .proc)) then
+            s.maySpecial .mine c o.procHow && !(p.once && s.used.contains (.mine, c.name, .proc)) then
           let s1 := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           let s2 := s1.payProc p.cost cs
           let m := p.made.on (p.cost.chosen cs (s.me.without false i))
-            { c.pendMonster d .main s.nextId with made := spec.madeStat }
+            { c.pendMonster d .main s.nextId o with made := spec.madeStat, byProc := true }
           let s3 := { s2.modifyPlayer .mine fun q =>
-              { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, .proc⟩] }
+              { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, o.procHow⟩] }
             with nextId := s.nextId + 1 }
           some (if s3.negatable (.special []) then
-              s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, .proc⟩]) (m.fires .mine (.specialSummon .proc))
-            else (s3.addPending (m.fires .mine (.specialSummon .proc))).openWindow (.special s.nextId))
+              s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, o.procHow⟩]) (m.fires .mine (.specialSummon o.procHow))
+            else (s3.addPending (m.fires .mine (.specialSummon o.procHow))).openWindow (.special s.nextId))
         else none
       | none => none
     | _ => none
   | none => none
+
+/-- 不从手卡的召唤规则的特殊召唤（`MonsterSpec.far`）先把 `o`（卡组、墓地、额外卡组）的第 `i` 张卡拿到手卡最后，再和
+从手卡的一样召唤。从墓地的要用掉 1 次 `Player.effectsLeft`，效果被无效的卡（`Card.dull`）不行 -/
+def Player.fetch (p : Player) (o : Birth) (i : Nat) : Option Player :=
+  match o with
+  | .deck => p.deck[i]?.map fun c => { p with deck := p.deck.eraseIdx i, hand := p.hand ++ [c] }
+  | .extra => p.extra[i]?.map fun c => { p with extra := p.extra.eraseIdx i, hand := p.hand ++ [c] }
+  | .grave => (p.grave[i]?.filter fun c => c.dull.isNone && p.effectsLeft != 0).map fun c =>
+      { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c.reset], effectsLeft := p.effectsLeft - 1 }
+  | _ => none
+
+/-- 从 `o` 的第 `i` 张卡的召唤规则的特殊召唤（`Action.proc`）：手卡的见 `State.procSummon`，别的先拿到手卡最后
+（`Player.fetch`），再这样召唤那一张。凭依装着-奥丝（卡组）、狱火机·亚得米勒（墓地）、大地新宇侠（额外卡组） -/
+def State.procFrom (s : State) (i : Nat) (d : Bool) (cs : List Nat) (o : Birth) : Option State :=
+  match o with
+  | .hand => s.procSummon i d cs
+  | o => (s.me.fetch o i).bind fun p => ({ s with me := p } : State).procSummon s.me.hand.length d cs o
 
 /-- **把灵摆怪兽卡发动到灵摆区**（`Action.scale`）：自己的第 `i` 张手卡是灵摆怪兽卡，在自己的主要阶段、
 开放状态下（见 `State.stepMain`），灵摆区（`Player.pzone`）不到两张，这回合能发动这个卡名的卡（`Player.locked`）
@@ -10006,13 +10051,13 @@ def IgnCost.why : IgnCost → Gone
 /-- 动作里选的代价 `ts` 中解放的怪兽：代价是取除超量素材、丢弃手卡（或者放回卡组）、支付基本分的话没有；
 从手卡、场上、卡组里选的（`IgnCost.pick`）是其中场上的怪兽（回到手卡的见 `IgnCost.backIds`） -/
 def IgnCost.tributeIdxs : IgnCost → List Nat → List Nat
-  | .pick k, ts => if k.how == .hand then [] else picksIn 0 ts
+  | .pick k, ts => if k.how.goes then [] else picksIn 0 ts
   | .detach _, _ | .discard .., _ | .payLP _, _ | .bottom .., _ | .banish .., _ => []
   | _, ts => ts
 
 /-- 动作里选的代价 `ts` 中自己场上的魔法·陷阱卡（`IgnCost.pick`） -/
 def IgnCost.setIdxs : IgnCost → List Nat → List Nat
-  | .pick k, ts => if k.how == .hand then [] else picksIn 1 ts
+  | .pick k, ts => if k.how.goes then [] else picksIn 1 ts
   | _, _ => []
 
 /-- 动作里选的代价 `ts` 中回到手卡的自己场上的卡的编号（`PickCost.backIds`） -/
@@ -10020,6 +10065,11 @@ def IgnCost.backIds (c : IgnCost) (ts : List Nat) (p : Player) : List Nat :=
   match c with
   | .pick k => k.backIds ts p
   | _ => []
+
+/-- 起动效果的代价里回到手卡、卡组的卡回到哪里（`PickHow.home`） -/
+def IgnCost.home : IgnCost → Home
+  | .pick k => k.how.home
+  | _ => .hand
 
 /-- 动作里选的代价 `ts` 中取除的超量素材：代价是取除超量素材的话就是 `ts`，否则没有 -/
 def IgnCost.detachIdxs : IgnCost → List Nat → List Nat
@@ -10084,7 +10134,7 @@ def State.payOut (s : State) (who : Side) (i n : Nat) (use : Monster → Monster
 （`IgnCost.backIds`）最后回到手卡（`State.payBack`） -/
 def State.payAct (s : State) (who : Side) (i n : Nat) (use : Monster → Monster) (c : IgnCost) (ts : List Nat) :
     State :=
-  (s.payOut who i n use c ts).payBack who (c.backIds ts (s.player who))
+  (s.payOut who i n use c ts).payBack who (c.backIds ts (s.player who)) c.home
 
 /-- 来源是 `x` 的效果 `e` 现在有可以选的对象吗，`t` 是打算选的对象：选怪兽的话，双方场上要有一只能成为对象、
 也满足效果的条件的怪兽（不一定是打算选的那只）；选别的卡、没有对象的效果不看 -/
@@ -10321,9 +10371,20 @@ def State.bodyOf (s : State) (q : Pend) : Option Body :=
     | none, none =>
       ((s.player q.who).banished.reverse.find? (·.name == q.name)).map fun c => { card := c, place := .away }
 
-/-- 诱发的效果 `q` 满足「……的场合才能把这个效果发动和处理」的条件吗（`Need.ok`；场上的魔法陷阱卡的另外看） -/
+/-- 诱发的效果 `q` 是「可以把这张卡以外的怪兽全部破坏」（`MonsterFilter.others`）的话，还有别的怪兽能破坏吗：
+狱火机·拿玛。必发的不看（沙尘之恶灵、红莲魔龙/爆裂体：没有别的怪兽也发动） -/
+def State.othersLeft (s : State) (q : Pend) : Bool :=
+  !q.optional || match q.effect with
+    | .destroyMonsters mine opp f =>
+      !f.others || (mine && (s.player q.who).monsters.any fun x => q.mon != some x.id && f.matches q.who q.who x) ||
+        (opp && (s.player q.who.other).monsters.any (f.matches q.who q.who.other))
+    | _ => true
+
+/-- 诱发的效果 `q` 满足「……的场合才能把这个效果发动和处理」的条件吗（`Need.ok`；场上的魔法陷阱卡的另外看），
+「这张卡以外的」还有吗（`State.othersLeft`） -/
 def State.pendNeed (s : State) (q : Pend) : Bool :=
-  (((s.bodyOf q).map Body.card).or (q.rise.map Riser.card)).all fun c => c.needs.ok s q.who q.mon c
+  ((((s.bodyOf q).map Body.card).or (q.rise.map Riser.card)).all fun c => c.needs.ok s q.who q.mon c) &&
+    s.othersLeft q
 
 /-- 诱发的效果 `p` 以 `t` 为对象、支付代价 `cs`（`State.feeOk`）发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，发动条件
 （「发动和处理」的条件看 `State.pendNeed`），卡组够后半句抽
@@ -10765,14 +10826,16 @@ def Card.blank (c : Card) : Bool :=
   | _ => false
 
 /-- 现在的窗口是哪件事的响应窗口（召唤成功、选择了攻击对象、攻击宣言；`Happening`），别的窗口没有。规则上的特殊召唤的方法看最后的特殊召唤的
-记录（`Player.specials`） -/
+记录（`Player.specials`），从哪里特殊召唤的看怪兽记着的（`Monster.sp`） -/
 def State.windowNews (s : State) : List Happening :=
   match s.window with
   | some (.summoned id flip) =>
     [.arrive (if flip then .flip else .normal) ((s.me.monsters.filter (·.id == id)).map (Side.mine, ·))]
   | some (.special id) =>
-    let how := (s.me.specials.getLast?.map (·.how)).getD .effect
-    [.arrive (.special how (!how.fromExtra)) ((s.me.monsters.filter (id ≤ ·.id)).map (Side.mine, ·))]
+    let ms := s.me.monsters.filter (id ≤ ·.id)
+    let from' := fun (b : Birth) => ms.any (·.sp == some b)
+    [.arrive (.special ((s.me.specials.getLast?.map (·.how)).getD .effect) (from' .hand)
+      (if from' .grave then some .mine else none) .mine (from' .deck)) (ms.map (Side.mine, ·))]
   | some .attackDeclared => (s.fighter .opp).toList.map (.aimed .opp) ++ [.attack s.fighters]
   | some (.replayed _) => (s.fighter .opp).toList.map (.aimed .opp)
   | _ => []
@@ -10933,7 +10996,7 @@ def State.turnAction (s : State) : Action → Option State
   | .extraSummon i ts d z => s.extraSummon i ts d z
   | .pendulum hs up => s.pendulum hs up
   | .scale i => s.activateScale i
-  | .proc i d cs => s.procSummon i d cs
+  | .proc i d cs o => s.procFrom i d cs o
   | .rise g i t d => s.rise g i t d
   | _ => none
 

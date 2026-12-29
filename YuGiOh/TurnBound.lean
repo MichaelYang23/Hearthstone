@@ -1985,8 +1985,8 @@ theorem State.battleDestroy_core_toNat (s : State) (side : Side) (id foe : Nat) 
   · simpa using State.battleDestroy_core_kill hk
 
 /-- 翻开怪兽：反转效果诱发，用的是它留着的预算 -/
-theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) (hp : pos ≠ .faceDown) :
-    (s.flipTo side id pos).core ≤ s.core := by
+theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) (hp : pos ≠ .faceDown)
+    (q : Bool := false) : (s.flipTo side id pos q).core ≤ s.core := by
   unfold State.flipTo
   cases hm : (s.player side).monster? id with
   | none => exact Nat.le_refl _
@@ -2011,7 +2011,9 @@ theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) 
           State.battleBudget] at this ⊢ <;> omega
     split
     · rename_i hfd
-      have hfd : m.pos = .faceDown := by simpa using hfd
+      have hfd : m.pos = .faceDown := by
+        simp only [Bool.and_eq_true, beq_iff_eq] at hfd
+        exact hfd.1
       rw [State.addPending_core, pendWeight_eq]
       exact key _ (m.flip_pot side pos hfd hp)
     · exact Nat.le_trans (Nat.le_add_right _ 0) (key 0 (Nat.le_trans (Nat.le_of_eq (Nat.add_zero _))
@@ -2063,7 +2065,7 @@ theorem PosMap.apply_ne {p : PosMap} {x pos : Position} (h : p.apply x = some po
 
 /-- `State.reposAt` 是一次（或者零次）翻成表侧表示的 `State.flipTo` -/
 theorem State.reposAt_induct (P : State → Prop) (s : State) (p : PosMap) (side : Side) (id : Nat) (h0 : P s)
-    (h : ∀ pos, pos ≠ .faceDown → P (s.flipTo side id pos)) : P (s.reposAt p side id) := by
+    (h : ∀ pos, pos ≠ .faceDown → P (s.flipTo side id pos p.quiet)) : P (s.reposAt p side id) := by
   unfold State.reposAt
   split
   · split
@@ -2075,8 +2077,8 @@ theorem State.reposAt_induct (P : State → Prop) (s : State) (p : PosMap) (side
 
 /-- `State.reposAll` 是一连串翻成表侧表示的 `State.flipTo` -/
 theorem State.reposAll_induct (P : State → Prop) (s : State) (p : PosMap) (side : Side) (h0 : P s)
-    (h : ∀ t id pos, P t → pos ≠ .faceDown → P (t.flipTo side id pos)) (hit : Monster → Bool := fun _ => true) :
-    P (s.reposAll p side hit) := by
+    (h : ∀ t id pos, P t → pos ≠ .faceDown → P (t.flipTo side id pos p.quiet))
+    (hit : Monster → Bool := fun _ => true) : P (s.reposAll p side hit) := by
   unfold State.reposAll
   generalize ((s.player side).monsters.filter hit).map (·.id) = l
   induction l generalizing s with
@@ -2087,12 +2089,12 @@ theorem State.reposAll_induct (P : State → Prop) (s : State) (p : PosMap) (sid
 /-- 改变表示形式：预算不会增加 -/
 theorem State.reposAt_core (s : State) (p : PosMap) (side : Side) (id : Nat) : (s.reposAt p side id).core ≤ s.core :=
   State.reposAt_induct (fun t => t.core ≤ s.core) s p side id (Nat.le_refl _)
-    fun _ hp => State.flipTo_core _ _ _ _ hp
+    fun _ hp => State.flipTo_core _ _ _ _ hp _
 
 theorem State.reposAll_core (s : State) (p : PosMap) (side : Side) (hit : Monster → Bool := fun _ => true) :
     (s.reposAll p side hit).core ≤ s.core :=
   State.reposAll_induct (fun t => t.core ≤ s.core) s p side (Nat.le_refl _)
-    (fun _ _ _ h hp => Nat.le_trans (State.flipTo_core _ _ _ _ hp) h) hit
+    (fun _ _ _ h hp => Nat.le_trans (State.flipTo_core _ _ _ _ hp _) h) hit
 
 /-! 下面这些引理的形式都是「`s.core ≤ k` 推出 `(操作 s).core ≤ k`」，
 用来把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开（`core_le`）。 -/
@@ -2102,9 +2104,9 @@ theorem State.core_modifyPlayer {s : State} {side : Side} {f : Player → Player
   rw [State.modifyPlayer_core_eq _ _ _ hf]
   exact h
 
-theorem State.core_flipTo {s : State} {side : Side} {id : Nat} {pos : Position} {k : Nat}
-    (hp : pos ≠ .faceDown) (h : s.core ≤ k) : (s.flipTo side id pos).core ≤ k :=
-  Nat.le_trans (State.flipTo_core _ _ _ _ hp) h
+theorem State.core_flipTo {s : State} {side : Side} {id : Nat} {pos : Position} {k : Nat} {q : Bool}
+    (hp : pos ≠ .faceDown) (h : s.core ≤ k) : (s.flipTo side id pos q).core ≤ k :=
+  Nat.le_trans (State.flipTo_core _ _ _ _ hp _) h
 
 theorem State.core_reposAt {s : State} {p : PosMap} {side : Side} {id : Nat} {k : Nat} (h : s.core ≤ k) :
     (s.reposAt p side id).core ≤ k :=
@@ -4448,6 +4450,21 @@ theorem State.moreSalvage_core (s : State) (who : Side) (f : CardFilter) (r : Op
       · exact Nat.le_add_right _ _
     | _ => exact Nat.le_add_right _ _
 
+/-- 选场上的 1 张卡回到手卡（`Touch.back`）：最多增加 86 -/
+theorem State.moreBack_core (s : State) (who : Side) (f : FieldFilter) (b h o : Bool) (t : Option Nat) (r : Option Ref)
+    (src : Option Source) : (s.more who (.wreck f b h .back o t) r src).core ≤ s.core + 86 := by
+  cases r with
+  | none => exact Nat.le_add_right _ _
+  | some r =>
+    cases r with
+    | monster id | spellTrap id => exact State.bounceAll_core s src [({}, id)] .hand
+    | discard hs =>
+      have h1 := State.modifyPlayer_core_sub s who (·.toss .send hs) _ ((s.player who).toss_weight .send hs)
+      simp only [reduceCtorEq, or_self, ↓reduceIte] at h1
+      simp only [State.more]
+      omega
+    | _ => exact Nat.le_add_right _ _
+
 /-- 魔法陷阱卡离开卡组：预算减少 86 -/
 theorem Player.eraseDeck_weight {p : Player} {c : Card} (h : p.deck.contains c = true) (hm : (!c.isMonster) = true) :
     ({ p with deck := p.deck.erase c } : Player).weight + 86 ≤ p.weight := by
@@ -4627,6 +4644,9 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
   by_cases ho : ∃ n foe need, m = .sort n foe need
   · obtain ⟨n, foe, need, rfl⟩ := ho
     exact State.moreSort_core s who n foe need r src
+  by_cases hb : ∃ f b h o t, m = .wreck f b h .back o t
+  · obtain ⟨f, b, h, o, t, rfl⟩ := hb
+    exact State.moreBack_core s who f b h o t r src
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   unfold State.more
   split
@@ -4652,7 +4672,10 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
     · exact Nat.le_refl _
   -- 选场上的 1 张卡（`More.wreck`）：给与伤害，送去墓地；选了手卡的话送去墓地
   · exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
+  · exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
   · exact State.atone_core _ _ _ _
+  · exact absurd ⟨_, _, _, _, _, rfl⟩ hb
+  · exact absurd ⟨_, _, _, _, _, rfl⟩ hb
   · exact Nat.le_trans (State.removeMonsters_core _ _ _ false true) (State.removeMonsters_core _ _ _ false true)
   · exact Nat.le_trans (State.removeSpellTraps_core _ _ _ false true) (State.removeSpellTraps_core _ _ _ false true)
   · rename_i hs
@@ -4660,7 +4683,7 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
     simp only [reduceCtorEq, or_self, ↓reduceIte] at h1
     omega
   · -- 破坏场上的 1 张卡（`More.wreck`），给与伤害
-    rename_i id _ _ _
+    rename_i id _ _ _ _ _
     dsimp only
     have h1 : ((s.removeMonsters .mine (s.breaks src .mine fun x => x.id == id)).removeMonsters .opp
         (s.breaks src .opp fun x => x.id == id)).core ≤ s.core :=
@@ -5863,10 +5886,10 @@ theorem State.payCost_wc (s : State) (who : Side) (i : Nat) (use : Monster → M
   refine State.wc_mourn ?_
   cases who <;> exact ⟨rfl, rfl, rfl⟩
 
-/-- 作为代价回到手卡（`State.payBack`）：一张一张处理（`State.payBackOne`），最后看离场的怪兽（`State.mourn`） -/
-theorem State.payBack_ind {P : State → Prop} (s : State) (who : Side) (ids : List Nat) (h0 : P s)
-    (h : ∀ t id, P t → P (t.payBackOne who id)) (hm : ∀ t, P t → P t.mourn) : P (s.payBack who ids) := by
-  have hf : ∀ (l : List Nat) (t : State), P t → P (l.foldl (·.payBackOne who ·) t) := by
+/-- 作为代价回到手卡、卡组（`State.payBack`）：一张一张处理（`State.payBackOne`），最后看离场的怪兽（`State.mourn`） -/
+theorem State.payBack_ind {P : State → Prop} (s : State) (who : Side) (ids : List Nat) {to : Home} (h0 : P s)
+    (h : ∀ t id, P t → P (t.payBackOne who id to)) (hm : ∀ t, P t → P t.mourn) : P (s.payBack who ids to) := by
+  have hf : ∀ (l : List Nat) (t : State), P t → P (l.foldl (·.payBackOne who · to) t) := by
     intro l
     induction l with
     | nil => exact fun _ ht => ht
@@ -5876,20 +5899,20 @@ theorem State.payBack_ind {P : State → Prop} (s : State) (who : Side) (ids : L
   · exact h0
   · exact hm _ (hf ids s h0)
 
-theorem State.wc_bounceMonster {t s : State} {side : Side} {m : Monster} (h : t.SameWC s) :
-    (t.bounceMonster side m).SameWC s := by
+theorem State.wc_bounceMonster {t s : State} {side : Side} {m : Monster} {to : Home} (h : t.SameWC s) :
+    (t.bounceMonster side m to).SameWC s := by
   unfold State.bounceMonster State.toHand
   exact State.wc_dropSpellTraps (State.wc_dropSpellTraps (State.wc_modifyPlayer (State.wc_modifyPlayer
     (State.wc_modifyPlayer (State.wc_release h)))))
 
-theorem State.wc_bounceSpellTrap {t s : State} {side : Side} {c : SetCard} (h : t.SameWC s) :
-    (t.bounceSpellTrap side c).SameWC s := by
+theorem State.wc_bounceSpellTrap {t s : State} {side : Side} {c : SetCard} {to : Home} (h : t.SameWC s) :
+    (t.bounceSpellTrap side c to).SameWC s := by
   unfold State.bounceSpellTrap State.dropBound
   exact State.wc_binding (State.wc_removeMonsters (State.wc_removeMonsters (State.wc_removeMonsters
     (State.wc_removeMonsters (State.wc_modifyPlayer h)))))
 
-theorem State.payBackOne_wc {t s : State} {who : Side} {id : Nat} (h : t.SameWC s) :
-    (t.payBackOne who id).SameWC s := by
+theorem State.payBackOne_wc {t s : State} {who : Side} {id : Nat} {to : Home} (h : t.SameWC s) :
+    (t.payBackOne who id to).SameWC s := by
   unfold State.payBackOne
   split
   · exact h
@@ -5899,7 +5922,8 @@ theorem State.payBackOne_wc {t s : State} {who : Side} {id : Nat} (h : t.SameWC 
     · exact State.wc_bounceMonster (State.wc_modifyPlayer h)
     · exact State.wc_modifyPlayer h
 
-theorem State.payBack_wc (s : State) (who : Side) (ids : List Nat) : (s.payBack who ids).SameWC s :=
+theorem State.payBack_wc (s : State) (who : Side) (ids : List Nat) (to : Home := .hand) :
+    (s.payBack who ids to).SameWC s :=
   State.payBack_ind (P := fun t => t.SameWC s) s who ids (State.SameWC.refl s) (fun _ _ => State.payBackOne_wc)
     fun _ => State.wc_mourn
 
@@ -5912,7 +5936,7 @@ theorem State.payPick_wc (s : State) (who : Side) (k : PickCost) (d : List Nat) 
   unfold State.payPick
   dsimp only
   split
-  · exact s.payBack_wc who _
+  · exact s.payBack_wc who _ _
   split
   · exact h
   · exact State.wc_mourn (State.wc_removeSpellTraps h)
@@ -5938,8 +5962,8 @@ theorem State.payTributes_wc (s : State) (who : Side) (c : Cost) (d : List Nat) 
   | detach k => exact s.stripMats_wc who d
   | _ => exact State.SameWC.refl s
 
-theorem State.wc_flipTo {t s : State} {side : Side} {id : Nat} {pos : Position} (h : t.SameWC s) :
-    (t.flipTo side id pos).SameWC s := by
+theorem State.wc_flipTo {t s : State} {side : Side} {id : Nat} {pos : Position} {q : Bool} (h : t.SameWC s) :
+    (t.flipTo side id pos q).SameWC s := by
   unfold State.flipTo
   split
   · dsimp only
@@ -6914,7 +6938,9 @@ theorem Effect.landing_growth (e : Effect) (id : Nat) : (e.landing id).growth = 
 
 theorem Effect.sparing_growth (e : Effect) (mon : Option Nat) : (e.sparing mon).growth = e.growth := by
   unfold Effect.sparing
-  split <;> rfl
+  split
+  · cases ‹Touch› <;> rfl
+  · rfl
 
 /-- 停下来再选卡的一环（`State.sequel`）的预算是 1 加上那个效果的（`Link.held`） -/
 theorem State.sequel_weight {t s : State} {neg : List Nat} {pos : Nat} {l k : Link}
@@ -7223,6 +7249,7 @@ theorem PickCost.payRest_weight (k : PickCost) (h t : List Nat) (p : Player) : (
   split
   · exact Nat.le_refl _
   · exact Nat.le_refl _
+  · exact Nat.le_refl _
   · split <;> simp only [Player.weight] <;> omega
   · simp only [Player.weight]
     omega
@@ -7232,6 +7259,7 @@ theorem PickCost.payRest_fields (k : PickCost) (h t : List Nat) (p : Player) :
       (k.payRest h t p).effectsLeft = p.effectsLeft := by
   unfold PickCost.payRest
   split
+  · exact ⟨rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl⟩
   · split <;> exact ⟨rfl, rfl, rfl⟩
@@ -8128,8 +8156,10 @@ theorem State.payCost_core (s : State) (who : Side) (i : Nat) (use : Monster →
   have h1 := potential_updateAt use hm
   exact State.payCost_core_of s who i use ts (by omega) why
 
-/-- 作为代价把 1 张卡弹回手卡（`State.payBackOne`）：手卡多 1 张最多 +86，用掉 1 次 `Player.effectsLeft`（-90） -/
-theorem State.payBackOne_core (s : State) (who : Side) (id : Nat) : (s.payBackOne who id).core ≤ s.core := by
+/-- 作为代价把 1 张卡弹回手卡、卡组（`State.payBackOne`）：手卡（卡组）多 1 张最多 +86，用掉 1 次
+`Player.effectsLeft`（-90） -/
+theorem State.payBackOne_core (s : State) (who : Side) (id : Nat) (to : Home := .hand) :
+    (s.payBackOne who id to).core ≤ s.core := by
   unfold State.payBackOne
   split
   · exact Nat.le_refl _
@@ -8139,16 +8169,17 @@ theorem State.payBackOne_core (s : State) (who : Side) (id : Nat) : (s.payBackOn
     generalize s.modifyPlayer who (·.spend 1) = t at h1 ⊢
     split
     · rename_i c hc
-      have h2 := State.bounceSpellTrap_core t who c (List.mem_of_find?_eq_some hc)
+      have h2 := State.bounceSpellTrap_core t who c (List.mem_of_find?_eq_some hc) to
       have h3 : c.faceUp.toNat ≤ 1 := Bool.toNat_le _
       omega
-    · have h2 := State.bounceMonster_core t who ‹Monster›
+    · have h2 := State.bounceMonster_core t who ‹Monster› to
       omega
     · omega
 
-theorem State.payBack_core (s : State) (who : Side) (ids : List Nat) : (s.payBack who ids).core ≤ s.core :=
+theorem State.payBack_core (s : State) (who : Side) (ids : List Nat) (to : Home := .hand) :
+    (s.payBack who ids to).core ≤ s.core :=
   State.payBack_ind (P := fun t => t.core ≤ s.core) s who ids (Nat.le_refl _)
-    (fun t id h => Nat.le_trans (t.payBackOne_core who id) h) fun _ h => Nat.le_trans (State.mourn_core _) h
+    (fun t id h => Nat.le_trans (t.payBackOne_core who id to) h) fun _ h => Nat.le_trans (State.mourn_core _) h
 
 /-- 从手卡、场上、卡组里选的代价（`State.payPick`）：预算不会增加 -/
 theorem State.payPick_core (s : State) (who : Side) (k : PickCost) (d : List Nat) :
@@ -8162,7 +8193,7 @@ theorem State.payPick_core (s : State) (who : Side) (k : PickCost) (d : List Nat
   unfold State.payPick
   dsimp only
   split
-  · exact s.payBack_core who _
+  · exact s.payBack_core who _ _
   split
   · exact h
   · exact Nat.le_trans (State.mourn_core _) (Nat.le_trans (State.removeSpellTraps_core _ _ _ _ _) h)
@@ -8182,11 +8213,22 @@ theorem State.payTributes_core (s : State) (who : Side) (c : Cost) (d : List Nat
   | detach k => exact s.stripMats_core who d
   | _ => exact Nat.le_refl _
 
+/-- 发动场地魔法时原来的那张送去墓地（`State.oust`）：预算不会增加 -/
+theorem State.oust_core (s : State) (who : Side) (c : Card) : (s.oust who c).core ≤ s.core := by
+  unfold State.oust
+  split
+  · exact State.dropSpellTraps_core _ _ _ _ _
+  · exact Nat.le_refl _
+
 /-- 支付代价不改变窗口 -/
 theorem State.paid_window (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) :
     (s.paid fromHand i c d).window = s.window := by
-  unfold State.paid
-  exact (State.payTributes_wc _ _ _ _).1.trans (State.wc_modifyPlayer (State.SameWC.refl s)).1
+  have h := (State.payTributes_wc (s.modifyPlayer s.priority (·.payFor fromHand i c d))
+    s.priority c.kind.cost d).1.trans (State.wc_modifyPlayer (State.SameWC.refl s)).1
+  unfold State.paid State.oust
+  split
+  · exact (State.wc_dropSpellTraps (State.SameWC.refl _)).1.trans h
+  · exact h
 
 /-- 连锁上加一环：窗口还是原来的窗口（召唤之际的窗口留着的预算不变），没有窗口的话是发动的窗口 -/
 theorem windowWeight_getD (w : Option Event) : windowWeight (some (w.getD .activation)) = windowWeight w := by
@@ -8260,12 +8302,14 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
       82 * min 1 c.kind.cost.cards + 90 * c.fee ≤ s.core := by
     cases hs : s.priority <;> rw [hs] at hp <;>
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
-  have h1 := State.payTributes_core (s.modifyPlayer s.priority (·.payFor fromHand i c d)) s.priority c.kind.cost d
+  have h1 := Nat.le_trans (State.oust_core _ s.priority c)
+    (State.payTributes_core (s.modifyPlayer s.priority (·.payFor fromHand i c d)) s.priority c.kind.cost d)
   have hgr := Cost.effectOf_growth c.kind.cost d.length (pickIdxs d (s.player s.priority).monsters)
     (c.tied d ((s.player s.priority).leave fromHand i c) e)
   rw [← Effect.bound_growth _ r, Card.tied_growth] at hgr
   have hpaid : s.paid fromHand i c d =
-      (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d := rfl
+      ((s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d).oust s.priority c :=
+    rfl
   have hcore : (s.pushLink fromHand i c e r src d).core + pendWeight (s.paid fromHand i c d).pending =
       (s.paid fromHand i c d).core := by
     have hwin : windowWeight (some (s.window.getD .activation)) = windowWeight (s.paid fromHand i c d).window := by
@@ -8500,7 +8544,7 @@ theorem State.payOut_core_id (s : State) (who : Side) (i : Nat) (c : IgnCost) (t
 /-- 支付怪兽的效果的代价（`State.payAct`）不改变窗口和连锁 -/
 theorem State.payAct_wc (s : State) (who : Side) (i n : Nat) (use : Monster → Monster) (c : IgnCost) (ts : List Nat) :
     (s.payAct who i n use c ts).window = s.window ∧ (s.payAct who i n use c ts).chain = s.chain := by
-  have h1 := State.payBack_wc (s.payOut who i n use c ts) who (c.backIds ts (s.player who))
+  have h1 := State.payBack_wc (s.payOut who i n use c ts) who (c.backIds ts (s.player who)) c.home
   have h2 := s.payOut_wc who i n use c ts
   exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2⟩
 
@@ -8513,7 +8557,7 @@ theorem State.payAct_core (s : State) (who : Side) (i n : Nat) (use : Monster �
         (updateAt use (updateAt (Monster.dropMats (c.detachIdxs ts)) (s.player who).monsters i) i)).length +
       4 * (pickIdxs (c.detachIdxs ts) m.xyzMats).length + k + 82 * min 1 c.handCost.cards ≤ s.core := by
   have h1 := State.payOut_core s who i n use c ts hm hf hok hl
-  have h2 : (s.payAct who i n use c ts).core ≤ (s.payOut who i n use c ts).core := State.payBack_core _ _ _
+  have h2 : (s.payAct who i n use c ts).core ≤ (s.payOut who i n use c ts).core := State.payBack_core _ _ _ _
   omega
 
 /-- 发动怪兽的效果、支付代价：丢弃的手卡每张 -82，别的部分不会增加 -/
@@ -8523,14 +8567,14 @@ theorem State.payAct_core_discarded (s : State) (who : Side) (i n : Nat) (use : 
     (hl : n ≤ (s.player who).effectsLeft) :
     (s.payAct who i n use c ts).core + 90 * n + 82 * (c.handCost.discarded ts (s.player who)).length ≤ s.core := by
   have h1 := State.payOut_core_discarded s who i n use c ts hm hf hl
-  have h2 : (s.payAct who i n use c ts).core ≤ (s.payOut who i n use c ts).core := State.payBack_core _ _ _
+  have h2 : (s.payAct who i n use c ts).core ≤ (s.payOut who i n use c ts).core := State.payBack_core _ _ _ _
   omega
 
 /-- 支付诱发的效果的代价（`State.payAct`，`use` 是 `id`，这只怪兽在不在场上都可以）：丢弃的手卡每张 -82，别的部分不会增加 -/
 theorem State.payAct_core_id (s : State) (who : Side) (i : Nat) (c : IgnCost) (ts : List Nat) :
     (s.payAct who i 0 id c ts).core + 82 * (c.handCost.discarded ts (s.player who)).length ≤ s.core := by
   have h1 := State.payOut_core_id s who i c ts
-  have h2 : (s.payAct who i 0 id c ts).core ≤ (s.payOut who i 0 id c ts).core := State.payBack_core _ _ _
+  have h2 : (s.payAct who i 0 id c ts).core ≤ (s.payOut who i 0 id c ts).core := State.payBack_core _ _ _ _
   omega
 
 /-- **支付诱发的效果的代价**（`State.payFee`）：代价诱发的效果（`State.feeFires`）用的是解放的怪兽、丢弃的手卡留着的预算 -/
@@ -9111,8 +9155,8 @@ theorem State.payProc_window (s : State) (c : ProcCost) (cs : List Nat) : (s.pay
 
 /-- 召唤规则的特殊召唤：卡离开手卡（-82：是怪兽卡，不多算 4），代价丢弃的手卡离开手卡（每张 -82，诱发的效果每个 +4），
 解放的怪兽离场（诱发的效果用的是它留着的预算），除外的墓地的卡不算预算，召唤的怪兽最多 +78，响应窗口 +2 -/
-theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
-    (hw : s.window = none) (h : s.procSummon i d cs = some x) : x.budget < s.budget := by
+theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (hw : s.window = none) (h : s.procSummon i d cs o = some x) : x.budget < s.budget := by
   rw [State.open_budget hw]
   unfold State.procSummon at h
   cases hc : s.me.hand[i]? with
@@ -9133,21 +9177,21 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
           have hm : c.isMonster = true := by simp [Card.isMonster, hk]
           rw [hm] at hst
           simp only [Bool.not_true, Bool.toNat_false] at hst
-          have hx : (c.pendMonster d .main s.nextId).xyzMats = [] := by
+          have hx : (c.pendMonster d .main s.nextId o).xyzMats = [] := by
             simp only [Card.pendMonster, Card.toMonster]
             split <;> rfl
           obtain ⟨-, -, -, hpos, -, hmats, hsum, -⟩ := p.made.on_facts (p.cost.chosen cs (s.me.without false i))
-            { c.pendMonster d .main s.nextId with made := spec.madeStat }
+            { c.pendMonster d .main s.nextId o with made := spec.madeStat, byProc := true }
           let s1 : State := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           have h1 : s1.core + 82 + 4 * 0 ≤ s.core := by
             simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, Player.swearOath]
             omega
           refine State.extraTail_budget (hsum.trans rfl)
-            (fun h => Card.pendMonster_pos c d .main s.nextId .hand (hpos.symm.trans h)) h1 ?_ ?_ ?_
+            (fun h => Card.pendMonster_pos c d .main s.nextId o (hpos.symm.trans h)) h1 ?_ ?_ ?_
           · rw [hmats]
             refine Nat.le_trans (Nat.le_of_eq ?_) (State.payProc_core s1 p.cost cs)
-            show _ + 4 * (c.pendMonster d .main s.nextId).xyzMats.length = _
+            show _ + 4 * (c.pendMonster d .main s.nextId o).xyzMats.length = _
             rw [hx]
             rfl
           · rw [State.payProc_chain]
@@ -9157,6 +9201,64 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
         · contradiction
       · contradiction
     · contradiction
+
+/-- 把卡组、额外卡组、墓地的卡拿到手卡（`Player.fetch`）：别的地方不变，那张卡是怪兽的话预算不会增加（墓地的卡 +82，用掉
+1 次 `Player.effectsLeft` -90） -/
+theorem Player.fetch_spec {p q : Player} {o : Birth} {i : Nat} (h : p.fetch o i = some q) :
+    (∃ c, q.hand = p.hand ++ [c] ∧ q.weight ≤ p.weight + 4 * (!c.isMonster).toNat) ∧ o ≠ .hand ∧
+      q.monsters = p.monsters ∧ q.spellTraps = p.spellTraps ∧ q.specials = p.specials ∧
+      q.summonedUp = p.summonedUp ∧ q.normalSummoned = p.normalSummoned ∧ q.pendSummoned = p.pendSummoned ∧
+      q.oaths = p.oaths ∧ q.locked = p.locked ∧ q.lp = p.lp ∧ q.effectsLeft ≤ p.effectsLeft := by
+  unfold Player.fetch at h
+  split at h
+  · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 h
+    have h1 := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+    have h2 := lt_length_of_getElem? hc
+    have h3 := stCount_eraseIdx hc
+    refine ⟨⟨c, rfl, ?_⟩, nofun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+    simp only [Player.weight, List.length_append, List.length_singleton, stCount_append, stCount_cons, stCount_nil]
+    omega
+  · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 h
+    have h1 := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+    have h2 := lt_length_of_getElem? hc
+    refine ⟨⟨c, rfl, ?_⟩, nofun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+    simp only [Player.weight, List.length_append, List.length_singleton, stCount_append, stCount_cons, stCount_nil]
+    omega
+  · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 h
+    have h1 := (Option.filter_eq_some_iff.1 hc).2
+    simp only [Bool.and_eq_true, bne_iff_ne] at h1
+    have h2 : (!c.reset.isMonster).toNat ≤ 1 := Bool.toNat_le _
+    refine ⟨⟨c.reset, rfl, ?_⟩, nofun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.sub_le _ _⟩
+    simp only [Player.weight, List.length_append, List.length_singleton, stCount_append, stCount_cons, stCount_nil]
+    omega
+  · contradiction
+
+/-- 从 `o` 的召唤规则的特殊召唤：是从手卡的，或者先把那张卡拿到手卡最后（`Player.fetch`）再召唤它 -/
+theorem State.procFrom_split {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (h : s.procFrom i d cs o = some x) : (o = .hand ∧ s.procSummon i d cs = some x) ∨
+      ∃ q, s.me.fetch o i = some q ∧ ({ s with me := q } : State).procSummon s.me.hand.length d cs o = some x := by
+  unfold State.procFrom at h
+  split at h
+  · exact .inl ⟨rfl, h⟩
+  · exact .inr (Option.bind_eq_some_iff.1 h)
+
+theorem State.procFrom_budget {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (hw : s.window = none) (h : s.procFrom i d cs o = some x) : x.budget < s.budget := by
+  rcases State.procFrom_split h with ⟨-, h⟩ | ⟨q, hq, h⟩
+  · exact State.procSummon_budget hw h
+  · refine Nat.lt_of_lt_of_le (State.procSummon_budget (s := { s with me := q }) hw h) ?_
+    obtain ⟨⟨c, hc, hf⟩, ho, -⟩ := Player.fetch_spec hq
+    have hm := State.procSummon_hasFar ho h
+    have hm : (!c.isMonster).toNat = 0 := by
+      simp only [hc, List.getElem?_concat_length, Option.any_some] at hm
+      unfold Card.hasFar at hm
+      split at hm
+      · rename_i hk
+        simp [Card.isMonster, hk]
+      · contradiction
+    rw [State.open_budget hw, State.open_budget (s := { s with me := q }) hw]
+    simp only [State.core, State.battleBudget] at hf ⊢
+    omega
 
 /-- 灵摆怪兽卡不是魔法陷阱卡 -/
 theorem Card.isMonster_of_isPendulum {c : Card} (h : c.isPendulum = true) : c.isMonster = true := by
@@ -9576,7 +9678,7 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   cases a with
   | scale i => exact State.activateScale_budget hw h
   | pendulum hs up => exact State.pendulum_budget hw h
-  | proc i d cs => exact State.procSummon_budget hw h
+  | proc i d cs o => exact State.procFrom_budget hw h
   | rise g i t d => exact State.rise_budget hw h
   | summon i ts => exact State.normalSummon_budget hw h
   | set i ts => exact State.normalSummon_budget hw h

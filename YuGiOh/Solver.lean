@@ -152,19 +152,39 @@ def ProcCost.choices (c : ProcCost) (p : Player) (t : Nat) : List (List Nat) :=
   | .banish fs => combos fs.length (List.range p.grave.length)
   | .pay c _ => c.ways p
 
-/-- 召唤规则的特殊召唤的所有选法：有 `MonsterSpec.proc` 的每一张手卡，代价的每一种选法，攻击表示或守备表示 -/
+/-- 第 `j` 张手卡从 `o` 的召唤规则的特殊召唤（`MonsterSpec.procAt`）的所有选法：代价的每一种选法，攻击表示或守备表示；
+动作里写的编号是 `i`（不从手卡的话是它原来的位置） -/
+def State.procWays (s : State) (o : Birth) (j i : Nat) : List Action :=
+  match s.me.hand[j]? with
+  | some c =>
+    match c.kind with
+    | .monster spec =>
+      match spec.procAt o with
+      | some p => (p.cost.choices (s.me.without false j) s.opp.spellTraps.length).flatMap fun cs =>
+          [Action.proc i false cs o, Action.proc i true cs o]
+      | none => []
+    | _ => []
+  | none => []
+
+/-- 卡有不从手卡的召唤规则的特殊召唤（`MonsterSpec.far`）吗 -/
+def Card.hasFar (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.far.isSome
+  | _ => false
+
+/-- 从 `o`（那里的卡是 `l`）的召唤规则的特殊召唤的所有选法（`State.procFrom`） -/
+def State.farWays (s : State) (o : Birth) (l : List Card) : List Action :=
+  (List.range l.length).flatMap fun i =>
+    if (l[i]?).any Card.hasFar then
+      match s.me.fetch o i with
+      | some p => ({ s with me := p } : State).procWays o s.me.hand.length i
+      | none => []
+    else []
+
+/-- 召唤规则的特殊召唤的所有选法：从手卡的（`MonsterSpec.proc`），从卡组、墓地、额外卡组的（`MonsterSpec.far`） -/
 def State.procs (s : State) : List Action :=
-  (List.range s.me.hand.length).flatMap fun i =>
-    match s.me.hand[i]? with
-    | some c =>
-      match c.kind with
-      | .monster spec =>
-        match spec.proc with
-        | some p => (p.cost.choices (s.me.without false i) s.opp.spellTraps.length).flatMap fun cs =>
-            [Action.proc i false cs, Action.proc i true cs]
-        | none => []
-      | _ => []
-    | none => []
+  ((List.range s.me.hand.length).flatMap fun i => s.procWays .hand i i) ++
+    (s.farWays .deck s.me.deck ++ (s.farWays .grave s.me.grave ++ s.farWays .extra s.me.extra))
 
 /-- 回合玩家所有「形式良好」的把自己特殊召唤的效果的发动（`g` 为真时从墓地） -/
 def State.riseActs (s : State) (g : Bool) : List Action :=
@@ -2501,10 +2521,11 @@ theorem State.mem_procChoices {s : State} {i : Nat} {c : ProcCost} {cs : List Na
     exact Cost.mem_ways h.1.1
   · contradiction
 
-theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
-    (h : s.procSummon i d cs = some x) : Action.proc i d cs ∈ s.procs := by
+theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (h : s.procSummon i d cs o = some x) (j : Nat) :
+    Action.proc j d cs o ∈ s.procWays o i j ∧ i < s.me.hand.length := by
   unfold State.procSummon at h
-  unfold State.procs
+  unfold State.procWays
   cases hc : s.me.hand[i]? with
   | none => simp [hc] at h
   | some c =>
@@ -2517,11 +2538,68 @@ theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
         split at h
         · rename_i hok
           simp only [Bool.and_eq_true] at hok
-          refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
-          simp only [hc, hk, hp]
+          refine ⟨?_, lt_length_of_getElem? hc⟩
+          simp only [hk, hp]
           exact List.mem_flatMap.2 ⟨cs, State.mem_procChoices hok.1.1.2, by cases d <;> simp⟩
         · contradiction
       · contradiction
+    · contradiction
+
+/-- 能从 `o` 这样特殊召唤的卡有 `MonsterSpec.far` -/
+theorem State.procSummon_hasFar {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth} (ho : o ≠ .hand)
+    (h : s.procSummon i d cs o = some x) : (s.me.hand[i]?).any Card.hasFar = true := by
+  unfold State.procSummon at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i spec hk
+      have hf : spec.procAt o ≠ none → spec.far.isSome = true := by
+        cases o with
+        | hand => exact absurd rfl ho
+        | _ => cases hf : spec.far <;> simp [MonsterSpec.procAt, hf]
+      cases hp : spec.procAt o with
+      | none => simp [hp] at h
+      | some p => simpa [Card.hasFar, hk] using hf (by simp [hp])
+    · contradiction
+
+theorem State.farWays_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth} {l : List Card} {p : Player}
+    (ho : o ≠ .hand) (hp : s.me.fetch o i = some p)
+    (hl : (p.hand[s.me.hand.length]?).any Card.hasFar = true → (l[i]?).any Card.hasFar = true)
+    (h : ({ s with me := p } : State).procSummon s.me.hand.length d cs o = some x) :
+    Action.proc i d cs o ∈ s.farWays o l := by
+  have hf := hl (State.procSummon_hasFar ho h)
+  have hi : i < l.length := by
+    cases hc : l[i]? with
+    | none => simp [hc] at hf
+    | some c => exact lt_length_of_getElem? hc
+  refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
+  simp only [hf, ↓reduceIte, hp]
+  exact (State.procSummon_mem h i).1
+
+theorem State.procFrom_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (h : s.procFrom i d cs o = some x) : Action.proc i d cs o ∈ s.procs := by
+  unfold State.procFrom at h
+  unfold State.procs
+  simp only [List.mem_append]
+  split at h
+  · have := State.procSummon_mem h i
+    exact .inl (List.mem_flatMap.2 ⟨i, List.mem_range.2 this.2, this.1⟩)
+  · rename_i o ho
+    obtain ⟨p, hp, h⟩ := Option.bind_eq_some_iff.1 h
+    refine .inr ?_
+    have hp' := hp
+    unfold Player.fetch at hp'
+    split at hp'
+    · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 hp'
+      exact .inl (State.farWays_mem (by simp) hp (by simp [hc]) h)
+    · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 hp'
+      exact .inr (.inr (State.farWays_mem (by simp) hp (by simp [hc]) h))
+    · obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 hp'
+      have hc := (Option.filter_eq_some_iff.1 hc).1
+      exact .inr (.inl (State.farWays_mem (by simp) hp (by simp [hc, Card.reset, Card.hasFar]) h))
     · contradiction
 
 theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n g : Nat} (hg : c.graveOk = true)
@@ -2703,9 +2781,9 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   · obtain ⟨i, rfl⟩ := hag
     exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (State.again_shape h), rfl⟩)
   refine List.mem_append_left _ ?_
-  by_cases hpr : ∃ i d cs, a = .proc i d cs
-  · obtain ⟨i, d, cs, rfl⟩ := hpr
-    exact List.mem_append_right _ (State.procSummon_mem h)
+  by_cases hpr : ∃ i d cs o, a = .proc i d cs o
+  · obtain ⟨i, d, cs, o, rfl⟩ := hpr
+    exact List.mem_append_right _ (State.procFrom_mem h)
   refine List.mem_append_left _ ?_
   by_cases hsc : ∃ i, a = .scale i
   · obtain ⟨i, rfl⟩ := hsc
@@ -2766,7 +2844,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
   | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
   | scale i => exact absurd ⟨i, rfl⟩ hsc
-  | proc i d cs => exact absurd ⟨i, d, cs, rfl⟩ hpr
+  | proc i d cs o => exact absurd ⟨i, d, cs, o, rfl⟩ hpr
   | rise g i t d => exact absurd ⟨g, i, t, d, rfl⟩ hri
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :

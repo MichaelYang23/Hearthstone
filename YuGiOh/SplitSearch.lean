@@ -461,10 +461,10 @@ theorem State.turnAction_moves {s x : State} {a : Action} (h : s.turnAction a = 
           mem_onlyIf (by simp [hc, hok.1.1.2]) (by simp)⟩))
       · contradiction
     · contradiction
-  | proc i d cs =>
+  | proc i d cs o =>
     unfold State.turnMoves
     simp only [List.mem_append]
-    exact .inl (.inr (State.procSummon_mem h))
+    exact .inl (.inr (State.procFrom_mem h))
   | rise g i t d =>
     have hm := State.rise_moves (show s.rise g i t d = some x from h)
     unfold State.turnMoves
@@ -959,7 +959,7 @@ to_expr_for
   Under Stack Strip WayTo Way GroupCall SetHow Lay Load Graves Half Kick Seat Duo Touch More Strikes
   Effect MatFor BattleTime TrigWhen Did Pass FollowOn LvTie Tie Gauge Meter Kin BurnBy Next Follow
   TrigEffect TrigCond Among PickHow PickCost IgnCost TrigAbility IgnEffect IgnAbility QuickAbility Cost
-  Arrow ExtraKind StatSum StatPer ProcCond ProcCost ProcVal ProcMade OneTribute Proc Boost FluxWhen
+  Arrow ExtraKind StatSum StatPer ProcCond ProcCost ProcVal ProcMade OneTribute Proc Far Boost FluxWhen
   Flux Exempt BattleProof Shield Screen DirectCond NoDirect BattleWhen BattleMod LeaveFx Bond Hold
   Gone Origin BuryHow SumWatch LossHow LossWatch SentWatch WornWhen FieldWhen Watch GraveFx RiseFee RiseMade
   Rise Burial Need Hush MatBan Over AtkLock AtkNeed Sole HandUse MonsterSpec Clash GagFor Aura

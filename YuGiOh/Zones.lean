@@ -257,8 +257,8 @@ theorem State.ZonesOk.updateFirst {s : State} {side : Side} {id : Nat} {f : Mons
   · exact h
 
 /-- 翻开怪兽：表示形式改变，反转效果诱发 -/
-theorem State.ZonesOk.flipTo {s : State} {side : Side} {id : Nat} {pos : Position} (h : s.ZonesOk) :
-    (s.flipTo side id pos).ZonesOk := by
+theorem State.ZonesOk.flipTo {s : State} {side : Side} {id : Nat} {pos : Position} {q : Bool} (h : s.ZonesOk) :
+    (s.flipTo side id pos q).ZonesOk := by
   unfold State.flipTo
   split
   · dsimp only
@@ -314,6 +314,12 @@ theorem State.ZonesOk.dropSpellTraps {s : State} {side : Side} {pred : SetCard �
   refine h.mono (fun side' => ?_) (fun id ⟨side', m, hm, hid⟩ => ⟨side', m, ?_, hid⟩)
   · cases side <;> cases side' <;> simp [State.modifyPlayer, State.player]
   · cases side <;> cases side' <;> simpa [State.modifyPlayer, State.player] using hm
+
+theorem State.ZonesOk.oust {s : State} {who : Side} {c : Card} (h : s.ZonesOk) : (s.oust who c).ZonesOk := by
+  unfold State.oust
+  split
+  · exact h.dropSpellTraps
+  · exact h
 
 theorem State.ZonesOk.detach {s : State} {pred : SetCard → Bool} (h : s.ZonesOk) :
     (s.detach pred).ZonesOk :=
@@ -1610,7 +1616,10 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
         (fun p => by unfold Player.dupe; dsimp only; split <;> rfl) h
     · exact h
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   · exact h.atone who _ x
+  · exact h.bounceAll
+  · exact h.bounceAll
   · exact h.removeMonsters.removeMonsters
   · exact h.removeSpellTraps.removeSpellTraps
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
@@ -2892,8 +2901,8 @@ theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster 
   cases who <;> exact this
 
 /-- 作为代价的卡回到手卡（`State.payBack`）之后格子还是合法的 -/
-theorem State.ZonesOk.payBack {s : State} {who : Side} {ids : List Nat} (h : s.ZonesOk) :
-    (s.payBack who ids).ZonesOk := by
+theorem State.ZonesOk.payBack {s : State} {who : Side} {ids : List Nat} {to : Home} (h : s.ZonesOk) :
+    (s.payBack who ids to).ZonesOk := by
   refine State.payBack_ind (P := State.ZonesOk) s who ids h (fun t id h => ?_) (fun _ h => State.ZonesOk.mourn h)
   have h1 : (t.modifyPlayer who (·.spend 1)).ZonesOk := State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   unfold State.payBackOne
@@ -2947,8 +2956,8 @@ theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t 
             subst hx
             unfold State.pushLink
             dsimp only
-            exact State.ZonesOk.players (State.ZonesOk.payTributes (State.ZonesOk.modifyPlayer'
-              (fun p => (Player.payFor_zones p _ _ _ _).2) (fun p => (Player.payFor_zones p _ _ _ _).1) h)) rfl rfl
+            exact State.ZonesOk.players (State.ZonesOk.oust (State.ZonesOk.payTributes (State.ZonesOk.modifyPlayer'
+              (fun p => (Player.payFor_zones p _ _ _ _).2) (fun p => (Player.payFor_zones p _ _ _ _).1) h))) rfl rfl
       · contradiction
 
 /-- 用掉「会让局面变大的效果」的次数，场上的卡不变 -/
@@ -3169,8 +3178,8 @@ theorem State.ZonesOk.payProc {s : State} {c : ProcCost} {cs : List Nat} (h : s.
       (State.ZonesOk.modifyPlayer (fun p => Cost.pay_monsters c cs p) (fun p => Cost.pay_spellTraps c cs p) h))))
 
 /-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡、解放怪兽、把对方的魔法陷阱卡送去墓地或者从墓地除外，之后怪兽区多一只 -/
-theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
-    (h : s.ZonesOk) (hx : s.procSummon i d cs = some x) : x.ZonesOk := by
+theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (h : s.ZonesOk) (hx : s.procSummon i d cs o = some x) : x.ZonesOk := by
   unfold State.procSummon at hx
   cases hc : s.me.hand[i]? with
   | none => simp [hc] at hx
@@ -3193,6 +3202,17 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
         · contradiction
       · contradiction
     · contradiction
+
+/-- 从卡组、墓地、额外卡组的召唤规则的特殊召唤：先把那张卡拿到手卡（场上不变），再召唤 -/
+theorem State.ZonesOk.procFrom {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {o : Birth}
+    (h : s.ZonesOk) (hx : s.procFrom i d cs o = some x) : x.ZonesOk := by
+  rcases State.procFrom_split hx with ⟨-, hx⟩ | ⟨q, hq, hx⟩
+  · exact h.procSummon hx
+  · have hf := Player.fetch_spec hq
+    refine State.ZonesOk.procSummon ?_ hx
+    exact State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
+      (f := fun p => { q with monsters := p.monsters, spellTraps := p.spellTraps }) (fun _ => rfl) (fun _ => rfl) h)
+      (by simp [State.modifyPlayer, ← hf.2.2.1, ← hf.2.2.2.1]) rfl
 
 /-- 发动把自己特殊召唤的效果、支付代价（场上的卡可能离场）之后格子还是合法的 -/
 theorem State.ZonesOk.rise {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
@@ -3226,7 +3246,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   cases a with
   | extraSummon i ts d z => exact State.ZonesOk.extraSummon h hx
   | pendulum hs up => exact State.ZonesOk.pendulum h hx
-  | proc i d cs => exact State.ZonesOk.procSummon h hx
+  | proc i d cs o => exact State.ZonesOk.procFrom h hx
   | rise g i t d => exact State.ZonesOk.rise h hx
   | scale i =>
     obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec hx

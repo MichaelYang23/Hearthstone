@@ -359,7 +359,9 @@ def lean_option_keys(s: dict) -> set[tuple]:
         elif k == "extraSummon":
             keys.add(("extraSummon", me["extra"][a["idx"]]))
         elif k == "proc":       # a Special Summon by the card's own procedure (Cyber Dragon)
-            keys.add(("spsummon", me["hand"][a["idx"]], "hand"))
+            # from the Extra Deck: Contact Fusion (Elemental HERO Grand Neos)
+            keys.add(("extraSummon", me["extra"][a["idx"]]) if a["src"] == "extra" else
+                     ("spsummon", me[a["src"]][a["idx"]], a["src"]))
         elif k == "pendulum":
             keys.add(("pendulum",))
         elif k == "trigger":
@@ -1509,7 +1511,7 @@ class Run:
                 hand_after.remove(x["name"])
             elif a["pickHow"] == "hand":        # returned to the hand (Swordsman from the Mist Valley)
                 hand_after.append(x["name"])
-        if a["pickHow"] not in ("banish", "hand"):
+        if a["pickHow"] not in ("banish", "hand", "deck"):      # "deck": Contact Fusion (Elemental HERO Grand Neos)
             # the Lean side puts the cards from the hand and the Deck into the GY before those from the field
             order = {"hand": 0, "deck": 1, "monster": 2, "spellTrap": 3}
             grave_after[side] += [x["name"] for x in sorted(a["pick"], key=lambda x: order[x["zone"]])]
@@ -1535,7 +1537,9 @@ class Run:
             # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
             # its own activation (`entry` with the description)
             self.plan.append({"what": "option", "desc": self.mode_desc(a, s), "refs": []})
-        if k in ("activate", "proc"):
+        if k == "proc" and a["src"] == "grave":     # from the GY (Infernoid Attondel): the cost does not count the card
+            grave_after[side].pop(a["idx"])
+        elif k == "activate" or k == "proc" and a["src"] == "hand":
             card = hand_after.pop(a["idx"])
             if k == "activate" and self.ctx.engine.card_type(self.ctx.code(card)) & ocg.TYPE_MONSTER:
                 # an effect of a monster in the hand: it is discarded first, then the other cost (Neo Kaiser Glider)
@@ -1815,7 +1819,14 @@ class Run:
             return self.ctx.code(c["name"]), SZONE, at[2] if at else None
         if k == "rise" and not a["grave"]:
             return self.ctx.code(me["hand"][a["idx"]]), HAND, None
-        if k in ("activateGrave", "rise"):
+        if k == "proc" and a["src"] != "grave":     # a summon procedure from the hand, the Deck or the Extra Deck
+            code = self.ctx.code(me[a["src"]][a["idx"]])
+            if a["src"] != "deck":
+                return code, HAND if a["src"] == "hand" else EXTRA, None
+            nth = me["deck"][:a["idx"]].count(me["deck"][a["idx"]])     # the Lean Deck starts at its top
+            seqs = sorted((c.seq for c in self.duel.query(SIDE[s["actor"]], DECK) if c.code == code), reverse=True)
+            return code, DECK, seqs[nth] if nth < len(seqs) else None
+        if k in ("activateGrave", "rise", "proc"):
             # the k-th copy of that card in the Lean GY is the k-th in ygopro's (both put a card that arrives on
             # top): a copy sent there this turn and one that was there when the turn began are not interchangeable
             # (`aux.exccon`, `Card.old`)
@@ -2004,7 +2015,8 @@ class Run:
             elif k == "extraSummon":
                 i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["extra"][a["idx"]]), EXTRA), 1
             elif k == "proc":
-                i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND), 1
+                code, loc, seq = self.where(a, s)
+                i, typ = self.entry(q["spsummon"], code, loc, seq), 1
             elif k == "pendulum":
                 i, typ = next((j for j, e in enumerate(q["spsummon"]) if e["loc"] == SZONE), -1), 1
             elif k == "toBattle":
@@ -2340,6 +2352,13 @@ class Run:
             # (`State.canTrigger`; see README.md); an effect chosen from several (`Card.alt`) that takes no target
             # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
             return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
+        aimed = [(x["con"], x["loc"], x["seq"]) for m in self.duel.log[start:] if m["name"] == "BECOME_TARGET"
+                 for x in m["targets"]]
+        if aimed and any(i["what"] == "target" and any(r[0] == "at" and r[1:] not in aimed for r in i["refs"])
+                         for i in self.plan):
+            # an effect with a fixed target (VWXYZ-Dragon Catapult Cannon: the attack target): ygopro sets it itself,
+            # and the Lean action names another card
+            return "illegal on both sides (ygopro targets another card without asking)"
         if (a.get("sentIds") == [] or a.get("pick") == []) and self.q and self.q.get("player") == p and \
                 self.q["name"] in ("SELECT_CARD", "SELECT_UNSELECT_CARD") and self.q["min"] > 0:
             # `Cost.sendST` or `Cost.pick` with no card (Emergency Provisions; one at a time: Gungnir, Dragon of the Ice

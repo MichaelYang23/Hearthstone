@@ -36,6 +36,9 @@
   支付代价（`ProcCost`，丢弃手卡、解放怪兽或者从墓地除外卡）就能把手卡的这张卡特殊召唤，不入连锁，不占通常召唤的次数；
   之后有一次响应窗口。「不能特殊召唤」的誓约也管它（`SpHow.proc`）。「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`，
   因菲尔诺、混沌巫师）只能这样特殊召唤：不能通常召唤、盖放，正规召唤过（`Card.proper`）才能用别的效果特殊召唤；
+  有的也能从别的地方这样特殊召唤（`MonsterSpec.far`、`Far`、`Player.fetch`）：从卡组（凭依装着-奥丝）、从墓地（狱火机·亚得米勒、
+  光脉冲星龙）、从额外卡组（接触融合：把自己场上的融合素材怪兽回到卡组、除外的融合怪兽，大地新宇侠、XYZ-神龙炮；
+  记作 `SpHow.contact`，不是融合召唤）；
 * 改变表示形式和反转召唤（每只怪兽每回合一次；这回合召唤、盖放的怪兽和攻击过的怪兽不行）；
 * 发动魔法卡（通常魔法只能在自己的主要阶段、没有连锁的时候发动；速攻魔法从手卡发动只能在自己的回合）；
   发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价；没有时点条件的手坑（D.D.乌鸦）和速攻魔法一样，开放状态下回合玩家也能发动）。发动卡的代价（`Cost`）在发动时支付：
@@ -275,6 +278,8 @@
 * 连着怪兽的卡：怪兽离场、变成里侧表示（装备卡），连着它的卡都送去墓地；活死人的呼声、六芒星之咒缚只在怪兽被破坏时
   才一起破坏，怪兽被除外、回到手卡、被解放、作为素材离场的话不连着怪兽留在场上（`State.release`）。
 * 场地魔法也放在魔法与陷阱区里；魔法与陷阱区不限制张数。
+* 接触融合（`Far`，从额外卡组的召唤规则）的怪兽总是放在主要怪兽区（`Zone.main`），素材离场之后那里要有空格；真实游戏里也可以放到
+  额外怪兽区。
 * 已经宣言的攻击，不会因为之后生效的「不能宣言攻击」而停止。
 * 和平使者「准备阶段支付 100 基本分」、核成守护者「结束阶段不送去墓地 1 张卡就破坏」的部分在建模的回合之外，不处理。
 * 光神机-樱火「结束阶段送去墓地」、迷雾恶魔「结束阶段破坏，控制者受到 1000 伤害」（不用解放召唤的场合）的部分
@@ -560,6 +565,11 @@ structure PosMap where
   series : Option String := none
   /-- 「以另外 1 只……为对象」：不能选发动这个效果的怪兽自己（`State.selfAim`）。恶作剧风之幼龙妖精 -/
   others : Bool := false
+  /-- 「这个时候，反转怪兽的效果不发动」：里侧表示的翻开时反转效果不诱发（`State.flipTo` 的 `quiet`；ygopro 的
+  `Duel.ChangePosition` 的 `noflip`）。VW-强击虎 -/
+  quiet : Bool := false
+  /-- 「以攻击对象怪兽为对象」：只能选进行中的战斗的攻击对象（选对象时看）。VWXYZ-神龙强击炮 -/
+  struck : Bool := false
   deriving Repr, DecidableEq
 
 /-- 现在是 `pos` 的怪兽按 `p` 变成什么表示形式（`none`：不变）；不会是里侧表示 -/
@@ -696,7 +706,7 @@ inductive CardSort where
 
 /-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
 同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽），
-召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙），仪式召唤（仪式魔法的效果，`Effect.ritual`），
+召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙；从额外卡组的是 `contact`），仪式召唤（仪式魔法的效果，`Effect.ritual`），
 效果从额外卡组特殊召唤、不当作融合召唤这些（`extra`：电子革命，`Effect.fromExtra`）。
 融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
 inductive SpHow where
@@ -709,6 +719,9 @@ inductive SpHow where
   | link
   | pendulum (extra : Bool)
   | proc
+  /-- 接触融合：把写着的怪兽作为代价离场，从额外卡组用召唤规则特殊召唤（`MonsterSpec.far`），不是融合召唤。
+  大地新宇侠、XYZ-神龙炮 -/
+  | contact
   deriving Repr, DecidableEq
 
 /-- 从额外卡组特殊召唤 -/
@@ -1553,6 +1566,8 @@ structure Sweep where
   back : Option Home := none
   mon : Option MonsterFilter := none
   noField : Bool := false
+  /-- 「……以外的」：魔法与陷阱区满足这个条件的表侧表示的卡不算（里侧表示的算）。狱火机·莉莉丝 -/
+  spare : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -2344,6 +2359,11 @@ inductive Touch where
   | scorch
   /-- 送去墓地，那之后对方回复那只怪兽原本的攻击力、守备力中高的数值（卡上写的）。念力抹除光 -/
   | atone
+  /-- 回到持有者的手卡。凭依觉醒-螺旋龙 -/
+  | back
+  /-- 对那只怪兽什么都不做，给与对方它现在的原本攻击力（`State.origAtkOf`，大于 0 的才能选）数值的伤害。
+  凭依觉醒-大稻荷火 -/
+  | singe
   deriving Repr, DecidableEq
 
 /-- 结算时再选卡、选做不做的效果（`Effect.more`、`State.more`） -/
@@ -2408,6 +2428,7 @@ def More.extra : More → Nat
   | .lay z => z.grave.toNat
   | .load z => z.grave.toNat
   | .duo d => d.extra
+  | .wreck _ _ _ .back .. => 1
   | _ => 0
 
 /-- 结算时会让局面「变大」吗 -/
@@ -3580,7 +3601,21 @@ inductive PickHow where
   /-- 回到手卡（只用于场上）：衍生物、额外卡组的怪兽、「从场上离开的场合除外」的怪兽不可以（`Monster.homely`）。不是送去
   墓地，「从场上离开的场合」的效果诱发（`State.payBack`）。盟军·次世代鸟人兵、霞之谷的祈祷师 -/
   | hand
+  /-- 回到卡组（只用于场上；额外卡组的怪兽回到额外卡组）：衍生物、「从场上离开的场合除外」的怪兽不可以
+  （ygopro 的 `card::is_capable_cost_to_deck`、`is_capable_cost_to_extra`）。别的和回到手卡一样。
+  大地新宇侠（接触融合） -/
+  | deck
   deriving Repr, DecidableEq
+
+/-- 作为代价回到持有者的手卡或者卡组（`State.payBack`），不是送去墓地、除外、解放 -/
+def PickHow.goes : PickHow → Bool
+  | .hand | .deck => true
+  | _ => false
+
+/-- 回到哪里（`PickHow.goes` 的时候才看） -/
+def PickHow.home : PickHow → Home
+  | .deck => .deck
+  | _ => .hand
 
 /-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`；`more` 为真时 `n` 张以上都可以）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
 （`pickMonster`、`pickSpellTrap`、`pickHand`、`pickDeck`），从小到大。
@@ -3979,6 +4014,8 @@ inductive StatSum where
   | dfn
   /-- 原本的攻击力（`Monster.origAtk`）。最强之盾 -/
   | atk
+  /-- 等级，超量怪兽是阶级。狱火机·亚得米勒（自己场上的效果怪兽的等级·阶级的合计是 8 以下） -/
+  | stars
   | mats (f : CardFilter)
   | matAtk (f : CardFilter)
   | matDfn (f : CardFilter)
@@ -4167,6 +4204,24 @@ structure Proc where
   made : ProcMade := .none
   deriving Repr, DecidableEq
 
+/-- 不从手卡的召唤规则的特殊召唤（`MonsterSpec.far`，`State.procFrom`）：从 `src`（`deck` 卡组、`grave` 墓地、
+`extra` 额外卡组）按 `proc` 特殊召唤，条件、代价这些和从手卡的一样看。从额外卡组的是接触融合（`SpHow.contact`）。
+从卡组的凭依装着-奥丝、从墓地的狱火机·亚得米勒的 `proc` 和从手卡的（`MonsterSpec.proc`）一样，光脉冲星龙的代价不一样。
+简化：接触融合的怪兽总是放在主要怪兽区（素材离场之后总有空位），真的对局里也可以放在额外怪兽区 -/
+structure Far where
+  src : Birth
+  proc : Proc
+  deriving Repr, DecidableEq
+
+/-- 召唤规则的特殊召唤的代价让几张卡回到手卡、卡组（`State.payBack`，每张用掉 1 次 `Player.effectsLeft`） -/
+def ProcCost.units : ProcCost → Nat
+  | .pay (.pick k) _ => if k.how.goes then k.n else 0
+  | _ => 0
+
+/-- 这样特殊召唤 1 次用掉多少 `Player.effectsLeft`：从墓地的 1 次（墓地的卡不计入一回合的长度，`TurnBound.lean`），
+加上代价的 -/
+def Far.units (f : Far) : Nat := (if f.src == .grave then 1 else 0) + f.proc.cost.units
+
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
 （`f.side` 相对于这只怪兽的控制者；满足条件的话也包括这只怪兽自己）。
 总剑司令 加特姆士（自己的「剑士」怪兽 +400）、超级流星（光属性 +500，暗属性 −400：两个 `Boost`） -/
@@ -4198,6 +4253,9 @@ inductive FluxWhen where
   | born (b : Birth)
   /-- 被影响的这只怪兽是攻击表示（`atk`）或者守备表示。最强之盾 -/
   | stance (atk : Bool)
+  /-- 有这个效果的这只怪兽是用它自己的召唤规则特殊召唤的（`Monster.byProc`；「这个方法特殊召唤的这张卡」，ygopro 的
+  `SUMMON_VALUE_SELF`）。凭依装着-奥丝（贯穿） -/
+  | proc
   deriving Repr, DecidableEq
 
 /-- 按条件、按张数的持续的攻击力·守备力变化（`State.flux`）：怪兽的（`MonsterSpec.fluxes`，表侧表示在场上时）和
@@ -5160,6 +5218,9 @@ structure MonsterSpec where
   /-- 召唤规则的特殊召唤（`Action.proc`）：满足条件的话，自己的主要阶段可以把手卡的这张卡特殊召唤，
   不使用连锁，每回合不限次数（`Proc.once` 除外）。电子龙、诡术师、废品前锋 -/
   proc : Option Proc := none
+  /-- 从手卡以外的地方的召唤规则的特殊召唤（`Far`）。凭依装着-奥丝（卡组）、狱火机·亚得米勒（墓地）、
+  大地新宇侠（额外卡组，接触融合） -/
+  far : Option Far := none
   /-- 「上级召唤满足 `f` 的怪兽的场合，这张卡可以作为 2 只的数量解放」（`Monster.tributeWeight`，持续效果，
   效果无效的话没有）。帝王海马（光属性）、双价体（暗属性）、圣构体（光属性通常怪兽）、蔷薇之魔女（植物族） -/
   doubleTribute : Option CardFilter := none
@@ -5812,6 +5873,9 @@ structure Monster where
   不过不记得从哪里来的了（`Birth.other`；ygopro 的 `summon.type`、`summon.location`）。
   二重怪兽再度召唤之后也还是（ygopro 的 `SUMMON_TYPE_DUAL` 加在上面） -/
   sp : Option Birth := none
+  /-- 是用自己的召唤规则（`MonsterSpec.proc`、`MonsterSpec.far`）特殊召唤的（`FluxWhen.proc`）；变成里侧表示之后也还是
+  （ygopro 的 `summon_info` 只去掉从哪里来的） -/
+  byProc : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（上一回合以前盖放的都可以发动，这回合用效果盖放的看 `jammed`），
@@ -6601,8 +6665,9 @@ inductive Action where
   | scale (idx : Nat)
   /-- 召唤规则的特殊召唤第 `idx` 张手卡（`MonsterSpec.proc`），`defense` 为真时表侧守备表示；
   `cost` 是代价：丢弃的手卡（这张卡离开手卡**之后**的编号）、解放的怪兽或者除外的自己墓地的卡的编号（从小到大），
-  没有代价时是 `[]` -/
-  | proc (idx : Nat) (defense : Bool) (cost : List Nat)
+  没有代价时是 `[]`。`src` 不是 `hand` 的话是卡组、墓地、额外卡组的第 `idx` 张卡（`MonsterSpec.far`），代价的编号也是
+  这张卡离开那里之后的 -/
+  | proc (idx : Nat) (defense : Bool) (cost : List Nat) (src : Birth := .hand)
   /-- 发动自己墓地的第 `idx` 张卡的墓地的效果（`GraveFx`）：把这张卡除外，`cost` 是另外的代价丢弃的手卡（编号从小到大），
   对象是 `target`（这张卡除外、支付代价**之后**的位置） -/
   | activateGrave (idx : Nat) (target : Option Target) (cost : List Nat := [])
@@ -6994,13 +7059,18 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
     | none => none
 
 /-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果、「这张卡被送去墓地的场合」的效果
-各发动一次用掉多少 `Player.effectsLeft`，加起来；
+各发动一次、不从手卡的召唤规则的特殊召唤（`Far.units`）用掉多少 `Player.effectsLeft`，加起来；
 可以向全部怪兽各作 1 次攻击的多算 1 次（第 3 次以后的攻击用掉的） -/
 def MonsterSpec.units (m : MonsterSpec) : Nat :=
   ((m.trigger.map TrigAbility.units).getD 0) + ((m.ignition.map IgnAbility.units).getD 0) +
     ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0) +
     ((m.watch.map Watch.units).getD 0) + (if m.attackAll then 1 else 0) + ((m.burial.map Burial.units).getD 0) +
-    ((m.exile.map Burial.units).getD 0)
+    ((m.exile.map Burial.units).getD 0) + ((m.far.map Far.units).getD 0)
+
+/-- 从 `o`（手卡、卡组、墓地、额外卡组）的召唤规则的特殊召唤：手卡的是 `MonsterSpec.proc`，别的是 `MonsterSpec.far` -/
+def MonsterSpec.procAt (m : MonsterSpec) : Birth → Option Proc
+  | .hand => m.proc
+  | o => (m.far.filter (·.src == o)).map Far.proc
 
 /-- 衍生物的样子：通常怪兽 -/
 def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
