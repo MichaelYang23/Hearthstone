@@ -503,10 +503,10 @@ def Link.toJson (s : State) (l : Link) : Json :=
     ("may", js l.may),
     -- 苦涩的决断（`More.dupe`）：Lean 只选 1 张，ygopro 接着再问加入手卡的那 1 张同名卡
     ("dupe", js (match l.effect with | .more (.dupe _) => true | _ => false)),
-    -- 选一种处理（`More.either`）：每一种是什么（加入手卡、送去墓地、特殊召唤），ygopro 选了卡之后问（`Duel.SelectOption`）
+    -- 选一种处理（`More.either`）：每一种是什么（加入手卡、送去墓地、放到卡组最上面、特殊召唤），ygopro 选了卡之后问（`Duel.SelectOption`）
     ("ways", match l.effect with
       | .more (.either ws) => js (ws.map fun w =>
-          match w.to with | .add _ => "add" | .send => "send" | .call .. => "call")
+          match w.to with | .add _ => "add" | .send => "send" | .top => "top" | .call .. => "call")
       | _ => Json.null),
     -- 停下来的话由谁选（`Link.chooser`：替身石人、强制转移的第二步、武器库盗贼、地磅计量……是对方）
     ("chooser", Side.toJson l.chooser),

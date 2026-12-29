@@ -953,10 +953,10 @@ to_expr_for
   Side Race Attribute MonType Birth Came AtkGap MonsterFilter Position PosMap FxKind Source Immune
   Ward NoHurt Relief WardFor SpellType TrapType CardSort SpHow SpecCond CardFilter Oath NegAlt SumWhen
   Aimed Place Harm Deed Cue Chaining Brawl Trigger FoeStat Gag ChainLimit AtkLimit Control GraveCond
-  MatSrc MatTo Stock Melt RankUp Call TakeIf TakeHow Take SummonFrom Deal Swarm FieldFilter Sweep
+  MatSrc MatTo Stock Melt RankUp Call TakeIf TakeHow Take SummonFrom Deal Swarm FieldFilter Home Sweep
   TokenSpec FoeDo HideWho Hide Pump Fate Tally Grow ThanStat Than Send Raise SetVal LvOp LvVal
   Gain Fight SetWho SetStat Redirect Lure GraveTo Negation Smite Reward Top LPFx Pile Toss Whose
-  Under Stack Strip WayTo Way GroupCall SetHow Lay Graves Half Kick Seat Duo Touch More Strikes
+  Under Stack Strip WayTo Way GroupCall SetHow Lay Load Graves Half Kick Seat Duo Touch More Strikes
   Effect MatFor BattleTime TrigWhen Did Pass FollowOn LvTie Tie Gauge Meter Kin BurnBy Next Follow
   TrigEffect TrigCond Among PickHow PickCost IgnCost TrigAbility IgnEffect IgnAbility QuickAbility Cost
   Arrow ExtraKind StatSum StatPer ProcCond ProcCost ProcVal ProcMade OneTribute Proc Boost FluxWhen

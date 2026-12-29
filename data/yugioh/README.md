@@ -396,6 +396,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「If this face-down Defense Position card is destroyed and sent to the GY」是 `burial` 的 `down := true`，「switch its original ATK/DEF」是 `RiseMade.swap`，「its original ATK/DEF become halved」是 `.half`。
 要用这张卡的效果才能特殊召唤的怪兽（`ONLY_WITH_RE`，幻影之骑士），把它特殊召唤的效果也要写 `calls`（`own_calls`，黑炎之骑士）。
 
+放回卡组最上面：
+「place that target on the top of the Deck」「return that target to the bottom of the Deck」「shuffle that target into the Deck」是 `bounce`、`bounceCards`、`graves` 的去处（`Home`、`GraveTo`）；洗切和放在最下面在模型里一样（以后抽不到）。
+「place 1 "X" monster from your Deck on top of your Deck」是 `.more (.load …)`（`LOAD`）；脚本里要求卡组有 2 张以上的（穿孔虫、机巧蛙-磐盾多迩具久）写 `two := true`。「Look at the top 3 cards of your Deck, then return them to the top of the Deck in any order.」是 `.more (.sort 3)`（`SORT_TOP`），有几张看几张的眼球大王是 `.sort 5`。
+「if "Necrovalley" is on the field, you can add that Trap to your hand instead」是两种处理选一种的 `.more (.either …)`，后一种带有条件 `ifs`。
+「Return that monster to the hand.」（和它战斗的怪兽，`FOE_ANY`、`FOE_THERE`）是 `foeDo (.back …)`，连自己一起回去的写 `true`；「return the card to the top of your opponent's Deck」「Special Summon that target to your field in Defense Position」（战斗破坏的那只怪兽）是对方墓地的 `foe := true`。
+「destroys an opponent's Defense Position monster by battle」是条件 `.beat [.defense, .faceDown]`，「If this Defense Position card battled a monster」（传说的柔术家）是 `.braced`。
+「If this card in your possession is destroyed by an opponent's card and sent to your GY: Shuffle this card into the Deck.」是 `burial` 的 `own`，写自己的卡名：处理的就是这张卡。
+有别的效果的仪式怪兽（天界王 志那都、铠龙之圣骑士、邪遗式的 2 只）和效果怪兽一样逐句判断，「You can Ritual Summon this card with …」这一句是 `RITUAL_REMINDER`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

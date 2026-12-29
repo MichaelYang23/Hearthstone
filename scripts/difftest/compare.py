@@ -1194,7 +1194,10 @@ class Run:
         if desc < 10000:
             return {1190: "add", 1191: "send", 1152: "call"}.get(desc)
         text = self.ctx.engine.card_string(desc)
-        return "call" if "特殊召唤" in text else "add" if "手卡" in text else "send" if "墓地" in text else None
+        for word, way in (("特殊召唤", "call"), ("手卡", "add"), ("墓地", "send"), ("卡组最上面", "top")):
+            if word in text:
+                return way
+        return None
 
     def answer_way(self, q: dict) -> bool:
         """ "Take 1 card from your Deck, and either add it to your hand or send it to the GY" (`More.either`): the
@@ -1227,6 +1230,21 @@ class Run:
         self.plan.remove(intent)
         self.respond(q["options"].index(number))
         return True
+
+    def answer_sort(self, order: list[int]) -> None:
+        """The top cards of a Deck in a new order (`More.sort`): `order` names the old places from the top. ygopro wants
+        the new place of each card (`Duel.SortDecktop`). Big Eye asks first how many cards to look at
+        (`Duel.AnnounceNumber`): as many as the Lean side sorts."""
+        if self.q["name"] == "ANNOUNCE_NUMBER":
+            if len(order) not in self.q["options"]:
+                raise Desync(f"ygopro offers the numbers {self.q['options']}, not {len(order)}")
+            self.respond(self.q["options"].index(len(order)))
+        q = self.q
+        if q is None or q["name"] != "SORT_CARD" or len(q["cards"]) != len(order):
+            raise Desync(f"the Lean side sorts {len(order)} cards, ygopro asks {describe(self.ctx, q)}")
+        if sorted(order) != list(range(len(order))):
+            raise Desync(f"{order} is no order of the {len(order)} cards ygopro sorts")
+        self.respond([order.index(i) for i in range(len(order))])
 
     def together(self, a: dict, s: dict) -> bool:
         """`Action.activateField` with a Set card: the activation of a Continuous Trap that uses one of its own
@@ -1849,6 +1867,10 @@ class Run:
             raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
         qn = q["name"]
         mine = q.get("player") == p
+        if k == "choose" and mine and qn in ("ANNOUNCE_NUMBER", "SORT_CARD") and isinstance(a.get("target"), dict) and \
+                a["target"]["kind"] == "discard":
+            self.answer_sort(a["target"]["hand"])
+            return
         if k == "choose" and isinstance(a.get("target"), dict) and a["target"]["kind"] == "discard" and \
                 not a["target"]["hand"] and not (qn == "SELECT_CARD" and mine):
             return      # Dark World Dealings: a player who drew nothing discards nothing, ygopro does not ask
@@ -2232,6 +2254,17 @@ class Run:
             # the model lists each set of targets once (equal conditions in increasing order, `ascSame`); ygopro
             # takes the targets as a set
             return f"illegal on both sides (the same targets as {one_line(same['repr'])}, in another order)"
+        t = a.get("target")
+        if a["kind"] == "choose" and isinstance(t, dict) and t["kind"] == "discard" and q and \
+                q["name"] == "ANNOUNCE_NUMBER":
+            # Big Eye: the model always sorts as many cards as it can, fewer cards are the order that leaves the rest
+            legal = [b["target"]["hand"] for b in self.s["legal"] if isinstance(b.get("target"), dict) and
+                     b["target"]["kind"] == "discard"]
+            if any(len(x) > len(t["hand"]) and x == t["hand"] + list(range(len(t["hand"]), len(x))) for x in legal):
+                return "illegal on both sides (the same order as one of all the cards, which the model lists)"
+        if a["kind"] == "trigger" and a.get("costKind") in ("self", "exile") and a["cost"] != [a["payer"]]:
+            # a trigger effect that Tributes or banishes its own monster (X-Saber Uruz): ygopro does so without asking
+            return "illegal on both sides (the cost is the monster itself, the Lean action names something else)"
         if a["kind"] == "trigger" and 0 < a["idx"] < len(self.s["pending"]) and self.auto_pending(self.s) and \
                 not self.s["pending"][0]["optional"] and self.s["pending"][a["idx"]]["optional"]:
             return "illegal on both sides (the mandatory effect goes first: ygopro has activated it by itself)"

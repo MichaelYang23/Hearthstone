@@ -517,19 +517,20 @@ theorem State.ZonesOk.grab {s : State} {who : Side} {a : Option Nat} {n : Nat} {
     · exact State.ZonesOk.updateMonster (fun _ => rfl) h
   · exact h
 
-theorem Player.back_field (p : Player) (d : Bool) (cs : List Card) :
+theorem Player.back_field (p : Player) (d : Home) (cs : List Card) :
     (p.back d cs).monsters = p.monsters ∧ (p.back d cs).spellTraps = p.spellTraps := by
   cases d <;> exact ⟨rfl, rfl⟩
 
 /-- 怪兽回到手卡或者卡组（`State.toHand`）：怪兽区和魔法与陷阱区都不变 -/
-theorem State.toHand_zones (t : State) (side side' : Side) (ms : List Monster) (d : Bool) :
+theorem State.toHand_zones (t : State) (side side' : Side) (ms : List Monster) (d : Home) :
     ((t.toHand side ms d).player side').monsters = (t.player side').monsters ∧
     ((t.toHand side ms d).player side').spellTraps = (t.player side').spellTraps := by
   cases d <;> cases side <;> cases side' <;>
-    simp [State.toHand, State.modifyPlayer, State.player, Side.other, Player.takeBack, Player.sink, Player.bury]
+    simp [State.toHand, State.modifyPlayer, State.player, Side.other, Player.takeBack, Player.sink, Player.stackTop,
+      Player.bury]
 
 /-- 一只怪兽离开怪兽区回到手卡，连着它的卡送去墓地：剩下的卡连着的怪兽还在场上 -/
-theorem State.ZonesOk.eraseDetach {t : State} {side : Side} {m : Monster} {d : Bool} (h : t.ZonesOk) :
+theorem State.ZonesOk.eraseDetach {t : State} {side : Side} {m : Monster} {d : Home} (h : t.ZonesOk) :
     (((t.modifyPlayer side fun p => { p with monsters := p.monsters.erase m }).toHand side [m] d).detach
       (SetCard.attachedTo [m.id])).ZonesOk := by
   have hT : ∀ side', (((t.modifyPlayer side fun p => { p with monsters := p.monsters.erase m }).toHand side
@@ -571,7 +572,7 @@ theorem State.ZonesOk.eraseDetach {t : State} {side : Side} {m : Monster} {d : B
     rw [hdT, hT]
     exact Nat.le_trans List.filter_sublist.countP_le (h.field side')
 
-theorem State.ZonesOk.bounceMonster {s : State} {side : Side} {m : Monster} {d : Bool} (h : s.ZonesOk) :
+theorem State.ZonesOk.bounceMonster {s : State} {side : Side} {m : Monster} {d : Home} (h : s.ZonesOk) :
     (s.bounceMonster side m d).ZonesOk :=
   State.ZonesOk.eraseDetach h.release
 
@@ -580,7 +581,7 @@ theorem State.ZonesOk.dropBound {s : State} {gone : List SetCard} (h : s.ZonesOk
   exact State.ZonesOk.binding (State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters
     (State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h))))
 
-theorem State.ZonesOk.bounceSpellTrap {s : State} {side : Side} {c : SetCard} {d : Bool} (h : s.ZonesOk) :
+theorem State.ZonesOk.bounceSpellTrap {s : State} {side : Side} {c : SetCard} {d : Home} (h : s.ZonesOk) :
     (s.bounceSpellTrap side c d).ZonesOk := by
   have h1 := State.ZonesOk.modifyPlayer' (side := side)
     (f := fun p => { p with spellTraps := p.spellTraps.erase c }.back d [c.card])
@@ -593,7 +594,7 @@ theorem State.ZonesOk.bounceSets {s : State} {side : Side} (h : s.ZonesOk) : (s.
   State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.filter_sublist) h
 
 /-- 复数的卡一起回到手卡（`State.bounceAll`） -/
-theorem State.ZonesOk.bounceAll {s : State} {src : Option Source} {xs : List (FieldFilter × Nat)} {d : Bool}
+theorem State.ZonesOk.bounceAll {s : State} {src : Option Source} {xs : List (FieldFilter × Nat)} {d : Home}
     (h : s.ZonesOk) : (s.bounceAll src xs d).ZonesOk := by
   have h1 : ∀ (cs : List (Side × SetCard)) (u : State), u.ZonesOk →
       (cs.foldl (fun t (y : Side × SetCard) =>
@@ -921,10 +922,11 @@ theorem State.ZonesOk.dullIf {s : State} {side : Side} {id : Nat} {x : Option Bo
   | none => exact h
   | some bar => exact h.dull
 
-/-- 对和它战斗的对方怪兽做的事（`State.foeDoes`）：场上的卡不变 -/
+/-- 对和它战斗的对方怪兽做的事（`State.foeDoes`） -/
 theorem State.ZonesOk.foeDoes {s : State} {who : Side} {x : Option Source} {k : FoeDo} {id : Nat} (h : s.ZonesOk) :
     (s.foeDoes who x k id).ZonesOk := by
   cases k with
+  | back to self hid => exact h.bounceAll
   | tire => exact h.reposAll
   | mute =>
     simp only [State.foeDoes]
@@ -1082,14 +1084,14 @@ theorem State.ZonesOk.meltField {s : State} {side : Side} {f : Player → Player
   refine State.ZonesOk.pickDetach (side := side) (ts := ts) h0 (fun side' => ?_) (fun side' => ?_) (by rw [hm])
   · cases to <;> dsimp only
     case deck =>
-      have h1 := (State.toHand_zones u side side' (pickIdxs ts (s.player side).monsters).reverse true).2
+      have h1 := (State.toHand_zones u side side' (pickIdxs ts (s.player side).monsters).reverse .deck).2
       rw [← h1]
       cases side <;> cases side' <;> simp [State.modifyPlayer, State.player, hfs]
     all_goals cases side <;> cases side' <;>
       simp [State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other, hfs]
   · cases to <;> dsimp only
     case deck =>
-      have h1 := (State.toHand_zones u side side' (pickIdxs ts (s.player side).monsters).reverse true).1
+      have h1 := (State.toHand_zones u side side' (pickIdxs ts (s.player side).monsters).reverse .deck).1
       rw [← h1]
       cases side <;> cases side' <;> simp [State.modifyPlayer, State.player, hfm]
     all_goals cases side <;> cases side' <;>
@@ -1626,6 +1628,21 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
     · exact State.ZonesOk.layOne
         (State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h))
     · exact h
+  · split
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+    · exact h
+  · split
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+    · exact h
+  · split
+    · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+    · exact h
+  · dsimp only
+    split <;> split
+    · exact State.ZonesOk.modifyPlayer (f := fun p => p.sortTop _ _) (fun _ => rfl) (fun _ => rfl) h
+    · exact h
+    · exact State.ZonesOk.modifyPlayer (f := fun p => p.sortTop _ _) (fun _ => rfl) (fun _ => rfl) h
+    · exact h
   · exact h.kick who _ _ _ x
   · exact h
 
@@ -1907,14 +1924,14 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · exact State.ZonesOk.updateMonster (Take.mark_id _ _ _ _) h.handOver
         · exact h
       | _ => simp only [State.resolve]; exact h
-  | bounce f =>
+  | bounce f to =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
     all_goals split <;> first
       | with_reducible exact State.ZonesOk.bounceMonster h
       | with_reducible exact State.ZonesOk.bounceSpellTrap h
       | with_reducible exact h
-  | bounceCards fs u deck =>
+  | bounceCards fs u to =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact h | exact State.ZonesOk.bounceAll h
   | tokens t n opp =>

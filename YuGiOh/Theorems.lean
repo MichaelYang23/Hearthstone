@@ -1454,20 +1454,24 @@ theorem Player.Le.takeBack {p q : Player} (cs : List Card) (h : p.Le q) : p.Le (
 theorem Player.Le.liftGrave {p q : Player} (to : GraveTo) (gs : List Nat) (h : p.Le q) : p.Le (q.liftGrave to gs) := by
   cases to <;> exact ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
 
+theorem Player.Le.sortTop (p : Player) (n : Nat) (is : List Nat) : p.Le (p.sortTop n is) :=
+  ⟨rfl, fun h => h, List.Sublist.refl _⟩
+
 theorem Player.Le.sink {p q : Player} (cs : List Card) (h : p.Le q) : p.Le (q.sink cs) :=
   ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
 
-theorem Player.Le.back {p q : Player} (d : Bool) (cs : List Card) (h : p.Le q) : p.Le (q.back d cs) := by
-  cases d
-  · exact Player.Le.takeBack _ h
-  · exact Player.Le.sink _ h
+theorem Player.Le.back {p q : Player} (to : Home) (cs : List Card) (h : p.Le q) : p.Le (q.back to cs) := by
+  cases to with
+  | hand => exact Player.Le.takeBack _ h
+  | deck => exact Player.Le.sink _ h
+  | top => exact ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
 
-theorem State.Frame.toHand {s t : State} {side : Side} {ms : List Monster} {d : Bool} (h : s.Frame t) :
+theorem State.Frame.toHand {s t : State} {side : Side} {ms : List Monster} {d : Home} (h : s.Frame t) :
     s.Frame (t.toHand side ms d) :=
   State.Frame.modifyPlayer (fun p => Player.Le.bury _ (Player.Le.back _ _ (Player.Le.refl p)))
     (State.Frame.modifyPlayer (fun p => Player.Le.bury _ (Player.Le.back _ _ (Player.Le.refl p))) h)
 
-theorem State.Frame.bounceMonster {s t : State} {side : Side} {m : Monster} {d : Bool} (h : s.Frame t) :
+theorem State.Frame.bounceMonster {s t : State} {side : Side} {m : Monster} {d : Home} (h : s.Frame t) :
     s.Frame (t.bounceMonster side m d) :=
   State.Frame.detach (State.Frame.toHand (State.Frame.modifyPlayer
     (fun _ => ⟨rfl, fun h => h, List.Sublist.map _ List.erase_sublist⟩) (State.Frame.release h)))
@@ -1508,7 +1512,7 @@ theorem State.Frame.negateSummon {s t : State} {who : Side} {ids : List Nat} {fl
     · exact ⟨rfl, fun h => h, List.Sublist.map _ List.filter_sublist⟩
     · exact Player.Le.bury _ ⟨rfl, fun h => h, List.Sublist.map _ List.filter_sublist⟩
 
-theorem State.Frame.bounceSpellTrap {s t : State} {side : Side} {c : SetCard} {d : Bool} (h : s.Frame t) :
+theorem State.Frame.bounceSpellTrap {s t : State} {side : Side} {c : SetCard} {d : Home} (h : s.Frame t) :
     s.Frame (t.bounceSpellTrap side c d) := by
   have h1 := State.Frame.modifyPlayer (side := side)
     (f := fun p => { p with spellTraps := p.spellTraps.erase c }.back d [c.card])
@@ -1518,7 +1522,7 @@ theorem State.Frame.bounceSpellTrap {s t : State} {side : Side} {c : SetCard} {d
   exact State.Frame.dropBound h1
 
 /-- 复数的卡一起回到手卡（`State.bounceAll`），框架不变 -/
-theorem State.Frame.bounceAll {s t : State} {src : Option Source} {xs : List (FieldFilter × Nat)} {d : Bool}
+theorem State.Frame.bounceAll {s t : State} {src : Option Source} {xs : List (FieldFilter × Nat)} {d : Home}
     (h : s.Frame t) : s.Frame (t.bounceAll src xs d) := by
   have h1 : ∀ (cs : List (Side × SetCard)) (u : State), s.Frame u →
       s.Frame (cs.foldl (fun t (y : Side × SetCard) =>
@@ -1989,6 +1993,7 @@ theorem State.Frame.dullIf {s t : State} {side : Side} {id : Nat} {x : Option Bo
 theorem State.Frame.foeDoes (s : State) (who : Side) (x : Option Source) (k : FoeDo) (id : Nat) :
     s.Frame (s.foeDoes who x k id) := by
   cases k with
+  | back to self hid => exact State.Frame.bounceAll (State.Frame.refl s)
   | tire => exact State.Frame.reposAll (State.Frame.refl s)
   | mute =>
     simp only [State.foeDoes]
@@ -2498,7 +2503,7 @@ theorem State.meltField_monsters (s : State) (side side' : Side) (f : Player →
     cases b <;> cases side <;> cases side' <;>
       simp [State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other, hp, hb]
   have hh : ∀ (u : State) (ms : List Monster),
-      ((u.toHand side ms true).player side').monsters = (u.player side').monsters := by
+      ((u.toHand side ms .deck).player side').monsters = (u.player side').monsters := by
     intro u ms
     cases side <;> cases side' <;> rfl
   have hr : ((s.releaseWith ((pickIdxs ts (s.player side).monsters).map Monster.id) true off).player side').monsters =
@@ -2784,6 +2789,22 @@ theorem State.Frame.more (s : State) (who : Side) (m : More) (r : Option Ref) (x
   · split
     · exact State.Frame.layOne (State.Frame.noteGrave (State.Frame.modifyPlayer
         (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s)))
+    · exact State.Frame.refl s
+  · split
+    · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s)
+    · exact State.Frame.refl s
+  · split
+    · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s)
+    · exact State.Frame.refl s
+  · split
+    · exact State.Frame.noteGrave (State.Frame.modifyPlayer
+        (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) (State.Frame.refl s))
+    · exact State.Frame.refl s
+  · dsimp only
+    split <;> split
+    · exact State.Frame.modifyPlayer (fun p => Player.Le.sortTop p _ _) (State.Frame.refl s)
+    · exact State.Frame.refl s
+    · exact State.Frame.modifyPlayer (fun p => Player.Le.sortTop p _ _) (State.Frame.refl s)
     · exact State.Frame.refl s
   · exact State.Frame.kick s who _ _ _ x
   · exact State.Frame.refl s
@@ -3154,7 +3175,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
         (h0.trans (State.Frame.swarmIn hok))
     · exact h0
-  | bounceCards fs u deck =>
+  | bounceCards fs u to =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact State.Frame.refl s | exact State.Frame.bounceAll (State.Frame.refl s)
   | relief z =>
@@ -3321,9 +3342,9 @@ theorem State.Frame.skipVoid {s t : State} {negated : Bool} {l : Link} (h : s.Fr
 theorem Player.Le.give {p q : Player} (to : GraveTo) (cs : List Card) (h : p.Le q) : p.Le (q.give to cs) := by
   cases to
   · exact ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
-  · exact Player.Le.back _ _ h
-  · exact Player.Le.back _ _ h
-  · exact ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
+  · exact Player.Le.back .hand _ h
+  · exact Player.Le.back .deck _ h
+  · exact Player.Le.back .top _ h
 
 theorem Player.Le.release {p q : Player} (x : Riser) (j : Nat) (h : p.Le q) : p.Le (q.release x j) := by
   unfold Player.release
@@ -6110,7 +6131,8 @@ theorem State.afterChain_ctl (s : State) (hch : s.chain = []) (hpr : s.priority 
               ((State.hush_frame s b).trans (State.damageCalc_frame _ b))
             exact State.afterBattle_ctl _ _ (hf.chain.trans hch) (hf.priority.trans hpr)
         · have hf := State.Frame.concludes (b := b) (a := s.me.monster? b.attacker)
-            (d := b.target.bind s.opp.monster?) ((State.fall_frame s).trans (State.battleBreak_frame _ b))
+            (d := (b.target.bind s.opp.monster?).map b.before)
+            ((State.fall_frame s).trans (State.battleBreak_frame _ b))
           exact State.afterBattle_ctl _ _ (hf.chain.trans hch) (hf.priority.trans hpr)
         · exact ⟨hch, hpr, fun _ => hp'⟩
 
@@ -9983,7 +10005,7 @@ theorem State.refFor_banishGrave_none (s : State) (who : Side) (f : CardFilter)
     (h : ∀ c ∈ (s.player who.other).grave, f.matches c.lying = false) (t : Option Target) :
     s.refFor who (.banishGrave f) t = none := by
   cases t with
-  | none => simp [State.refFor]
+  | none => simp [State.refFor, Effect.free]
   | some t =>
     cases t with
     | grave side idx z =>
@@ -11699,7 +11721,8 @@ theorem State.perCount_faceDown (s : State) (side : Side) (m : Monster) (f : Car
 /-- **弱体化之假面「以攻击的怪兽为对象」**：没有进行中的战斗的话不能发动 -/
 theorem State.refFor_pump_noBattle (s : State) (who : Side) (p : Pump) (t : Option Target)
     (ha : p.attacking = true) (hb : s.battle = none) : s.refFor who (.pump p) t = none := by
-  rcases t with _ | ⟨side, i⟩ | _ | _ | _ | _ | _ | _ <;> simp only [State.refFor]
+  rcases t with _ | ⟨side, i⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp only [State.refFor, Effect.free, Bool.false_eq_true, ↓reduceIte]
   split <;> simp [ha, hb]
 
 private theorem map_update_faceDown (l : List Monster) (id : Nat) (g : Monster → Monster)
@@ -12145,8 +12168,8 @@ theorem State.destroying_gone (s : State) (kill : Bool) (side : Side) (m foe : M
 
 /-- **战斗破坏对方怪兽时**（死魔袋獾、长毛兽化石）：攻击表示之间，攻击的怪兽攻击力高、对方的怪兽真的被破坏了的话，
 还在场上的攻击的怪兽的「战斗破坏对方怪兽时」的效果诱发，和被破坏的怪兽诱发的效果按 SEGOC 的顺序排在一起。
-「给与被破坏的怪兽的攻击力的伤害」这样的效果按被破坏的怪兽 `d` 算好（`Pend.withFoe`）；「只再 1 次可以继续攻击」的条件
-不满足的话不诱发（`State.encores`）。
+「给与被破坏的怪兽的攻击力的伤害」这样的效果按被破坏的怪兽 `d` 算好（`Pend.withFoe`）；「只再 1 次可以继续攻击」、
+「战斗破坏守备表示怪兽」这些条件不满足的话不诱发（`State.beats`）。
 （场上有会诱发的魔法陷阱卡的话它们的效果也排进去，所以这里不算） -/
 theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
@@ -12155,7 +12178,7 @@ theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.
     (s.fight b a d).pending =
       segoc ((s.battleDestroy .opp d.id (s.battleAtk b a)).pending ++
         ((a.fires .mine (.destroysByBattle d.goesToGrave)).filter
-          ((s.battleDestroy .opp d.id (s.battleAtk b a)).encores .mine a.id)).map (Pend.withFoe d)) := by
+          ((s.battleDestroy .opp d.id (s.battleAtk b a)).beats .mine a d)).map (Pend.withFoe d)) := by
   have hme := State.battleDestroy_opp_meMonsters s d.id (s.battleAtk b a)
   have ha2 : ((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id = some a := by
     simpa [State.player, Player.monster?, hme] using ha
@@ -12164,7 +12187,7 @@ theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.
   simp only [State.fight, hpos, hlt, ↓reduceIte, State.destroying, hk, ha', Bool.true_and]
   have hq' : ((s.battleDestroy .opp d.id (s.battleAtk b a)).addPending
       (((a.fires .mine (.destroysByBattle d.goesToGrave)).filter
-        ((s.battleDestroy .opp d.id (s.battleAtk b a)).encores .mine a.id)).map
+        ((s.battleDestroy .opp d.id (s.battleAtk b a)).beats .mine a d)).map
           (Pend.withFoe d))).unwatched = true := hq
   rw [State.notice_unwatched hq']
   rw [State.hurtBy_pending_none _ .opp _ _ _ _ a (by simpa [State.addPending, State.player, Side.other] using ha2) hw
@@ -16026,7 +16049,7 @@ theorem State.refFor_massRemoval (s : State) (who : Side) (ap b burn : Bool) :
 /-- **以复数的卡为对象破坏**：不选对象不能发动 -/
 theorem State.refFor_destroyCards_none (s : State) (who : Side) (fs : List FieldFilter) (up : Bool) :
     s.refFor who (.destroyCards fs up) none = none := by
-  simp [State.refFor]
+  simp [State.refFor, Effect.free]
 
 /-- 合法的对象：每一张都在场上、满足对应的条件（`State.spotIds`），至少 1 张、不超过 `fs.length` 张
 （不是「最多」的话正好 `fs.length` 张），各不相同；记住的是这些卡的编号 -/
@@ -17790,10 +17813,14 @@ theorem TrigEffect.withFoe_damage (foe : Monster) (st : FoeStat) :
 theorem TrigEffect.withFoe_gain (foe : Monster) (st : FoeStat) :
     (TrigEffect.foe st true).withFoe foe = .gainLP (st.of foe) := rfl
 
-/-- 别的效果不按被破坏的怪兽改变（死魔袋獾的检索、长毛兽化石的 500 伤害） -/
-theorem TrigEffect.withFoe_other (foe : Monster) (e : TrigEffect) (h : ∀ st g, e ≠ .foe st g) :
-    e.withFoe foe = e := by
-  cases e <;> first | rfl | exact absurd rfl (h _ _)
+/-- 别的效果不按被破坏的怪兽改变（死魔袋獾的检索、长毛兽化石的 500 伤害；「那只怪兽回到卡组最上面」的也除外，
+见 `TrigEffect.withFoe_graves`） -/
+theorem TrigEffect.withFoe_other (foe : Monster) (e : TrigEffect) (h : ∀ st g, e ≠ .foe st g)
+    (hg : ∀ g, e = .graves g → g.foe = false) : e.withFoe foe = e := by
+  cases e with
+  | foe st g => exact absurd rfl (h _ _)
+  | graves g => simp [TrigEffect.withFoe, hg g rfl]
+  | _ => rfl
 
 /-- 按被破坏的怪兽算好的效果只改变效果：发动的一方、卡名、是不是选发效果……都不变 -/
 theorem Pend.withFoe_eq (foe : Monster) (p : Pend) :
@@ -17814,13 +17841,13 @@ theorem FoeStat.of_level_zero (n : Nat) (m : Monster) (h : m.spec.level = 0) : (
 
 /-- **战斗破坏对方怪兽时诱发的效果**：攻击的怪兽 `a` 战斗破坏了攻击表示的 `d`、自己还在场上的话（见 `State.fight_destroys`），
 它的「给与被破坏的怪兽的攻击力的伤害」的效果按 `d` 算好排进待处理的队列（「只再 1 次可以继续攻击」要看条件，
-`State.encores`；别的效果都算） -/
+「战斗破坏守备表示怪兽」要看 `d` 的表示形式，`State.beats`；别的效果都算） -/
 theorem State.fight_destroys_foe (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
     (ha : s.me.monster? a.id = some a) (hw : a.fires .mine (.battleDamage false) = [])
     (hq : (s.battleDestroy .opp d.id (s.battleAtk b a)).unwatched = true) {p : Pend}
     (hp : p ∈ a.fires .mine (.destroysByBattle d.goesToGrave))
-    (he : (s.battleDestroy .opp d.id (s.battleAtk b a)).encores .mine a.id p = true) :
+    (he : (s.battleDestroy .opp d.id (s.battleAtk b a)).beats .mine a d p = true) :
     p.withFoe d ∈ (s.fight b a d).pending := by
   rw [State.fight_destroys s b a d hpos hlt hk ha hw hq, mem_segoc]
   exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hp, he⟩))
@@ -18655,7 +18682,7 @@ theorem State.refFor_graves_side {s : State} {who w : Side} {g : Graves} (hg : g
 theorem State.refFor_graves_none (s : State) (who : Side) (g : Graves) (hn : g.own = none)
     (h : ∀ c ∈ s.gravePool who g, g.fits c = false) (t : Option Target) : s.refFor who (.graves g) t = none := by
   cases t with
-  | none => simp [State.refFor, hn]
+  | none => simp [State.refFor, State.ownRef, hn]
   | some t =>
     cases t with
     | graves is js =>
@@ -18947,7 +18974,8 @@ theorem State.refFor_pump_twice_already (s : State) (who side : Side) (p : Pump)
 发动过「不能进行战斗阶段」的卡的回合不能发动 -/
 theorem State.refFor_pump_twice_noBP (s : State) (who : Side) (p : Pump) (t : Option Target)
     (ht : p.twice = true) (ha : p.anyTime = false) (hb : s.canEnterBP = false) : s.refFor who (.pump p) t = none := by
-  rcases t with _ | ⟨side, i⟩ | _ | _ | _ | _ | _ | _ <;> simp only [State.refFor]
+  rcases t with _ | ⟨side, i⟩ | _ | _ | _ | _ | _ | _ <;>
+    simp only [State.refFor, Effect.free, Bool.false_eq_true, ↓reduceIte]
   split <;> simp [ht, ha, hb]
 
 /-- **结算**：对象还在场上的话这回合可以攻击 2 次（`Monster.twice`；奇异三叶草的脚本只看 `IsRelateToEffect`，
@@ -20743,11 +20771,11 @@ theorem BattleProof.holds_matAttr (p : BattleProof) (s : State) (side : Side) (m
 
 /-- 取对象的效果（`Effect.aims`：ygopro 的 `EFFECT_FLAG_CARD_TARGET`）就是对象写在动作里的效果（`Effect.targeted`），
 加上以攻击的怪兽、召唤的怪兽为对象的效果（`Effect.aimsEvent`：炸裂装甲、魔法筒、落穴）；只处理自己的效果
-（`Graves.own`）不取对象，另外看 -/
-theorem Effect.aims_eq (e : Effect) (hg : ∀ g, e = .graves g → g.own = none) :
+（`Graves.own`）、处理被战斗破坏的那只怪兽的效果（`Graves.foe`）不写对象，另外看 -/
+theorem Effect.aims_eq (e : Effect) (hg : ∀ g, e = .graves g → g.own = none ∧ g.foe = false) :
     e.aims = (e.targeted || e.aimsEvent) := by
   cases e with
-  | graves g => simp [Effect.aims, Effect.targeted, Effect.aimsEvent, hg g rfl]
+  | graves g => simp [Effect.aims, Effect.targeted, Effect.aimsEvent, (hg g rfl).1, (hg g rfl).2]
   | ward to w => cases to <;> rfl
   | setStat z => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
   | bounce f => simp [Effect.aims, Effect.targeted, Effect.aimsEvent]
@@ -20932,7 +20960,7 @@ theorem State.resolve_unwarded {s : State} {x : Option Source} (h : ∀ side m, 
        have ht' : ∀ t : Take, t.how ≠ .hold → (t.how != .hold) = true := fun t h => by simpa using h
        simp only [ht' _ ht, Bool.true_or, h8 _ (x.bind Source.id) (none.bind Source.id) _ _ ht])
     | (unfold State.redirectBy; split <;> first | rfl | exact h14 _)
-    | (unfold State.foeDoes; split <;> simp only [h6, State.reach_none])
+    | (unfold State.foeDoes; split <;> simp only [h6, h13, State.reach_none])
     | (unfold State.smiteBy; split <;> first | rfl | exact h15 _ _ _)
     | (unfold State.wardBy; split <;> first | exact absurd rfl (he _ _) | simp only [h6, State.reach_none] | rfl)
     | simp only [h1, h2, h3, h4, h5, h6, h7, h9, h10, h11, h13, hx, killer_none, State.breaks_none,
@@ -22257,7 +22285,7 @@ theorem State.fall_monsters (s : State) (side : Side) :
 theorem State.afterChain_battled {s : State} {b : Attack} (hp : s.hasPending = false) (hb : s.battle = some b)
     (hs : b.step = .battled) (hg : s.gameOver = false) :
     s.afterChain = ((s.fall.battleBreak b).concludes b (s.me.monster? b.attacker)
-      (b.target.bind s.opp.monster?)).afterBattle (s.breakLost b) := by
+      ((b.target.bind s.opp.monster?).map b.before)).afterBattle (s.breakLost b) := by
   unfold State.afterChain
   simp [hp, hb, hs, hg]
 
@@ -22414,10 +22442,11 @@ theorem State.resolve_tireFoe (s : State) (who : Side) (id : Nat) (x : Option So
     s.resolve who (.foeDo .tire) (some (.monster id)) x =
       s.reposAll { atk := true } who.other (s.reach x who.other (·.id == id)) := rfl
 
-/-- 这些效果（破坏、除外那只怪兽，变成守备表示，效果无效）都不会让局面「变大」，都不取对象 -/
+/-- 这些效果（破坏、除外那只怪兽，变成守备表示，效果无效）都不会让局面「变大」（回到手卡·卡组的会，`FoeDo.count`），
+都不取对象 -/
 theorem TrigEffect.foe_safe (self : Bool) (k : FoeDo) :
-    (TrigEffect.banishFoe self).safe = true ∧ (TrigEffect.foeDo k).safe = true ∧
-      (Effect.banishFoe self).safe = true ∧ (Effect.foeDo k).safe = true ∧
+    (TrigEffect.banishFoe self).safe = true ∧ (TrigEffect.foeDo k).safe = (k.count == 0) ∧
+      (Effect.banishFoe self).safe = true ∧ (Effect.foeDo k).safe = (k.count == 0) ∧
       (Effect.banishFoe self).targeted = false ∧ (Effect.foeDo k).targeted = false := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## 结算时由对方选、双方都选（强制转移、替身石人、暗黑界的取引、手札断杀……） -/
@@ -23431,8 +23460,8 @@ theorem Effect.units_of_safe {e : Effect} (h : e.safe = true) : e.units = 0 := b
   simp [Effect.units, Effect.growth_of_safe h]
 
 /-- 几张卡一起回到手卡的效果（企鹅士兵 2 张、喷霞虫 3 张）：最多几张就用掉几次 -/
-theorem Effect.units_bounceCards (fs : List FieldFilter) (up deck : Bool) :
-    (Effect.bounceCards fs up deck).units = fs.length := by
+theorem Effect.units_bounceCards (fs : List FieldFilter) (up : Bool) (to : Home) :
+    (Effect.bounceCards fs up to).units = fs.length := by
   simp only [Effect.units, Effect.growth]
   omega
 
@@ -28369,7 +28398,7 @@ theorem Watch.pend_cost (w : Watch) (who : Side) (m : Monster) (h : Happening) :
   cases h <;> exact ⟨rfl, rfl⟩
 
 /-- **全部回到手卡、卡组**（撤收命令、飓风、波纹防护罩 -波浪之力-，`Sweep.back`）：不破坏，回到持有者那里 -/
-theorem State.resolve_sweep_back (s : State) (who : Side) {w : Sweep} {d : Bool} (hb : w.back = some d)
+theorem State.resolve_sweep_back (s : State) (who : Side) {w : Sweep} {d : Home} (hb : w.back = some d)
     (r : Option Ref) (x : Option Source) : s.resolve who (.sweep w) r x = s.sweepBack who w r d x := by
   simp only [State.resolve, hb]
 
@@ -30653,5 +30682,134 @@ theorem SpecCond.ok_main (spec : MonsterSpec) : SpecCond.ok .main spec = true �
 theorem SpecCond.ok_main_noLink {spec : MonsterSpec} (h : SpecCond.ok .main spec = true) :
     SpecCond.ok .noLink spec = true := by
   simp [SpecCond.ok, SpecCond.ok_main spec |>.1 h]
+
+/-! ## 卡组最上面：放回去、重新排列 -/
+
+/-- **放回卡组最上面的卡下一次就抽到**（`Player.stackTop`；额外卡组的怪兽回到额外卡组，不算） -/
+theorem Player.draw_back_top (p : Player) (c : Card) (h : c.isExtra = false) :
+    ((p.back .top [c]).draw 1).hand = p.hand ++ [c.reset] := by
+  simp [Player.stackTop, Player.draw, h]
+
+/-- 抽了那张卡之后，卡组和放回去之前一样 -/
+theorem Player.draw_back_top_deck (p : Player) (c : Card) (h : c.isExtra = false) :
+    ((p.back .top [c]).draw 1).deck = p.deck := by
+  simp [Player.stackTop, Player.draw, h]
+
+/-- **回到卡组**（`Home.deck`，放在最下面）的卡不一样：卡组还有别的卡的话，抽到的还是原来最上面的 -/
+theorem Player.draw_back_deck (p : Player) (c d : Card) (ds : List Card) (h : p.deck = d :: ds) :
+    ((p.back .deck [c]).draw 1).hand = p.hand ++ [d] := by
+  simp [Player.sink, Player.draw, h]
+
+/-- 额外卡组的怪兽回到额外卡组，卡组不变 -/
+theorem Player.back_top_extra (p : Player) (c : Card) (h : c.isExtra = true) : (p.back .top [c]).deck = p.deck := by
+  simp [Player.stackTop, h]
+
+/-- **「从卡组选 1 张卡放到卡组最上面」**（`More.load`）能选卡组的第 `i` 张卡 `c`：效果写着卡组，`c` 满足条件，
+`Load.two` 的话卡组里有 2 张以上 -/
+theorem State.choiceRef_load {s : State} {who : Side} {z : Load} {i : Nat} {c : Card}
+    (hc : (s.player who).deck[i]? = some c) :
+    (s.choiceOf who (.more (.load z)) (some (.deck i false))).isSome = true ↔
+      z.deck = true ∧ (z.two = true → 2 ≤ (s.player who).deck.length) ∧ z.f.matches c = true := by
+  simp only [State.choiceOf, hc]
+  split <;> cases ht : z.two <;> simp_all [and_assoc]
+
+/-- 选好的卡放到卡组最上面：从原来的地方拿走 1 张，别的卡的顺序不变 -/
+theorem State.resolve_load_deck {s : State} {z : Load} {c : Card} {x : Option Source} (hd : s.me.deck.contains c = true)
+    (he : c.isExtra = false) :
+    (s.resolve .mine (.more (.load z)) (some (.card true c false)) x).me.deck = c.reset :: s.me.deck.erase c := by
+  have hm : c ∈ s.me.deck := by simpa using hd
+  simp [State.resolve, State.more, State.player, hm, State.modifyPlayer, Player.stackTop, he]
+
+/-- 所以放好以后抽 1 张，抽到的就是选的那张 -/
+theorem State.load_draw {s : State} {z : Load} {c : Card} {x : Option Source} (hd : s.me.deck.contains c = true)
+    (he : c.isExtra = false) :
+    ((s.resolve .mine (.more (.load z)) (some (.card true c false)) x).me.draw 1).hand = s.me.hand ++ [c.reset] := by
+  have hm : c ∈ s.me.deck := by simpa using hd
+  simp [State.resolve, State.more, State.player, hm, State.modifyPlayer, Player.stackTop, Player.draw, he]
+
+/-- **重新排列卡组最上面的几张**（`More.sort`）不多也不少一张卡：只是换了顺序 -/
+theorem Player.sortTop_perm {p : Player} {n : Nat} {need : Bool} {is : List Nat} (h : p.sortOk n need is = true) :
+    (p.sortTop n is).deck.Perm p.deck := by
+  simp only [Player.sortOk, Bool.and_eq_true, List.isPerm_iff] at h
+  have h1 : ((List.range (min n p.deck.length)).filterMap ((p.deck.take n)[·]?)) = p.deck.take n := by
+    rw [← List.length_take]
+    generalize p.deck.take n = l
+    induction l with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.length_cons, List.range_succ_eq_map, List.filterMap_cons, List.getElem?_cons_zero,
+        List.filterMap_map, Function.comp_def, List.getElem?_cons_succ, ih]
+  have h2 := h.2.filterMap ((p.deck.take n)[·]?)
+  rw [h1] at h2
+  simpa [Player.sortTop] using h2.append_right (p.deck.drop n)
+
+/-- 最上面的 `n` 张以外的卡位置不变 -/
+theorem Player.sortTop_drop {p : Player} {n : Nat} {need : Bool} {is : List Nat} (h : p.sortOk n need is = true) :
+    (p.sortTop n is).deck.drop n = p.deck.drop n := by
+  have hp := (Player.sortTop_perm h).length_eq
+  simp only [Player.sortTop, List.length_append, List.length_drop] at hp ⊢
+  by_cases hn : n ≤ p.deck.length
+  · have : (is.filterMap ((p.deck.take n)[·]?)).length = n := by omega
+    rw [List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega), List.nil_append]
+  · have h0 : p.deck.drop n = [] := List.drop_of_length_le (by omega)
+    simp only [h0, List.append_nil] at hp ⊢
+    exact List.drop_of_length_le (by omega)
+
+/-- **「卡组最上面的 3 张」要有 3 张**（`need`：魔法书整理、平庸鬼的研究成果）：卡组不够的话不能发动 -/
+theorem Player.sortOk_few {p : Player} {n : Nat} {is : List Nat} (h : p.deck.length < n) :
+    p.sortOk n true is = false := by
+  simp [Player.sortOk, Nat.not_le.2 h]
+
+/-! ## 和这张卡战斗的怪兽回到手卡·卡组，把战斗破坏的那只怪兽特殊召唤 -/
+
+/-- **「战斗破坏守备表示怪兽」**（`TrigCond.beat`）看的是这次战斗里的表示形式；没有战斗破坏怪兽的话不成立 -/
+theorem TrigCond.posed_beat (me p : Position) (pos : List Position) :
+    (TrigCond.beat pos).posed me (some p) = pos.contains p ∧ (TrigCond.beat pos).posed me none = false := ⟨rfl, rfl⟩
+
+/-- **「守备表示的这张卡被攻击」**（`TrigCond.braced`）：攻击表示的话不成立 -/
+theorem TrigCond.posed_braced (me : Position) (foe : Option Position) :
+    TrigCond.braced.posed me foe = true ↔ me ≠ .attack := by
+  simp [TrigCond.posed]
+
+/-- **「那只怪兽没有被战斗破坏」**（`TrigCond.spared`）：对方的怪兽还在，而且不是要被战斗破坏的 -/
+theorem State.trigCond_spared {s : State} {who : Side} :
+    s.trigCond who .spared = true ↔ ∃ m, s.foe who = some m ∧ m.doomed = false := by
+  cases h : s.foe who <;> simp [State.trigCond, h]
+
+/-- 被翻开的里侧守备表示怪兽，算作战斗破坏了里侧守备表示的怪兽（`Attack.stance`） -/
+theorem Attack.before_pos (b : Attack) (d : Monster) {q : Position} (h : b.stance = some q) :
+    (b.before d).pos = q := by
+  simp [Attack.before, h]
+
+/-- **「有超量素材的这张卡不会被战斗破坏」**（`BattleProof.mats`）：没有超量素材了就没有这个保护 -/
+theorem BattleProof.holds_no_mats {p : BattleProof} {s : State} {side : Side} {m : Monster} {foe : Nat}
+    (hp : p.mats = true) (h : m.xyzMats = []) : p.holds s side m foe = false := by
+  simp [BattleProof.holds, hp, h]
+
+/-- **把战斗破坏的那只怪兽特殊召唤**（`Graves.foe` 和 `Graves.call`；御用守护者、胡狼灵骑士）：自己的怪兽区满了的话不能发动 -/
+theorem State.ownRef_full {s : State} {who : Side} {g : Graves} (hg : g.call.isSome = true)
+    (hm : maxMonsters ≤ mainCount (s.player who).monsters) : s.ownRef who g = none := by
+  cases hr : s.ownRef who g with
+  | none => rfl
+  | some r =>
+    exfalso
+    simp only [State.ownRef, Option.filter_eq_some_iff, Option.bind_eq_some_iff] at hr
+    obtain ⟨⟨n, -, hn⟩, hc⟩ := hr
+    obtain ⟨i, c, -, -, rfl⟩ := State.ownGrave_spec hn
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 hg
+    revert hc
+    cases (if g.foe then who.other else who) <;> simp [State.groupOk, hk] <;> omega
+
+/-- 那只怪兽要满足写着的条件（真红眼不死龙：不死族怪兽） -/
+theorem State.ownRef_fits {s : State} {who : Side} {g : Graves} {xs ys : List (Nat × Card)}
+    (h : s.ownRef who g = some (.graves xs ys)) : ∀ x ∈ xs ++ ys, g.fits x.2 = true := by
+  simp only [State.ownRef, Option.filter_eq_some_iff, Bool.and_eq_true, List.all_eq_true] at h
+  exact h.2.1
+
+/-- **「攻击力和守备力的数值相同的怪兽」**（`SpecCond.even`；机巧蛙-磐盾多迩具久）：连接怪兽、攻击力或者守备力是「?」的不算 -/
+theorem SpecCond.ok_even {spec : MonsterSpec} : SpecCond.even.ok spec = true ↔
+    spec.atk = spec.dfn ∧ spec.anyAtk = false ∧ spec.anyDfn = false ∧ spec.isLink = false := by
+  simp only [SpecCond.ok, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq]
+  exact ⟨fun ⟨⟨⟨a, b⟩, c⟩, d⟩ => ⟨d, a, b, c⟩, fun ⟨d, a, b, c⟩ => ⟨⟨⟨a, b⟩, c⟩, d⟩⟩
 
 end YuGiOh

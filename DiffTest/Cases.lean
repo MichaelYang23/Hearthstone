@@ -123,7 +123,7 @@ def standIns : List Card :=
    Puzzles.ghotiChain, Puzzles.gagakuPUNKWaGon, Puzzles.bianEarthOfTheYangZing, Puzzles.suanniFireOfTheYangZing,
    Puzzles.earthboundImmortalCcapacApu, Puzzles.prankKidsPranks, Puzzles.zombieWorld, Puzzles.neoSpace,
    Puzzles.outriggerExtension, Puzzles.spinTurn,
-   Puzzles.superQuantalAlphanSpike, Puzzles.decodeTalker, Puzzles.eldlichTheGoldenLord, Puzzles.madolchePuddingcess,
+   Puzzles.superQuantalAlphanSpike, Puzzles.decodeTalker, Puzzles.eldlichTheGoldenLord,
    Puzzles.lunalightPantherDancer, Puzzles.scrapBeast, Puzzles.evolsaurTerias,
    Puzzles.zoodiacBunnyblast, Puzzles.raidraptorBlazeFalcon, Puzzles.inzektorExaStag,
    Puzzles.artorigusKingOfTheNobleKnights, Puzzles.sacredNobleKnightOfKingCustennin, Puzzles.number39Utopia,
@@ -150,7 +150,8 @@ def standIns : List Card :=
    Puzzles.chimeraFusion, Puzzles.twinPillarsOfIce, Puzzles.brotherhoodOfTheFireFistHorsePrince,
    Puzzles.ghostrickVanish, Puzzles.toyVendor, Puzzles.salamangreatVioletChimera,
    Puzzles.ninjitsuArtOfTransformation,
-   Puzzles.dangerMothman, Puzzles.morphtronicBoomboxen, Puzzles.inzektorHopper]
+   Puzzles.dangerMothman, Puzzles.morphtronicBoomboxen, Puzzles.inzektorHopper,
+   Puzzles.parasiteParacide, Puzzles.sPYRALSuperAgent, Puzzles.necrovalley, Puzzles.gishkiAquamirror]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

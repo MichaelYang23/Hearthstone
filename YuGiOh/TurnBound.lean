@@ -239,6 +239,10 @@ theorem Effect.growth_unsafe {e : Effect} (h : e.safe = false) (hb : ∀ fs u d,
     have : m.extra ≠ 0 := by simpa [Effect.safe, More.gains] using h
     simp only [Effect.growth]
     omega
+  | foeDo k =>
+    have : k.count ≠ 0 := by simpa [Effect.safe] using h
+    simp only [Effect.growth]
+    omega
   | _ =>
     simp_all [Effect.growth, Effect.safe]
     all_goals (repeat' split) <;> simp_all
@@ -1703,14 +1707,15 @@ theorem State.modifyPlayer_core_add (s : State) (side : Side) (f : Player → Pl
   cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h ⊢ <;> omega
 
 /-- 卡回到手卡或者卡组：每张 82，魔法陷阱卡再加 4 -/
-theorem Player.back_weight (p : Player) (deck : Bool) (cs : List Card) :
-    (p.back deck cs).weight ≤ p.weight + 82 * cs.length + 4 * stCount cs := by
-  cases deck
-  · exact Player.takeBack_weight p cs
-  · exact Player.sink_weight p cs
+theorem Player.back_weight (p : Player) (to : Home) (cs : List Card) :
+    (p.back to cs).weight ≤ p.weight + 82 * cs.length + 4 * stCount cs := by
+  cases to with
+  | hand => exact Player.takeBack_weight p cs
+  | deck => exact Player.sink_weight p cs
+  | top => exact Player.stackTop_weight p cs
 
-theorem State.modifyPlayer_back_core (t : State) (sd : Side) (deck : Bool) (l : List Monster) (mats : List Card) :
-    (t.modifyPlayer sd fun p => (p.back deck (l.map Monster.toCard)).bury mats).core ≤ t.core + 82 * l.length := by
+theorem State.modifyPlayer_back_core (t : State) (sd : Side) (to : Home) (l : List Monster) (mats : List Card) :
+    (t.modifyPlayer sd fun p => (p.back to (l.map Monster.toCard)).bury mats).core ≤ t.core + 82 * l.length := by
   apply State.modifyPlayer_core_add
   simp only [Player.bury_weight]
   refine Nat.le_trans (Player.back_weight _ _ _) ?_
@@ -1718,8 +1723,8 @@ theorem State.modifyPlayer_back_core (t : State) (sd : Side) (deck : Bool) (l : 
   omega
 
 /-- 怪兽回到手卡（卡组）：每只 82（超量素材送去墓地，不算预算） -/
-theorem State.toHand_core (s : State) (side : Side) (ms : List Monster) (deck : Bool := false) :
-    (s.toHand side ms deck).core ≤ s.core + 82 * ms.length := by
+theorem State.toHand_core (s : State) (side : Side) (ms : List Monster) (to : Home := .hand) :
+    (s.toHand side ms to).core ≤ s.core + 82 * ms.length := by
   unfold State.toHand
   dsimp only
   have hlen := length_filter_add_filter_not (ms.filter (!·.token)) (fun m => m.foreign)
@@ -1738,12 +1743,12 @@ theorem potential_erase_le (l : List Monster) (m : Monster) : potential (l.erase
     · rw [potential_cons, potential_cons]; omega
 
 /-- 一只怪兽回到手卡（卡组）：预算最多增加 82（手卡多了一张，怪兽的潜力没有了） -/
-theorem State.bounceMonster_core (s : State) (side : Side) (m : Monster) (deck : Bool := false) :
-    (s.bounceMonster side m deck).core ≤ s.core + 82 := by
+theorem State.bounceMonster_core (s : State) (side : Side) (m : Monster) (to : Home := .hand) :
+    (s.bounceMonster side m to).core ≤ s.core + 82 := by
   unfold State.bounceMonster
   refine Nat.le_trans (State.detach_core _ _) ?_
   have h1 := State.toHand_core ((s.release [m.id] true).modifyPlayer side fun p =>
-    { p with monsters := p.monsters.erase m }) side [m] deck
+    { p with monsters := p.monsters.erase m }) side [m] to
   have h2 : ((s.release [m.id] true).modifyPlayer side fun p =>
       { p with monsters := p.monsters.erase m }).core ≤ s.core := by
     rw [← State.release_core s [m.id] true]
@@ -1781,14 +1786,14 @@ theorem State.modifyPlayer_core_at (s : State) (side : Side) (f : Player → Pla
 
 /-- 魔法与陷阱区的一张卡回到手卡（卡组）：盖放的卡预算不变，表侧表示的卡最多增加 86 -/
 theorem State.bounceSpellTrap_core (s : State) (side : Side) (c : SetCard) (hc : c ∈ (s.player side).spellTraps)
-    (deck : Bool := false) : (s.bounceSpellTrap side c deck).core ≤ s.core + 86 * c.faceUp.toNat := by
+    (to : Home := .hand) : (s.bounceSpellTrap side c to).core ≤ s.core + 86 * c.faceUp.toNat := by
   unfold State.bounceSpellTrap
-  have ht : (s.modifyPlayer side fun p => { p with spellTraps := p.spellTraps.erase c }.back deck [c.card]).core ≤
+  have ht : (s.modifyPlayer side fun p => { p with spellTraps := p.spellTraps.erase c }.back to [c.card]).core ≤
       s.core + 86 * c.faceUp.toNat := by
     apply State.modifyPlayer_core_add
     have h1 := faceDowns_erase hc
     have h2 := Player.back_weight { (s.player side) with spellTraps := (s.player side).spellTraps.erase c }
-      deck [c.card]
+      to [c.card]
     have h3 : stCount [c.card] ≤ 1 := stCount_le_length _
     have h4 := leaveUps_erase_le (s.player side).spellTraps c
     simp only [Player.weight, List.length_singleton] at h2 ⊢
@@ -1816,8 +1821,8 @@ theorem State.core_bounceSets {s : State} {side : Side} {k : Nat} (h : s.core �
   Nat.le_trans (State.bounceSets_core s side) h
 
 /-- 让场上的卡回到手卡的效果的结算：预算最多增加 `Effect.growth` -/
-theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option Ref) (src : Option Source) :
-    (s.resolve who (.bounce f) r src).core ≤ s.core + (Effect.bounce f).growth := by
+theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (to : Home) (r : Option Ref)
+    (src : Option Source) : (s.resolve who (.bounce f to) r src).core ≤ s.core + (Effect.bounce f to).growth := by
   cases r with
   | none => simp only [State.resolve]; omega
   | some ref =>
@@ -1828,13 +1833,13 @@ theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option
       · rename_i m _ hm
         have hg := List.find?_some hm
         simp only [Bool.and_eq_true] at hg
-        refine Nat.le_trans (State.bounceMonster_core _ _ _) ?_
+        refine Nat.le_trans (State.bounceMonster_core _ _ _ _) ?_
         simp only [Effect.growth, hg.1.2, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         split <;> omega
       · rename_i m _ hm
         have hg := List.find?_some hm
         simp only [Bool.and_eq_true] at hg
-        refine Nat.le_trans (State.bounceMonster_core _ _ _) ?_
+        refine Nat.le_trans (State.bounceMonster_core _ _ _ _) ?_
         simp only [Effect.growth, hg.1.2, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         split <;> omega
       · omega
@@ -1842,12 +1847,12 @@ theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option
       simp only [State.resolve]
       have key : ∀ (side : Side) (c : SetCard), (s.player side).spellTraps.find?
           (fun c => c.id == id && f.spellTraps && (if c.faceUp = true then f.faceUp else f.faceDown)) = some c →
-          (s.bounceSpellTrap side c).core ≤ s.core + (Effect.bounce f).growth := by
+          (s.bounceSpellTrap side c to).core ≤ s.core + (Effect.bounce f to).growth := by
         intro side c hm
         have hg := List.find?_some hm
         have hmem := List.mem_of_find?_eq_some hm
         simp only [Bool.and_eq_true] at hg
-        refine Nat.le_trans (State.bounceSpellTrap_core _ _ _ hmem) ?_
+        refine Nat.le_trans (State.bounceSpellTrap_core _ _ _ hmem _) ?_
         cases hf : c.faceUp
         · simp
         · simp only [hf, ↓reduceIte] at hg
@@ -1958,7 +1963,7 @@ theorem State.destroying_core (s : State) (kill : Bool) (side : Side) (m foe : M
     refine Nat.le_trans (State.notice_core _ _) ?_
     rw [State.addPending_core, pendWeight_eq, List.length_map]
     have := m.fires_length side (.destroysByBattle foe.goesToGrave)
-    have h2 := List.length_filter_le (s.encores side m.id) (m.fires side (.destroysByBattle foe.goesToGrave))
+    have h2 := List.length_filter_le (s.beats side m foe) (m.fires side (.destroysByBattle foe.goesToGrave))
     simp only [h.1, Bool.toNat_true]
     omega
   · omega
@@ -2352,10 +2357,11 @@ theorem State.dull_core (s : State) (side : Side) (id : Nat) (bar : Bool) : (s.d
   (show (s.dull side id bar).core = (s.updateMonster side id (·.dullBy bar)).core from rfl).trans
     (State.updateMonster_core _ _ _ _ fun _ => rfl)
 
-/-- 对和它战斗的对方怪兽做的事（`State.foeDoes`）：预算不会增加 -/
-theorem State.foeDoes_core (s : State) (who : Side) (x : Option Source) (k : FoeDo) (id : Nat) :
-    (s.foeDoes who x k id).core ≤ s.core := by
+/-- 对和它战斗的对方怪兽做的事（`State.foeDoes`）：不是回到手卡·卡组的话预算不会增加（别的见 `State.foeDo_core`） -/
+theorem State.foeDoes_core (s : State) (who : Side) (x : Option Source) (k : FoeDo) (id : Nat)
+    (h : k.count = 0) : (s.foeDoes who x k id).core ≤ s.core := by
   cases k with
+  | back to self hid => simp [FoeDo.count] at h
   | tire => exact State.reposAll_core _ _ _ _
   | mute =>
     simp only [State.foeDoes]
@@ -3010,11 +3016,11 @@ theorem State.meltField_core (s : State) (side : Side) (f : Player → Player) (
     simp only [Bool.false_eq_true, ↓reduceIte, List.length_nil]
     omega
   | deck =>
-    have h3 := State.detach_core ((u.toHand side ms.reverse true).modifyPlayer side f)
+    have h3 := State.detach_core ((u.toHand side ms.reverse .deck).modifyPlayer side f)
       (SetCard.attachedTo (ms.map Monster.id))
-    have h4 := State.toHand_core u side ms.reverse true
+    have h4 := State.toHand_core u side ms.reverse .deck
     rw [List.length_reverse] at h4
-    have h5 := h2 (u.toHand side ms.reverse true) (by cases side <;> rfl) (by
+    have h5 := h2 (u.toHand side ms.reverse .deck) (by cases side <;> rfl) (by
       cases side <;> simp [State.toHand, State.modifyPlayer, State.player, Side.other, Player.sink, Player.bury])
     rw [show (MatTo.deck == MatTo.deck).toNat = 1 from rfl]
     dsimp only
@@ -3523,7 +3529,7 @@ theorem State.negateSummon_core (s : State) (who : Side) (ids : List Nat) (flip 
     dsimp only
     split
     · split
-      · have := State.bounceMonster_core s .mine ‹Monster› true
+      · have := State.bounceMonster_core s .mine ‹Monster› .deck
         omega
       · omega
     · exact State.sinkSummoned_core _ _
@@ -4235,12 +4241,12 @@ theorem Player.dupe_weight (p : Player) (c : Card) (h : p.deck.contains c = true
   · simp only [Player.weight]
     omega
 
-/-- 复数的卡一起回到手卡（`deck` 为真时卡组；`State.bounceAll`）：每张最多让预算增加 86 -/
-theorem State.bounceAll_core (s : State) (src : Option Source) (xs : List (FieldFilter × Nat)) (deck : Bool) :
-    (s.bounceAll src xs deck).core ≤ s.core + 86 * xs.length := by
+/-- 复数的卡一起回到手卡（或者 `to`；`State.bounceAll`）：每张最多让预算增加 86 -/
+theorem State.bounceAll_core (s : State) (src : Option Source) (xs : List (FieldFilter × Nat)) (to : Home) :
+    (s.bounceAll src xs to).core ≤ s.core + 86 * xs.length := by
   have h1 : ∀ (cs : List (Side × SetCard)) (t : State),
       (cs.foldl (fun t (y : Side × SetCard) =>
-        t.modifyPlayer y.1 fun p => { p with spellTraps := p.spellTraps.erase y.2 }.back deck [y.2.card]) t).core ≤
+        t.modifyPlayer y.1 fun p => { p with spellTraps := p.spellTraps.erase y.2 }.back to [y.2.card]) t).core ≤
         t.core + 86 * cs.length := by
     intro cs
     induction cs with
@@ -4249,9 +4255,9 @@ theorem State.bounceAll_core (s : State) (src : Option Source) (xs : List (Field
       intro t
       refine Nat.le_trans (ih _) ?_
       have h : ∀ p : Player,
-          (({ p with spellTraps := p.spellTraps.erase y.2 } : Player).back deck [y.2.card]).weight ≤ p.weight + 86 := by
+          (({ p with spellTraps := p.spellTraps.erase y.2 } : Player).back to [y.2.card]).weight ≤ p.weight + 86 := by
         intro p
-        have h2 := Player.back_weight { p with spellTraps := p.spellTraps.erase y.2 } deck [y.2.card]
+        have h2 := Player.back_weight { p with spellTraps := p.spellTraps.erase y.2 } to [y.2.card]
         have h3 : stCount [y.2.card] ≤ 1 := stCount_le_length _
         have h4 := leaveUps_erase_le p.spellTraps y.2
         have h5 : faceDowns (p.spellTraps.erase y.2) ≤ faceDowns p.spellTraps :=
@@ -4260,20 +4266,20 @@ theorem State.bounceAll_core (s : State) (src : Option Source) (xs : List (Field
         omega
       have := h (t.player y.1)
       have : (t.modifyPlayer y.1 fun p =>
-          { p with spellTraps := p.spellTraps.erase y.2 }.back deck [y.2.card]).core ≤ t.core + 86 := by
+          { p with spellTraps := p.spellTraps.erase y.2 }.back to [y.2.card]).core ≤ t.core + 86 := by
         cases hy : y.1 <;> rw [hy] at this <;>
           simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at this ⊢ <;> omega
       simp only [List.length_cons]
       omega
   have h2 : ∀ (ys : List (FieldFilter × Nat)) (t : State),
-      (ys.foldl (fun u x => s.bounceOf src u x deck) t).core ≤ t.core + 86 * ys.length := by
+      (ys.foldl (fun u x => s.bounceOf src u x to) t).core ≤ t.core + 86 * ys.length := by
     intro ys
     induction ys with
     | nil => intro t; simp
     | cons y ys ih =>
       intro t
       refine Nat.le_trans (ih _) ?_
-      have : (s.bounceOf src t y deck).core ≤ t.core + 86 := by
+      have : (s.bounceOf src t y to).core ≤ t.core + 86 := by
         unfold State.bounceOf
         dsimp only
         split
@@ -4438,6 +4444,76 @@ theorem State.moreLay_core (s : State) (who : Side) (z : Lay) (r : Option Ref) (
       · exact Nat.le_add_right _ _
     | _ => exact Nat.le_add_right _ _
 
+theorem Player.loadDeck_weight {p : Player} {c : Card} (h : p.deck.contains c = true) :
+    (({ p with deck := p.deck.erase c } : Player).stackTop [c]).weight ≤ p.weight := by
+  have h1 := List.length_erase_of_mem (List.contains_iff_mem.1 h)
+  have h2 := stCount_erase h
+  have h3 := List.length_pos_of_mem (List.contains_iff_mem.1 h)
+  have h4 := Player.stackTop_weight { p with deck := p.deck.erase c } [c]
+  simp only [Player.weight, List.length_singleton, stCount_cons, stCount_nil] at h4 ⊢
+  omega
+
+theorem Player.loadHand_weight {p : Player} {c : Card} (h : p.hand.contains c = true) :
+    (({ p with hand := p.hand.erase c } : Player).stackTop [c]).weight ≤ p.weight := by
+  have h1 := List.length_erase_of_mem (List.contains_iff_mem.1 h)
+  have h2 := stCount_erase h
+  have h3 := List.length_pos_of_mem (List.contains_iff_mem.1 h)
+  have h4 := Player.stackTop_weight { p with hand := p.hand.erase c } [c]
+  simp only [Player.weight, List.length_singleton, stCount_cons, stCount_nil] at h4 ⊢
+  omega
+
+theorem Player.loadGrave_weight (p : Player) (i : Nat) (c : Card) :
+    (({ p with grave := p.grave.eraseIdx i } : Player).stackTop [c]).weight ≤ p.weight + 86 := by
+  have h2 : stCount [c] ≤ 1 := stCount_le_length _
+  have h4 := Player.stackTop_weight { p with grave := p.grave.eraseIdx i } [c]
+  simp only [Player.weight, List.length_singleton] at h4 ⊢
+  omega
+
+/-- 选 1 张卡放到卡组最上面（`More.load`）的结算（`State.more_core`）：卡组、手卡的卡预算不增加；墓地的 +86 -/
+theorem State.moreLoad_core (s : State) (who : Side) (z : Load) (r : Option Ref) (src : Option Source) :
+    (s.more who (.load z) r src).core ≤ s.core + 86 * z.grave.toNat := by
+  cases r with
+  | none => exact Nat.le_add_right _ _
+  | some r =>
+    cases r with
+    | card deck c d =>
+      refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+      cases deck <;> simp only [State.more] <;> split
+      · rename_i hc
+        exact State.modifyPlayer_core_add s who _ 0 (Player.loadHand_weight hc)
+      · exact Nat.le_refl _
+      · rename_i hc
+        exact State.modifyPlayer_core_add s who _ 0 (Player.loadDeck_weight hc)
+      · exact Nat.le_refl _
+    | gy i c b =>
+      simp only [State.more]
+      split
+      · rename_i hc
+        rw [Bool.and_eq_true] at hc
+        rw [hc.1, State.noteGrave_core]
+        exact State.modifyPlayer_core_add s who _ 86 (Player.loadGrave_weight _ _ _)
+      · exact Nat.le_add_right _ _
+    | _ => exact Nat.le_add_right _ _
+
+/-- 重新排列卡组最上面的几张（`More.sort`）：预算不变 -/
+theorem Player.sortTop_weight (p : Player) (n : Nat) (need : Bool) (is : List Nat) (h : p.sortOk n need is = true) :
+    (p.sortTop n is).weight = p.weight := by
+  simp only [Player.sortOk, Bool.and_eq_true, List.isPerm_iff] at h
+  have h1 : ((List.range (min n p.deck.length)).filterMap ((p.deck.take n)[·]?)) = p.deck.take n := by
+    rw [← List.length_take]
+    generalize p.deck.take n = l
+    induction l with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.length_cons, List.range_succ_eq_map, List.filterMap_cons, List.getElem?_cons_zero,
+        List.filterMap_map, Function.comp_def, List.getElem?_cons_succ, ih]
+  have h2 := h.2.filterMap ((p.deck.take n)[·]?)
+  rw [h1] at h2
+  have h3 : (is.filterMap ((p.deck.take n)[·]?) ++ p.deck.drop n).Perm p.deck := by
+    simpa using h2.append_right (p.deck.drop n)
+  have h4 : stCount (is.filterMap ((p.deck.take n)[·]?) ++ p.deck.drop n) = stCount p.deck := h3.countP_eq _
+  simp only [Player.weight, Player.sortTop, h4, h3.length_eq]
+
 /-- 送去墓地、对方回复基本分（`State.atone`）：预算不会增加 -/
 theorem State.atone_core (s : State) (who : Side) (id : Nat) (src : Option Source) :
     (s.atone who id src).core ≤ s.core := by
@@ -4452,6 +4528,24 @@ theorem State.atone_core (s : State) (who : Side) (id : Nat) (src : Option Sourc
     · exact State.core_modifyPlayer (fun _ => rfl) (State.core_missTiming h1)
     · exact h1
   · exact h1
+
+theorem State.moreSort_core (s : State) (who : Side) (n : Nat) (foe need : Bool) (r : Option Ref)
+    (src : Option Source) :
+    (s.more who (.sort n foe need) r src).core ≤ s.core + 86 * (More.sort n foe need).extra := by
+  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+  cases r with
+  | none => exact Nat.le_refl _
+  | some x =>
+    cases x with
+    | discard is =>
+      simp only [State.more]
+      generalize (if foe then who.other else who) = side
+      split
+      · rename_i hs
+        exact State.modifyPlayer_core_add s side (·.sortTop n is) 0
+          (Nat.le_of_eq (Player.sortTop_weight _ _ _ _ hs))
+      · exact Nat.le_refl _
+    | _ => exact Nat.le_refl _
 
 /-- 结算时再选卡、选做不做的效果（`Effect.more`）：预算最多增加 `86 * More.extra`（墓地的卡成为超量素材的话 +4） -/
 theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (src : Option Source) :
@@ -4471,6 +4565,12 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
   by_cases hl : ∃ z, m = .lay z
   · obtain ⟨z, rfl⟩ := hl
     exact State.moreLay_core s who z r src
+  by_cases hz : ∃ z, m = .load z
+  · obtain ⟨z, rfl⟩ := hz
+    exact State.moreLoad_core s who z r src
+  by_cases ho : ∃ n foe need, m = .sort n foe need
+  · obtain ⟨n, foe, need, rfl⟩ := ho
+    exact State.moreSort_core s who n foe need r src
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   unfold State.more
   split
@@ -4520,6 +4620,10 @@ theorem State.more_core (s : State) (who : Side) (m : More) (r : Option Ref) (sr
   · exact absurd ⟨_, rfl⟩ hl
   · exact absurd ⟨_, rfl⟩ hl
   · exact absurd ⟨_, rfl⟩ hl
+  · exact absurd ⟨_, rfl⟩ hz
+  · exact absurd ⟨_, rfl⟩ hz
+  · exact absurd ⟨_, rfl⟩ hz
+  · exact absurd ⟨_, _, _, rfl⟩ ho
   · exact absurd ⟨_, rfl⟩ hd
   · exact Nat.le_refl _
 
@@ -4728,8 +4832,8 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         simp only [State.resolve]
         exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ h) (State.updateMonster_core_le _ _ _ _ h)
       | _ => exact Nat.le_refl _
-  | bounce f =>
-    have := State.bounce_core s who f r src
+  | bounce f to =>
+    have := State.bounce_core s who f to r src
     rw [Effect.growth_of_safe he] at this
     exact this
   | control f h =>
@@ -4882,7 +4986,8 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     rcases r with _ | r
     · exact Nat.le_refl _
     · cases r with
-      | monster id => exact State.foeDoes_core s who src k id
+      | monster id =>
+        exact State.foeDoes_core s who src k id (by simpa [Effect.safe] using he)
       | _ => exact Nat.le_refl _
   | jam fs hold => exact Nat.le_of_eq (State.jam_core s who fs hold r src)
   | halfHurt f =>
@@ -4932,14 +5037,34 @@ theorem State.tokens_core (s : State) (who : Side) (t u : TokenSpec) (n : Nat) (
   · omega
 
 /-- 场上的卡全部回到手卡、卡组（`State.sweepBack`）：最多 `maxSwept` 张，每张最多让预算增加 86 -/
-theorem State.sweepBack_core (s : State) (who : Side) (w : Sweep) (r : Option Ref) (deck : Bool)
-    (src : Option Source) : (s.sweepBack who w r deck src).core ≤ s.core + 86 * maxSwept := by
-  have h := State.bounceAll_core s src ((s.sweptIds who w r).map fun i => ({}, i)) deck
+theorem State.sweepBack_core (s : State) (who : Side) (w : Sweep) (r : Option Ref) (to : Home)
+    (src : Option Source) : (s.sweepBack who w r to src).core ≤ s.core + 86 * maxSwept := by
+  have h := State.bounceAll_core s src ((s.sweptIds who w r).map fun i => ({}, i)) to
   have hl : (s.sweptIds who w r).length ≤ maxSwept := by
     simp only [State.sweptIds, List.length_take]
     exact Nat.min_le_left _ _
   rw [List.length_map] at h
   exact Nat.le_trans h (Nat.add_le_add_left (Nat.mul_le_mul_left _ hl) _)
+
+/-- 对和它战斗的对方怪兽做的事（`Effect.foeDo`）：回到手卡·卡组的话每只 86 -/
+theorem State.foeDo_core (s : State) (who : Side) (k : FoeDo) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.foeDo k) r src).core ≤ s.core + 86 * k.count := by
+  rcases r with _ | r
+  · exact Nat.le_add_right _ _
+  · cases r with
+    | monster id =>
+      by_cases h0 : k.count = 0
+      · exact Nat.le_trans (State.foeDoes_core s who src k id h0) (Nat.le_add_right _ _)
+      · cases k with
+        | back to self hid =>
+          refine Nat.le_trans (State.bounceAll_core s src _ to) (Nat.add_le_add_left (Nat.mul_le_mul_left _ ?_) _)
+          rw [List.length_map, List.length_cons, FoeDo.count, Nat.add_comm]
+          cases self
+          · exact Nat.le_refl _
+          · simp only [↓reduceIte, Bool.toNat_true]
+            cases s.fighter who <;> simp
+        | _ => exact absurd rfl h0
+    | _ => exact Nat.le_add_right _ _
 
 /-- 力量解放（`Effect.rouse`）：最多 7 只怪兽变成再度召唤的状态，每只最多 +8 -/
 theorem State.rouse_core (who : Side) (g : Monster → Bool) (ids : List Nat) (s : State) :
@@ -5007,16 +5132,17 @@ theorem State.hideBy_core (s : State) (who : Side) (h : Hide) (r : Option Ref) (
 /-- 从墓地加入手卡、让场上的卡回到手卡、素材回到卡组的融合召唤、变成里侧守备表示、`Effect.more` 以外的效果的结算最多让预算增加 82：
 死者苏生特殊召唤的怪兽（最多 78） -/
 theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
-    (hr : ∀ f p, e ≠ .recover f p) (hs : ∀ f l g, e ≠ .search f l g) (hb : ∀ f, e ≠ .bounce f)
+    (hr : ∀ f p, e ≠ .recover f p) (hs : ∀ f l g, e ≠ .search f l g) (hb : ∀ f to, e ≠ .bounce f to)
     (hc : ∀ fs u d, e ≠ .bounceCards fs u d) (hg : ∀ g, e ≠ .graves g) (hn : ∀ f a, e ≠ .negateSummon f a)
     (hf : ∀ f m, e ≠ .fusion f m) (hd : ∀ h, e ≠ .toFaceDown h) (hw : ∀ w, e ≠ .sweep w)
-    (hm : ∀ m, e ≠ .more m) : (s.resolve who e r src).core ≤ s.core + 82 := by
+    (hm : ∀ m, e ≠ .more m) (hk : ∀ k, e ≠ .foeDo k) : (s.resolve who e r src).core ≤ s.core + 82 := by
   cases he : e.safe
   · cases e with
     | more m => exact absurd rfl (hm m)
     | sweep w => exact absurd rfl (hw w)
+    | foeDo k => exact absurd rfl (hk k)
     | recover f p => exact absurd rfl (hr f p)
-    | bounce f => exact absurd rfl (hb f)
+    | bounce f to => exact absurd rfl (hb f to)
     | bounceCards fs u d => exact absurd rfl (hc fs u d)
     | graves g => exact absurd rfl (hg g)
     | toFaceDown h => exact absurd rfl (hd h)
@@ -5076,20 +5202,21 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
     | search f lock g => exact State.search_core s who f lock g r src
     | fusion f m => exact State.fusion_core s who f m r src
     | toFaceDown h => exact State.hideBy_core s who h r src
-    | bounce f => exact State.bounce_core s who f r src
+    | bounce f to => exact State.bounce_core s who f to r src
     | more m => exact State.more_core s who m r src
+    | foeDo k => exact State.foeDo_core s who k r src
     | sweep w =>
       cases hb : w.back with
       | none => simp [Effect.safe, hb] at he
-      | some deck =>
+      | some to =>
         simp only [State.resolve, hb, Effect.growth, Option.isSome_some, ↓reduceIte]
-        exact State.sweepBack_core s who w r deck src
-    | bounceCards fs u deck =>
+        exact State.sweepBack_core s who w r to src
+    | bounceCards fs u to =>
       cases r with
       | some r =>
         cases r with
         | cards ids =>
-          have h := State.bounceAll_core s src (s.pairs fs ids) deck
+          have h := State.bounceAll_core s src (s.pairs fs ids) to
           have : 86 * (s.pairs fs ids).length ≤ 86 * fs.length := by
             refine Nat.mul_le_mul_left _ ?_
             unfold State.pairs
@@ -5117,8 +5244,9 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
       | some x => simp only [State.resolve]; exact Nat.le_add_right _ _
     | _ =>
       exact Nat.le_trans (State.resolve_core26 s who _ r src (by intro f p h; cases h) (by intro f l g h; cases h)
-        (by intro f h; cases h) (by intro f u d h; cases h) (by intro g h; cases h) (by intro f a h; cases h)
-        (by intro f m h; cases h) (by intro g h; cases h) (by intro w h; cases h) (by intro m h; cases h))
+        (by intro f t h; cases h) (by intro f u d h; cases h) (by intro g h; cases h) (by intro f a h; cases h)
+        (by intro f m h; cases h) (by intro g h; cases h) (by intro w h; cases h) (by intro m h; cases h)
+        (by intro k h; cases h))
         (Nat.add_le_add_left (Effect.growth_unsafe he (by intro f u d h; cases h) (by intro g h; cases h)) _)
   · rw [Effect.growth_of_safe he]
     exact State.resolveSafe_core s who e r src he
@@ -5891,10 +6019,10 @@ theorem State.fightHeld_wc (s : State) (b : Attack) (a d : Monster) : (s.fightHe
 这次攻击留着的从 20 变成 8 -/
 theorem State.strike_core (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .damageCalc) :
     (s.strike b).core + 8 ≤ s.core := by
-  have key : ∀ (t : State) (h : Bool), t.SameWC s → t.core ≤ s.core + 4 →
-      ({ t with battle := some { b with step := .battled, hidden := h } } : State).core + 8 ≤ s.core := by
-    intro t h hw hc
-    have := State.setBattle_core t { b with step := .battled, hidden := h }
+  have key : ∀ (t : State) (h : Bool) (p : Option Position), t.SameWC s → t.core ≤ s.core + 4 →
+      ({ t with battle := some { b with step := .battled, hidden := h, stance := p } } : State).core + 8 ≤ s.core := by
+    intro t h p hw hc
+    have := State.setBattle_core t { b with step := .battled, hidden := h, stance := p }
     have ht : t.battleBudget = 20 := by simp [State.battleBudget, hw.2.2, hb, hstep, AttackStep.weight]
     simp only [ht, AttackStep.weight] at this
     omega
@@ -5992,8 +6120,8 @@ theorem State.battleBreak_core (s : State) (b : Attack) : (s.battleBreak b).core
           (by simp only [State.player, hme]; exact List.mem_of_find?_eq_some ha)
           (by have := List.find?_some ha; exact this)
     generalize (if a.byBattle then t.removeMonsters .mine (·.id == b.attacker) else t) = u at h2 ⊢
-    have h3 := State.destroying_core u d.byBattle .mine a d
-    have h4 := State.destroying_core (u.destroying d.byBattle .mine a d) a.byBattle .opp d a
+    have h3 := State.destroying_core u d.byBattle .mine a (b.before d)
+    have h4 := State.destroying_core (u.destroying d.byBattle .mine a (b.before d)) a.byBattle .opp d a
     omega
   · exact Nat.le_trans (hr _ _ _ _) (hr _ _ _ _)
 
@@ -6234,8 +6362,12 @@ theorem State.stopFire_ok (s : State) (side : Side) (atk : Bool) (m : Monster) :
     · simp
     · rw [List.length_map]; exact m.fires_length _ _
 
+theorem State.stopOne_ok (s : State) (side : Side) (atk : Bool) (m : Monster) :
+    (s.stopOne side atk m).length ≤ 1 :=
+  Nat.le_trans (List.length_filter_le _ _) (s.stopFire_ok side atk m)
+
 theorem State.stopFires_weight (s : State) (a d : Option Monster) : pendWeight (s.stopFires a d) ≤ 8 :=
-  pendWeight_two _ _ _ _ _ (s.stopFire_ok .mine true) (s.stopFire_ok .opp false)
+  pendWeight_two _ _ _ _ _ (s.stopOne_ok .mine true) (s.stopOne_ok .opp false)
 
 /-! ## 每一步 -/
 
@@ -6611,7 +6743,7 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
           have h8 : (s0.fall.battleBreak b).battleBudget = 8 := by
             simp [State.battleBudget, hf.2.2, hb, hstep, AttackStep.weight]
           have := State.concludes_budget (s0.fall.battleBreak b) b (s0.me.monster? b.attacker)
-            (b.target.bind s0.opp.monster?) (s0.breakLost b) (hf.1.trans hw0) (hf.2.1.trans hch0)
+            ((b.target.bind s0.opp.monster?).map b.before) (s0.breakLost b) (hf.1.trans hw0) (hf.2.1.trans hch0)
           omega
         · exact State.noBattle_budget s0 hw0 hch0
 
@@ -6850,6 +6982,7 @@ theorem Way.growth_le (w : Way) : w.trig.toEffect.growth ≤ 86 * w.gains.toNat 
       simp only [Way.trig, TrigEffect.toEffect, Effect.growth, Way.gains, Bool.toNat_true]
       split <;> omega
   | send => simp [Way.trig, TrigEffect.toEffect, Effect.growth, Effect.safe]
+  | top => simp [Way.trig, TrigEffect.toEffect, Effect.growth, More.extra]
   | call src pos =>
     simp only [Way.trig, TrigEffect.toEffect, Effect.growth, Effect.safe, Way.gains, Bool.not_not]
     omega
@@ -7182,7 +7315,7 @@ theorem Cost.effectOf_growth (c : Cost) (k : Nat) (ms : List Monster) (e : Effec
 /-- 填进数值，效果的「重量」不会增加（以卡为对象的效果只取前几张） -/
 theorem Effect.fill_growth (e : Effect) (n : Nat) : (e.fill n).growth ≤ e.growth := by
   cases e with
-  | bounceCards fs up deck =>
+  | bounceCards fs up to =>
     simp only [Effect.fill, Effect.growth, List.length_take]
     exact Nat.mul_le_mul_left _ (Nat.min_le_right _ _)
   | more m => cases m <;> exact Nat.le_refl _

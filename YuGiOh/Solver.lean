@@ -70,7 +70,7 @@ def TrigEffect.targeted : TrigEffect → Bool
   | .bounceCards ..
   | .sendMonster _ | .jam .. | .halfHurt .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
-  | .bounce f => !f.me
+  | .bounce f _ => !f.me
   | .toFaceDown h => h.who == .one
   | .fromExtra _ m => m.aimed
   | .more m => m.aims
@@ -87,7 +87,7 @@ def Effect.targeted : Effect → Bool
   | .control _ _
   | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .setStat z => z.targeted
-  | .bounce f => !f.me
+  | .bounce f _ => !f.me
   | .toFaceDown h => h.who == .one
   | .fromExtra _ m => m.aimed
   | .more m => m.aims
@@ -1146,15 +1146,43 @@ theorem State.mem_stripTargets {s : State} {who : Side} {k : Strip} {t : Target}
     · contradiction
   · contradiction
 
+/-- `orders` 列出了每一个排列 -/
+theorem mem_orders {l xs : List Nat} (h : l.Perm xs) : l ∈ orders xs.length xs := by
+  induction l generalizing xs with
+  | nil => simp [List.nil_perm.1 h, orders]
+  | cons x l ih =>
+    have hx : x ∈ xs := h.subset List.mem_cons_self
+    have hl : xs.length = (xs.erase x).length + 1 := by
+      rw [List.length_erase_of_mem hx]
+      have := List.length_pos_of_mem hx
+      omega
+    rw [hl, orders]
+    exact List.mem_flatMap.2 ⟨x, hx, List.mem_map.2 ⟨l, ih (List.cons_perm_iff_perm_erase.1 h).2, rfl⟩⟩
+
 /-- 结算时再选卡的效果（`Effect.more`）的合法选法都列出来了 -/
 theorem State.mem_moreTargets {s : State} {who : Side} {m : More} {t : Target} {r : Ref}
     (h : s.moreRef who m t = some r) : t ∈ s.baseTargets who ∨ t ∈ s.moreTargets who m := by
   cases m with
   | stack k => exact State.mem_stackTargets h
   | strip k => exact Or.inr (State.mem_stripTargets h)
+  | sort n foe need =>
+    simp only [State.moreRef] at h
+    split at h
+    · rename_i is
+      simp only [Option.ite_none_right_eq_some, Player.sortOk, Bool.and_eq_true, List.isPerm_iff] at h
+      have h1 := mem_orders h.1.2
+      rw [List.length_range] at h1
+      exact Or.inr (List.mem_map.2 ⟨is, h1, rfl⟩)
+    · contradiction
   | _ =>
     simp only [State.moreRef] at h
     exact Or.inr (Player.mem_moreTargets h)
+
+theorem State.mem_effectTargets_more {s : State} {who : Side} {m : More} {t : Target}
+    (h : t ∈ s.moreTargets who m) : t ∈ s.effectTargets who (.more m) := by
+  cases m <;> first
+    | exact absurd h List.not_mem_nil
+    | exact h
 
 theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
     (h : s.choiceOf who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
@@ -1258,14 +1286,35 @@ theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Tar
       refine ⟨_, rfl, List.mem_append_left _ ?_⟩
       simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
+  -- 放到卡组最上面的 1 张卡（`More.load`）
+  · rename_i z i
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i z i
+    cases hc : (s.player who).hand[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i z i
+    cases hc : (s.player who).grave[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
   -- 结算时再选卡（`more`）
   · rename_i hw1 hw2
     refine ⟨_, rfl, ?_⟩
     rcases State.mem_moreTargets h with h1 | h1
     · exact List.mem_append_left _ h1
     · refine List.mem_append_right _ ?_
-      unfold State.effectTargets
-      split <;> first | exact h1 | simp_all [State.moreTargets, Player.moreTargets]
+      exact State.mem_effectTargets_more h1
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
@@ -1407,7 +1456,10 @@ theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) 
       generalize d.lead w = v
       cases l.who <;> cases w <;> cases v <;> rfl
     | redirect r => cases r <;> cases l.who <;> cases w <;> rfl
-    | more m => cases m <;> cases l.who <;> cases w <;> rfl
+    | more m =>
+      cases m with
+      | sort n foe need => cases foe <;> cases l.who <;> cases w <;> rfl
+      | _ => cases l.who <;> cases w <;> rfl
     | _ => cases l.who <;> cases w <;> rfl
   · rfl
 

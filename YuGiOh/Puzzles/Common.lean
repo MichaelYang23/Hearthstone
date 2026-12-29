@@ -51,4 +51,13 @@ def drytronAlphaThuban : Card :=
         only := some "Drytron" },
     series := ["Drytron"] }
 
+/-- 核成兽的钢核（Iron Core of Koa'ki Meiru）· 通常魔法 · 密码 36623431
+
+没有发动时的效果，只有自己的抽卡阶段的两个（在墓地代替通常抽卡加入手卡；把手卡 1 只「核成」怪兽送去墓地，从墓地加入手卡）。
+
+导入不了（抽卡阶段的效果），这里只写卡名和种类，写成总是不能发动（`ifControl`：要 99 只怪兽）：核成风神的代价要它，核成海豹的代价也可以用它。 -/
+def ironCoreOfKoakiMeiru : Card :=
+  { name := "核成兽的钢核", kind := .spell .normal .nothing, series := ["Koa'ki Meiru"],
+    ifControl := [{ count := 99 }] }
+
 end YuGiOh.Puzzles
