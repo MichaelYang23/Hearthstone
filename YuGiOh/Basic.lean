@@ -614,8 +614,55 @@ structure Immune where
   acts : Bool := false
   deriving Repr, DecidableEq
 
+/-- 战斗伤害怎样变化（`Toll.how`） -/
+inductive TollHow where
+  /-- 「由对方代受」：受伤害的一方不受，另一方受到那个数值的战斗伤害（ygopro 的 `EFFECT_REFLECT_BATTLE_DAMAGE`；
+  不是那只怪兽给与的，「给与对方战斗伤害时」的效果不诱发，`Happening.harmed`）。亚马逊剑士、次元壁 -/
+  | mirror
+  /-- 变成 2 倍（`DOUBLE_DAMAGE`）：有几个也只变一次；和「一半」都有的话不变。军队食人鱼、阿兹特克石像 -/
+  | twice
+  /-- 变成一半（`HALF_DAMAGE`）：有几个也只变一次。半伤不破 -/
+  | half
+  /-- 变成 0（`EFFECT_AVOID_BATTLE_DAMAGE`）。天空的圣域 -/
+  | zero
+  /-- 不是 0 的话变成 `n`（2 倍、一半之后；有几个的话是最小的）。心眼之祭殿、心眼之矛（1000） -/
+  | fixed (n : Nat)
+  /-- 变成有这个变化的怪兽的原本攻击力（和 `fixed` 一样）。潜艇机人、音速射手 -/
+  | orig
+  deriving Repr, DecidableEq
+
+/-- 战斗伤害的变化只管哪些战斗（`Toll.on`；`m` 是有这个变化的怪兽） -/
+inductive TollOn where
+  | any
+  /-- `m` 被攻击的时候。阿兹特克石像 -/
+  | attacked
+  /-- 直接攻击的时候。军队食人鱼 -/
+  | direct
+  /-- 用「可以直接攻击」的效果直接攻击的时候：对方场上有怪兽，`m` 只有 1 个这样的效果（`State.leaps`；ygopro 的
+  `GetEffectCount(EFFECT_DIRECT_ATTACK)<2`）。假面英雄 暗鬼、潜艇机人 -/
+  | leap
+  deriving Repr, DecidableEq
+
+/-- **战斗伤害的变化**（`State.tolls`、`State.bill`）：「自己」（`mine`）、「对方」（`foe`）受到的战斗伤害变成 2 倍、一半、
+由另一方代受……（`how`）；「自己」是给这个变化的卡的控制者，`rel` 为真时是有这个变化的怪兽的控制者。
+怪兽的写在保护里（`Ward.toll`：持续效果 `Shield`，魔法陷阱卡的持续效果 `Aura.ward`，这回合的效果），魔法陷阱卡对玩家的是
+`Aura.toll`，这回合对玩家的是 `Player.tolls`，这次战斗的是 `Attack.tolls` -/
+structure Toll where
+  how : TollHow
+  mine : Bool := false
+  foe : Bool := false
+  on : TollOn := .any
+  /-- 只管这只怪兽给与的（ygopro 的 `EFFECT_CHANGE_BATTLE_DAMAGE` 只看给与伤害的怪兽；不写的话是这只怪兽进行的战斗的，
+  `EFFECT_CHANGE_INVOLVING_BATTLE_DAMAGE`）。背信圣徒 森厄狼母、心眼之矛 -/
+  deals : Bool := false
+  rel : Bool := false
+  /-- 是谁的效果：这回合的效果结算时记下（`Ward.signed`），对象可以是对方的怪兽。半伤不破。卡的效果里不写 -/
+  «by» : Option Side := none
+  deriving Repr, DecidableEq
+
 /-- 一种保护：「不会被战斗破坏」（`battle`），「不能成为效果的对象」（`target`），「不会被效果破坏」（`destroy`）；
-贯穿（`drill`、`double`）也写在这里：和保护一样，由怪兽、魔法陷阱卡的持续效果或者这回合的效果给满足条件的怪兽。
+贯穿（`drill`、`double`）、战斗伤害的变化（`toll`）也写在这里：和保护一样，由怪兽、魔法陷阱卡的持续效果或者这回合的效果
+给满足条件的怪兽。
 后两种只对一部分效果（`Ward.stops`）：`foe` 为真时只对对方的效果（ygopro 的 `aux.tgoval`、`aux.indoval`）；
 `kinds` 不是空的话只对这几种卡的效果；`loose` 为真时只对不取对象的效果。
 哪些怪兽有这种保护见 `Shield`（怪兽的持续效果）、`Aura.ward`（魔法陷阱卡的持续效果）、`Effect.ward`（这回合）。
@@ -637,7 +684,17 @@ structure Ward where
   drill : Bool := false
   /-- 贯穿，给与的是那个数值的 2 倍（`State.drillTwice`；ygopro 的 `DOUBLE_DAMAGE`；写的时候 `drill` 也是真）。青眼混沌极龙 -/
   double : Bool := false
+  /-- 这只怪兽进行的战斗的战斗伤害的变化（`State.tollsOf`） -/
+  toll : Option Toll := none
+  /-- 这回合自己的效果给自己的，效果被无效的话消失（`Monster.negate`；ygopro 的 `RESET_DISABLE`）。No.73 激泷神 渊涛 -/
+  own : Bool := false
   deriving Repr, DecidableEq
+
+/-- 这回合的效果给怪兽的保护记下是谁的效果（`Toll.by`） -/
+def Ward.signed (who : Side) (w : Ward) : Ward :=
+  match w.toll with
+  | some t => { w with toll := some { t with «by» := some who } }
+  | none => w
 
 /-- 「受到的伤害变成 0」（ygopro 的 `EFFECT_CHANGE_DAMAGE`，`State.unhurt`）：效果给与的伤害变成 0；`battle` 为真时战斗伤害
 也变成 0；`foe` 为真时只管对方的卡给与的（ygopro 看 `rp`；战斗伤害总是对方的怪兽给与的）。
@@ -655,6 +712,7 @@ def NoHurt.covers (h : NoHurt) (battle own : Bool) : Bool := (h.battle || !battl
 `Player.noBattleDamage`），自己的怪兽不会被战斗破坏（`calm`，`Player.battleProtected`；不受效果影响的怪兽也一样，
 ygopro 的 `EFFECT_FLAG_IGNORE_IMMUNE`），自己场上满足条件的怪兽的保护（`field`，`Player.shelters`），发动效果的怪兽自己的
 保护（`me`，`Monster.wards`；还在场上才有）、守备力上升 `dfn`（不是 0 的话：那只怪兽还表侧表示在场上，才处理整个效果）。
+战斗伤害的变化也写在这里：这回合的（`turn`，`Player.tolls`）、这次战斗的（`now`，`Attack.tolls`）。
 绒儿的魔法阵、羽翼棉花（效果伤害）、同调障壁（全部伤害）、神圣生命防护罩（对方的卡的伤害，`calm`）、
 羽翼栗子球（`avoid`）、英豪挑战者 剑盾兵（`avoid`、`field`）、甲化铠骨骼（全部伤害，`me`）、钢铁巨兵（`dfn` 是 1000） -/
 structure Relief where
@@ -664,6 +722,10 @@ structure Relief where
   field : Option (MonsterFilter × Ward) := none
   me : Option Ward := none
   dfn : Nat := 0
+  /-- No.72 行列怪兽 战车之飞车（对方受到的变成一半） -/
+  turn : Option Toll := none
+  /-- 次元壁、No.54 反骨斗士 狮心（由对方代受） -/
+  now : Option Toll := none
   deriving Repr, DecidableEq
 
 /-- 这回合的保护（`Effect.ward`）给哪些怪兽 -/
@@ -673,7 +735,7 @@ inductive WardFor where
   | field (f : MonsterFilter)
   /-- 自己场上现在满足 `f` 的怪兽（`Monster.wards`；发动时至少要有 1 只）。亚马逊童军 -/
   | now (f : MonsterFilter)
-  /-- 以自己场上 1 只满足 `f` 的怪兽为对象（`Monster.wards`）；`turn` 为真时要是攻击表示、能变成守备表示的，
+  /-- 以场上 1 只满足 `f` 的怪兽为对象（`Monster.wards`；哪一边的看 `f.side`，半伤不破、鬼计雪人双方的都行）；`turn` 为真时要是攻击表示、能变成守备表示的，
   先变成表侧守备表示。幻兽 雷霆飞马；机装天使 引擎天兵（`turn`）。`blunt` 为真时要还能进入战斗阶段
   （`State.canEnterBP`）、以还没有贯穿的怪兽为对象（`State.piercingOf`）：娱乐伙伴 尖刺鹰；`up` 为真时结算时还要表侧表示：
   武神器-尾羽张（`blunt` 也有） -/
@@ -1604,6 +1666,9 @@ inductive FoeDo where
   | tire
   /-- 表侧表示的话效果无效，去了墓地也还是无效（`Monster.hushed`）。入魔鬼火、电气红松鼠、正义盟军 遮光吸收兵 -/
   | mute
+  /-- 效果无效；和它战斗的自己的怪兽（要表侧表示）不会被那次战斗破坏，那次战斗的战斗伤害有变化 `t`（`State.duel`）。
+  No.105 燃烧拳击手 流星之指套拳士 -/
+  | duel (t : Toll)
   deriving Repr, DecidableEq
 
 /-- 几只怪兽回到手卡、卡组（`Effect.growth`） -/
@@ -3445,6 +3510,9 @@ inductive TrigEffect where
   伤害算好，变成 `gainLP`（`Pend.withHurt`；ygopro 的 `ev`）。没有算好的（不会出现）什么也不做。
   不死之炎鸟、吸血树熊 -/
   | hurtGain
+  /-- 给与对方自己受到的战斗伤害的数值的伤害：和 `hurtGain` 一样诱发时就算好，变成 `damage`。只和「自己受到战斗伤害时」
+  （`FieldWhen.hurt`）一起用。No.54 反骨斗士 狮心 -/
+  | hurtBurn
   /-- 只影响之后的回合的效果（「跳过对方下次的抽卡阶段」）：照样诱发、发动，不过在模型算的这一个回合里什么也不改变。
   八汰乌、伟大天狗、火之迦具土、磨破罗魏 -/
   | later
@@ -3533,6 +3601,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .twice => .strikes .twice
   | .encore f => .strikes (.encore f)
   | .hurtGain => .gainLP 0
+  | .hurtBurn => .damage 0 0
   | .later => .nothing
   | .sendMonster h => .sendMonster h
   | .gag a b g => .gag a b g
@@ -3613,6 +3682,8 @@ inductive TrigCond where
   | outgunned
   /-- 在战斗的这张卡没有超量素材。No.39 希望皇 霍普（被选择为攻击对象时） -/
   | bare
+  /-- 在战斗的这张卡还在场上，现在是攻击表示。潜艇机人（伤害步骤结束时「变成守备表示」） -/
+  | upright
   deriving Repr, DecidableEq
 
 /-- 诱发条件里要看这次战斗的表示形式的（`TrigCond.beat`、`TrigCond.braced`）成立吗：`me` 是这张卡、`foe` 是战斗破坏的
@@ -3917,6 +3988,9 @@ structure QuickAbility where
   /-- 从手卡也能发动的同一个效果（从手卡发动的写在 `MonsterSpec.handTrap`）：「1 回合只能使用 1 次」两边合起来算
   （`Player.handSpent`、`State.fieldSpent`）。六花精 铁筷子 -/
   hand : Bool := false
+  /-- 自己的满足条件的怪兽（要表侧表示）和对方的怪兽进行战斗的战斗步骤才能发动，1 次战斗 1 次（`State.boxing`）。
+  No.105 燃烧拳击手 流星之指套拳士 -/
+  boxing : Option MonsterFilter := none
   deriving Repr, DecidableEq
 
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
@@ -4444,6 +4518,10 @@ inductive DirectCond where
   | noHand
   /-- 自己的魔法与陷阱区有盖放的卡（场地区域的不算，ygopro `c:GetSequence()~=5`）。元素英雄 水手侠 -/
   | ownSet
+  /-- 自己场上没有别的怪兽（里侧表示的也算）。No.28 巨神蛾 -/
+  | alone
+  /-- 对方的魔法与陷阱区没有卡（场地区域的不算，ygopro `c:GetSequence()<5`）。音速射手 -/
+  | foeBare
   deriving Repr, DecidableEq
 
 /-- 「这张卡不能直接攻击」（`MonsterSpec.noDirect`，`Monster.directBarred`）。ygopro 的脚本都是这张卡自己的
@@ -4761,8 +4839,9 @@ inductive FieldWhen where
   `some true` 是「这张卡被选择为攻击对象时」（暗黑剑龙、恶忍），`some false` 是这张卡以外的怪兽（死体守卫者），
   `none` 是哪只都可以，包括这张卡自己（发条骑士） -/
   | targeted (f : MonsterFilter := {}) (self : Option Bool := some true)
-  /-- 自己受到战斗伤害（攻击的、被攻击的是谁的怪兽都可以）。燃烧拳击手 脱险拳手 -/
-  | hurt
+  /-- 自己受到战斗伤害（攻击的、被攻击的是谁的怪兽都可以）。燃烧拳击手 脱险拳手。`self` 不是 `none` 的话只看这张卡进行的
+  战斗（`FieldWhen.fights`）：No.54 反骨斗士 狮心；`some true` 时这张卡还不能被那次战斗破坏：拒绝棉羊 -/
+  | hurt (self : Option Bool := none)
   /-- 怪兽被破坏、从场上送去墓地（`LossWatch`） -/
   | lost (w : LossWatch)
   /-- 自己场上的表侧表示怪兽变成了里侧表示；`alone`：「自己场上没有表侧表示怪兽存在的场合」，诱发的时候、发动的时候都要
@@ -5537,6 +5616,9 @@ inductive Aura where
   重力之斧-咆哮（对方场上的怪兽，里侧表示的也算；是装备卡，但不只是装备的怪兽）；`worn`：只是装备的怪兽，
   变形斗士·修复装置 -/
   | fixed (f : MonsterFilter) (worn : Bool := false)
+  /-- 战斗的怪兽里有满足 `f` 的（有几只算几次），对玩家的战斗伤害的变化 `t`（`State.tolls`；不是对怪兽的效果，
+  「不受效果影响」的怪兽也一样）。心眼之祭殿、断层地带（守备表示的岩石族怪兽被攻击）、天空的圣域（天使族怪兽） -/
+  | toll (f : MonsterFilter) (t : Toll)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -6044,6 +6126,8 @@ structure Player where
   gags : List Gag := []
   /-- 这回合受到的伤害变成 0（`NoHurt`；`Effect.relief`、`Card.mercy`；`State.unhurt`） -/
   noHurts : List NoHurt := []
+  /-- 这回合这一方的效果给玩家的战斗伤害的变化（`Relief.turn`；`Toll.mine` 是这一方受到的，`State.tolls`） -/
+  tolls : List Toll := []
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -6121,6 +6205,8 @@ structure Attack where
   safe : Bool := false
   /-- 这是「只再 1 次可以继续攻击」（`State.encore`）的那次攻击：选攻击对象不看攻击次数（ygopro 的 `core.chain_attack`） -/
   chained : Bool := false
+  /-- 这次战斗的战斗伤害的变化和是谁的效果（`Relief.now`、`Fight.toll`，`State.tolls`）。次元壁 -/
+  tolls : List (Side × Toll) := []
   deriving Repr, DecidableEq
 
 /-- 伤害计算之前的攻击对象 `d`：表示形式是那时的（`Attack.stance`） -/
@@ -6981,7 +7067,7 @@ def Burial.key (b : Burial) : Ability :=
 def MonsterSpec.dormant (m : MonsterSpec) : MonsterSpec := { m.strip with normal := true }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
-它自己的效果给自己的攻击力·守备力变化也消失（`Monster.own`、`Fix.own`、`Monster.made`），
+它自己的效果给自己的攻击力·守备力变化、保护也消失（`Monster.own`、`Fix.own`、`Monster.made`、`Ward.own`），
 发动的效果结算时不处理（`State.monNegated`）。
 直到它离场；变成里侧表示也不恢复（见 `Basic.lean` 开头的「简化」）。没有再度召唤的二重怪兽的效果被无效的话，变成没有效果的
 效果怪兽，不能再度召唤（ygopro：`Auxiliary.EnableDualAttribute` 的几个效果自己也被无效了） -/
@@ -6991,7 +7077,7 @@ def Monster.negate (m : Monster) : Monster :=
            atkBonus := m.atkBonus - m.own.atkUp, atkLoss := m.atkLoss - m.own.atkDown,
            defBonus := m.defBonus - m.own.defUp, defLoss := m.defLoss - m.own.defDown,
            fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own), ebbs := m.ebbs.filter (!·.own),
-           lvs := m.lvs.filter (!·.2) }
+           lvs := m.lvs.filter (!·.2), wards := m.wards.filter (!·.own) }
 
 /-- 效果无效（`Monster.negate`），去了墓地也还是无效（`Monster.dulled`；`bar`：也不能发动） -/
 def Monster.dullBy (bar : Bool) (m : Monster) : Monster := { m with dulled := some (bar || m.dulled.getD false) }

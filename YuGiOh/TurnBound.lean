@@ -2401,6 +2401,33 @@ theorem State.dull_core (s : State) (side : Side) (id : Nat) (bar : Bool) : (s.d
   (show (s.dull side id bar).core = (s.updateMonster side id (·.dullBy bar)).core from rfl).trans
     (State.updateMonster_core _ _ _ _ fun _ => rfl)
 
+/-- 这次战斗的战斗伤害的变化（`State.tax`）：预算不变 -/
+theorem State.tax_core (s : State) (who : Side) (t : Option Toll) : (s.tax who t).core = s.core := by
+  unfold State.tax State.core State.battleBudget
+  cases s.battle <;> rfl
+
+/-- 流星之指套拳士（`State.duel`）：预算不会增加 -/
+theorem State.duel_core (s : State) (who : Side) (x : Option Source) (t : Toll) (id : Nat) :
+    (s.duel who x t id).core ≤ s.core := by
+  unfold State.duel
+  split
+  · rename_i b m hb _
+    split
+    · exact Nat.le_refl _
+    · dsimp only
+      have h : ∀ (c : Bool), (if c = true then s else
+          { s with battle := some { b with guards := m.id :: b.guards, tolls := b.tolls ++ [(who, t)] } }).core
+            = s.core := by
+        intro c
+        cases c
+        · simp only [Bool.false_eq_true, ↓reduceIte, State.core, State.battleBudget, hb]
+        · rfl
+      split
+      · rw [State.dull_core]
+        exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ Monster.negate_pot_le) (Nat.le_of_eq (h _))
+      · exact Nat.le_of_eq (h _)
+  · exact Nat.le_refl _
+
 /-- 对和它战斗的对方怪兽做的事（`State.foeDoes`）：不是回到手卡·卡组的话预算不会增加（别的见 `State.foeDo_core`） -/
 theorem State.foeDoes_core (s : State) (who : Side) (x : Option Source) (k : FoeDo) (id : Nat)
     (h : k.count = 0) : (s.foeDoes who x k id).core ≤ s.core := by
@@ -2413,6 +2440,7 @@ theorem State.foeDoes_core (s : State) (who : Side) (x : Option Source) (k : Foe
     · rw [State.dull_core]
       exact State.updateMonster_core_le _ _ _ _ Monster.negate_pot_le
     · exact Nat.le_refl _
+  | duel t => exact State.duel_core s who x t id
 
 /-- 把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开 -/
 syntax "core_le" : tactic
@@ -3900,10 +3928,11 @@ theorem State.relief_core (s : State) (who : Side) (z : Relief) (r : Option Ref)
   split <;> split
   · rfl
   · rw [State.updateMonster_core _ _ _ (fun m => m.relieved z) fun m => m.relieved_pot z,
-      State.updateMonster_core _ _ _ (fun m => m.relieved z) fun m => m.relieved_pot z]
+      State.updateMonster_core _ _ _ (fun m => m.relieved z) fun m => m.relieved_pot z, State.tax_core]
     exact State.modifyPlayer_core_eq _ _ _ fun p => p.relieve_weight z x
   · rfl
-  · exact State.modifyPlayer_core_eq _ _ _ fun p => p.relieve_weight z x
+  · rw [State.tax_core]
+    exact State.modifyPlayer_core_eq _ _ _ fun p => p.relieve_weight z x
 
 theorem State.jam_core (s : State) (who : Side) (fs : List FieldFilter) (hold : Bool) (r : Option Ref)
     (x : Option Source) : (s.resolve who (.jam fs hold) r x).core = s.core := by

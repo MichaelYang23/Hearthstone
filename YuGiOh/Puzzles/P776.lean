@@ -958,15 +958,6 @@ theorem puzzle787_noble_rules :
       [1700]]), none, none, none, some ([[], [], ["巨斧袭击者"], ["圣骑士 高文"], ["圣剑 断钢湖中剑"]], [[8000, 8000], [],
       [1700]]), none] := by decide +kernel
 
-/-- No.105 燃烧拳击手 流星之指套拳士（密码 59627393）的替身：混沌No.105 燃烧拳击手 彗星之指套拳王把它作为超量素材。
-
-导入不了（战斗步骤里把对方怪兽的效果无效、让对方代受战斗伤害），这里只写卡名、数值和素材。 -/
-def number105BattlinBoxerStarCestus : Card :=
-  { name := "No.105 燃烧拳击手 流星之指套拳士",
-    kind := .monster
-      { level := 0, atk := 2500, dfn := 1600, race := .warrior, attr := .fire, extra := some (.xyz 4 4 3 false {}) },
-    series := ["Number", "Number 10X", "Battlin' Boxer"] }
-
 /-! ## 残局 788：升阶魔法-限制型异晶人的魔力
 
 自己手卡有升阶魔法-限制型异晶人的魔力（自己 1 只 4 阶的超量怪兽上面重叠高 1 阶的「混沌No.」怪兽）和突进（1 只怪兽的攻击力上升 700），场上有 No.39 希望皇 霍普（攻 2500，

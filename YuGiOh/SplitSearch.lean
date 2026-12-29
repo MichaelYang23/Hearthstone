@@ -956,7 +956,7 @@ local elab "to_expr_for " ts:ident* : command => do
 
 to_expr_for
   Side Race Attribute MonType Birth Came AtkGap MonsterFilter Position PosMap FxKind Source Immune
-  Ward NoHurt Relief WardFor SpellType TrapType CardSort SpHow SpecCond CardFilter Oath NegAlt SumWhen
+  TollHow TollOn Toll Ward NoHurt Relief WardFor SpellType TrapType CardSort SpHow SpecCond CardFilter Oath NegAlt SumWhen
   Aimed Place Harm Deed Cue Chaining Brawl Trigger FoeStat Gag ChainLimit AtkLimit Control GraveCond
   MatSrc MatTo Stock Melt Rite RankUp Call TakeIf TakeHow Take SummonFrom Deal Swarm FieldFilter Home Sweep
   TokenSpec FoeDo HideWho Hide Until Pump Fate Tally Grow ThanStat Than Send Raise SetVal LvOp LvVal

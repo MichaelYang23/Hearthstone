@@ -695,6 +695,11 @@ theorem State.ZonesOk.hurtBy {s : State} {side : Side} {b : Attack} {n id : Nat}
   · exact State.ZonesOk.notice (State.ZonesOk.dealing (State.ZonesOk.hurt h))
   · exact State.ZonesOk.hurt h
 
+/-- 按 `State.bill` 算好的战斗伤害（`State.charge`） -/
+theorem State.ZonesOk.charge {s : State} {r : Side × Nat} {b : Attack} {id : Nat} {d : Bool} (h : s.ZonesOk) :
+    (s.charge r b id d).ZonesOk :=
+  State.ZonesOk.hurtBy h
+
 theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id foe : Nat} (h : s.ZonesOk) :
     (s.battleDestroy side id foe).ZonesOk := by
   unfold State.battleDestroy
@@ -720,6 +725,10 @@ theorem State.ZonesOk.battleMark {s : State} {side : Side} {id foe : Nat} (h : s
 theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
     t.ZonesOk :=
   h.same fun side => by cases side <;> simp [State.player, hme, hopp]
+
+/-- 记下这次战斗的战斗伤害的变化（`State.tax`） -/
+theorem State.ZonesOk.tax {s : State} {who : Side} {x : Option Toll} (h : s.ZonesOk) : (s.tax who x).ZonesOk :=
+  State.ZonesOk.players h rfl rfl
 
 /-- 伤害步骤结束（`State.endDamageStep`）：攻击的怪兽只是改变表示形式，编号不变 -/
 theorem State.ZonesOk.endDamageStep {s : State} {b : Attack} (h : s.ZonesOk) : (s.endDamageStep b).ZonesOk :=
@@ -912,6 +921,8 @@ macro_rules
             | (split <;> (try simp only [Monster.exempted_id, Monster.negateIf_id]) <;> (try split) <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.updateMonsters (fun m => by with_unfolding_all first | rfl) ?_
       | with_reducible refine State.ZonesOk.hurtBy ?_
+      | with_reducible refine State.ZonesOk.charge ?_
+      | with_reducible refine State.ZonesOk.tax ?_
       | with_reducible refine State.ZonesOk.hurt ?_
       | with_reducible refine State.ZonesOk.battleDestroy ?_
       | with_reducible refine State.ZonesOk.battleMark ?_
@@ -951,10 +962,31 @@ theorem State.ZonesOk.dullIf {s : State} {side : Side} {id : Nat} {x : Option Bo
   | none => exact h
   | some bar => exact h.dull
 
+/-- No.105 燃烧拳击手 流星之指套拳士的结算（`State.duel`） -/
+theorem State.ZonesOk.duel {s : State} {who : Side} {x : Option Source} {t : Toll} {id : Nat} (h : s.ZonesOk) :
+    (s.duel who x t id).ZonesOk := by
+  unfold State.duel
+  split
+  · rename_i b m _ _
+    dsimp only
+    split
+    · exact h
+    · have h1 : (if s.immune x who m then s else
+          { s with battle := some { b with guards := m.id :: b.guards, tolls := b.tolls ++ [(who, t)] } } :
+            State).ZonesOk := by
+        split
+        · exact h
+        · exact State.ZonesOk.players h rfl rfl
+      split
+      · exact State.ZonesOk.dull (State.ZonesOk.updateMonster (fun _ => rfl) h1)
+      · exact h1
+  · exact h
+
 /-- 对和它战斗的对方怪兽做的事（`State.foeDoes`） -/
 theorem State.ZonesOk.foeDoes {s : State} {who : Side} {x : Option Source} {k : FoeDo} {id : Nat} (h : s.ZonesOk) :
     (s.foeDoes who x k id).ZonesOk := by
   cases k with
+  | duel t => exact h.duel
   | back to self hid => exact h.bounceAll
   | tire => exact h.reposAll
   | mute =>

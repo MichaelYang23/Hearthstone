@@ -3946,6 +3946,7 @@ SPELL_TEMPLATES += [
 # EFFECT_INDESTRUCTABLE_BATTLE with EFFECT_FLAG_IGNORE_IMMUNE on your monsters, `Relief.calm`), Synchro Barrier,
 # Raidraptor - Readiness (the protection is an effect of the player), Pikeru's Circle of Enchantment (`{ battle :=
 # false }`: only effect damage).
+MIRROR_ME = "{ how := .mirror, mine := true }"
 SPELL_TEMPLATES += [
     (r"You take no effect damage until the end of this turn\.",
      lambda m: ".relief { hurt := some { battle := false } }"),
@@ -3974,6 +3975,29 @@ SPELL_TEMPLATES += [
     (r"Select 1 face-up Tuner monster you control\. That monster cannot be destroyed by battle or by card effects, "
      r"until the End Phase of the next turn\.",
      lambda m: f".ward (.one {{ type := some .tuner, side := some .mine }} false) {WARD_TURN}"),
+]
+# The battle damage of this turn or of this battle (`Toll`): `aux.ChangeBattleDamage(0,HALF_DAMAGE)` is about the player
+# who activated the card, whoever controls the monster (`Ward.signed`)
+HALF_FOE = "{ how := .half, foe := true"
+SPELL_TEMPLATES += [
+    # Majespecter Sonics: EFFECT_SET_ATTACK_FINAL and EFFECT_SET_DEFENSE_FINAL, EFFECT_CHANGE_BATTLE_DAMAGE of the
+    # monster itself (`Toll.deals`); also in the damage step in ygopro, see PUMP
+    (r'Target 1 "([^"]+)" monster you control; until the end of this turn, its ATK and DEF become double its current '
+     r"ATK and DEF, also any battle damage it inflicts to your opponent is halved\.",
+     lambda m: set_stat("(.one " + series_monsters(m[1]).removesuffix(" }") + ", side := some .mine })", ".double",
+                        "ATK/DEF").removesuffix(" }")
+     + f", ward := some {{ toll := some {HALF_FOE}, deals := true }} }} }}"),
+]
+TRAP_TEMPLATES += [
+    # Dimension Wall: EFFECT_REFLECT_BATTLE_DAMAGE of the player until the end of the Damage Step, `Attack.tolls`
+    (r"Activate only when an opponent's monster declares an attack\. Instead of you, your opponent takes the Battle "
+     r"Damage you would have taken from this battle\.",
+     lambda m: ("(.attack false)", f".relief {{ now := some {MIRROR_ME} }}")),
+    # Half Unbreak: any monster (`nil` as the filter), not checked again (`IsRelateToEffect`)
+    (r"Target 1 monster on the field; this turn, that monster cannot be destroyed by battle, also any battle damage "
+     r"you take from attacks involving that monster is halved\.",
+     lambda m: (".free", ".ward (.one { faceDown := true } false) [{ battle := true, toll := some { how := .half, "
+                         "mine := true } }]")),
 ]
 TRAP_TEMPLATES += [
     # Breakthrough Skill, like Effect Veiler (`aux.NegateEffectMonsterFilter`)
@@ -5187,6 +5211,9 @@ TRIG_WHEN = [
     (r"At the end of the Damage Step, if this card attacked and is still on the field: ",
      lambda m: ("(.clash .stop (some true))", ".standing")),
     (r"If this card battled, at the end of the Damage Step: ", lambda m: "(.clash .stop none)"),
+    # Submarineroid: `c:IsRelateToBattle() and c:IsAttackPos()` (`TrigCond.upright`)
+    (r"At the end of the Damage Step, if this card battled: (?=You can change this card to Defense Position\.)",
+     lambda m: ("(.clash .stop none)", ".upright")),
     # Sky Striker Ace - Azalea: EVENT_BATTLE_START, `Duel` asks only for a monster of the opponent (FOE_THERE)
     (r"(?P<co>Once per turn), at the start of the Damage Step, if this card battles an opponent's monster: ",
      lambda m: ("(.clash .start none)", FOE_THERE)),
@@ -6284,7 +6311,12 @@ TRIG_DOES += [
     # Goram (mandatory, no check), Infernity Necromancer (`IsAttackPos`)
     (r"(?P<opt>[Yy]ou can) change its battle position\.", lambda m: ".selfPos { atk := true, dfn := true }"),
     (r"(?P<opt>Change) the battle position of this card\.", lambda m: ".selfPos { atk := true, dfn := true }"),
-    (r"(?P<opt>[Cc]hange) (?:it|this card) to Defense Position\.", lambda m: ".selfPos { atk := true }"),
+    (r"(?P<opt>[Cc]hange|[Yy]ou can change) (?:it|this card) to Defense Position\.",
+     lambda m: ".selfPos { atk := true }"),
+    # Number 28: Titanic Moth: `GetFieldGroupCount(tp,0,LOCATION_HAND)>0` when it is activated, counted again at
+    # resolution
+    (r"(?P<opt>[Yy]ou can) inflict (?P<n>\d+) damage to your opponent for each card in their hand\.",
+     lambda m: tally(m["n"], "card in their hand")),
     # Black Brachios: `not c:IsPosition(POS_FACEUP_DEFENSE)`, a face-down monster is turned face-up
     (r"(?P<opt>[Yy]ou can) target 1 monster on the field; change that target to face-up Defense Position\.",
      lambda m: ".repos true true { atk := true, down := some false }"),
@@ -6515,6 +6547,13 @@ IGNITION_TEMPLATES = [
     # Xyz Monsters: the cost is detaching materials (need not be once per turn).
     (ONCE + DETACH + r"; inflict (\d+) damage to your opponent\.",
      lambda m: ign(f".trig (.damage {m[3]} 0)", f".detach {m[2]}", once=bool(m[1]))),
+    # Number 72: Shogi Rook: HALF_DAMAGE on the opponent (EFFECT_FLAG_PLAYER_TARGET) until the End Phase, whatever
+    # became of the targets
+    (ONCE + DETACH + r", then target 1 face-up monster your opponent controls and 1 Set Spell/Trap your opponent "
+     r"controls; destroy them, also any battle damage your opponent takes is halved for the rest of this turn\.",
+     lambda m: ign(".trig (.destroyCards [{ spellTraps := false, side := some .opp, faceDown := false }, { monsters := "
+                   "false, side := some .opp, faceUp := false }] false)", f".detach {m[2]}", once=bool(m[1]))
+     | {"follow": f"{{ next := .fx (.relief {{ turn := some {HALF_FOE} }} }}) }}"}),
     # Number 83: Galaxy Queen: `Duel.GetFieldGroup(tp,LOCATION_MZONE,0)`, face-down monsters too, on each monster
     (ONCE + DETACH + r"; until the opponent's next End Phase, the monsters you currently control cannot be destroyed "
      r"by battle, and if they attack a Defense Position monster, inflict piercing battle damage to your opponent\.",
@@ -7610,6 +7649,21 @@ QUICK_TEMPLATES += [
     (QUICK_ONCE + DETACH + r"; for the rest of this turn, this card cannot be destroyed by battle, also you take no "
      r"battle damage from attacks involving this card\.",
      lambda m: quick(".free", ".relief { me := some { battle := true, calm := true } }", once=True, detach=int(m[1]))),
+    # Number 73: Abyss Splash: `c:GetAttack()*2`; both effects have RESET_DISABLE (`Ward.own`); also in the damage step
+    # in ygopro, see PUMP
+    (QUICK_ONCE + DETACH + rf"; double this card's ATK{SET_TIME}, also, any battle damage it inflicts to your opponent "
+     r"this turn is halved\.",
+     lambda m: quick(".free", set_stat(".me", ".double", own=True).removesuffix(" }")
+                     + f", ward := some {{ toll := some {HALF_FOE}, deals := true }}, own := true }} }}", once=True,
+                     detach=int(m[1]))),
+    # Number 105: Battlin' Boxer Star Cestus: in the battle of an own monster of the archetype and a monster of the
+    # opponent (`QuickAbility.boxing`); the flag of the cost lasts until the end of the Damage Step, so once per battle
+    (r'Once per Chain, during the Battle Step, if your "([^"]+)" monster battles an opponent\'s monster \(Quick '
+     r"Effect\): " + DETACH + r"; negate the effects of that opponent's monster while it is face-up until the end of "
+     r"this turn, that monster you control cannot be destroyed by that battle, also your opponent takes any battle "
+     r"damage you would have taken from that battle\.",
+     lambda m: quick(".free", f".foeDo (.duel {MIRROR_ME})", detach=int(m[2]), step=True,
+                     boxing=series_monsters(m[1]))),
     # Evilswarm Thanatos: this card itself, still face-up at resolution
     (QUICK_ONCE + DETACH + rf"; this face-up card is unaffected by ({IMMUNE_RE}) this turn\.",
      lambda m: quick(".free", f".grow {{ immune := some {immune_rec(m[2])} }}", once=True, detach=int(m[1]))),
@@ -8407,14 +8461,15 @@ BRAWL_WHEN = [
     # Destiny HERO - Dynatag
     (r"During damage calculation, (?P<hurt>when you would take battle damage) \(Quick Effect\): ", {"late": True}),
     # Injection Fairy Lily, Fabled Ashenveil
-    (r"(?P<per>Once per battle), (?:during damage calculation, if this card battles|if this card battles, during "
-     r"damage calculation) \(Quick Effect\): ", {"late": True, "me": True}),
+    # Number 54: Lion Heart (`GetBattleTarget()~=nil`)
+    (r"(?P<per>Once per battle), (?:during damage calculation, if this card battles(?P<foe> an opponent's monster)?|if "
+     r"this card battles, during damage calculation) \(Quick Effect\): ", {"late": True, "me": True}),
 ]
 # The card itself: from the hand, or from the hand or the field (`QuickAbility` and hand effect together)
 BRAWL_PAY = [
     (rf"You can (?:send this card from your hand to the {BRAWL_GY}|discard this card); ", "hand"),
     (rf"You can send this card from your hand or (?:face-up )?field to the {BRAWL_GY}; ", "both"),
-    (r"You can detach (?P<n>\d) Xyz Material from this card(?P<per> once per battle)?; ", "detach"),
+    (r"You can detach (?P<n>\d) (?:Xyz Material|material) from this card(?P<per> once per battle)?; ", "detach"),
     (r"You can pay (?P<n>\d+) LP; ", "payLP"),
     (rf"You can send (?P<n>\d) cards? from your hand to the {BRAWL_GY}; ", "send"),
 ]
@@ -8456,6 +8511,9 @@ BRAWL_DOES = [
      r"opponent's card effects)\.",
      lambda m: fight(gain=f"(.flat {m['n']})", more=f", immune := some {immune_rec(m['by'])}")),
     (r"you take no battle damage from that battle\.", lambda m: ".noBattleDamage"),
+    # EFFECT_REFLECT_BATTLE_DAMAGE of the player until the end of damage calculation (`Attack.tolls`)
+    (r"your opponent takes any battle damage you would have taken from that battle\.",
+     lambda m: f".relief {{ now := some {MIRROR_ME} }}"),
     # Destiny HERO - Dynatag: `Duel.Damage(1-tp,1000,REASON_EFFECT,true)` for both, then `Duel.RDComplete`
     (r"make yourself take no battle damage from that battle, and if you do, each player takes (?P<n>\d+) damage\.",
      lambda m: (".noBattleDamage", f"{{ next := .fx (.damage {m['n']} {m['n']}) }}")),
@@ -8542,7 +8600,7 @@ def brawl_part(x: str) -> tuple | None:
     if (pay == "both") != bool(g.get("o1")) or follow:
         return None
     # Lavalval Ignis (RESET_DISABLE, `SetStat.own`); Constellar Praesepe and Muzurhythm have EFFECT_FLAG_CANNOT_DISABLE
-    if me and "brief := true" not in effect:
+    if me and effect.startswith(".setStat") and "brief := true" not in effect:
         effect = effect.removesuffix(" }") + ", own := true }"
     cost = {"both": ".self true", "detach": ".detach ", "payLP": ".payLP ", "send": ".discard "}[pay]
     cost += k["n"] if pay in ("detach", "payLP") else k["n"] + " { sort := .any }" if pay == "send" else ""
@@ -8604,11 +8662,16 @@ def quick_of(c: dict, text: str) -> tuple[str, tuple | None]:
         if q is None:
             continue
         before, after = sents[:i], sents[i + 1:]
-        by_name = ends
+        by_name = limit = ends
         if after and (o := re.fullmatch(QUICK_ONCE_NAME, after[0])) and o[1] == en:
             by_name, after = True, after[1:]
         elif before and before[-1] == follows:
             by_name, before = True, before[:-1]
+            if in_turn(" ".join(after)):
+                # Azamina Ilia Silvia: the effect behind the quick effect is one of "the following effects" as well
+                if re.search("[:;]", " ".join(before)):
+                    return text, None
+                limit = True
         rest = in_turn(" ".join(before + after))
         if follows in rest or (ends and not rest):
             return text, None
@@ -8631,7 +8694,7 @@ def quick_of(c: dict, text: str) -> tuple[str, tuple | None]:
             q = "both", dict(q[1], nameOnce=True, hand=True), (*q[2][:2], True, *q[2][3:]), q[3]
         elif by_name and not ends:
             return text, None
-        return rest + f' You can only use this effect of "{en}" once per turn.' * ends, q
+        return rest + f' You can only use this effect of "{en}" once per turn.' * limit, q
     return text, None
 
 
@@ -8702,6 +8765,7 @@ FOE_ZH = {"(.foe [.faceDown] { faceDown := true })": "攻击对象是里侧守�
           "(.foe [.attack, .defense, .faceDown] { came := .special, faceDown := true })": "和特殊召唤的怪兽战斗",
           "(.felled true)": "和这张卡战斗的怪兽要被战斗破坏", "(.felled false)": "这张卡要被和怪兽的战斗破坏",
           ".hidden": "攻击宣言时是里侧守备表示", ".standing": "这张卡还在场上",
+          ".upright": "这张卡还在场上、是攻击表示",
           ".spared": "和这张卡战斗的怪兽没有被战斗破坏", ".braced": "这张卡战斗时是守备表示",
           "(.beat [.attack])": "破坏的是攻击表示的怪兽", "(.beat [.defense, .faceDown])": "破坏的是守备表示的怪兽",
           ".outlasts": "这张卡是守备表示、守备力比攻击怪兽的攻击力高",
@@ -8888,6 +8952,20 @@ EQUIP_TEMPLATES = [
                                  "faceDown := true }")),
 ]
 FIELD_TEMPLATES = [
+    # The battle damage (`Aura.toll`). Canyon: `d:IsDefensePos() and d:IsRace(RACE_ROCK)`, DOUBLE_DAMAGE for the player
+    # who does not control it
+    (rf"If a ({RACES_RE})(?:-Type)? monster in Defense Position is attacked, double any Battle Damage to the "
+     r"controller of the attacking monster\.",
+     lambda m: {"effect": ".nothing", "auras": [f".toll {lean_filter(m[1], defense='some true')} "
+                                                "{ how := .twice, foe := true, on := .attacked, rel := true }"]}),
+    # Temple of the Mind's Eye: EFFECT_CHANGE_BATTLE_DAMAGE with 1000 for both players
+    (r"Any battle damage a player takes becomes (\d+)\.",
+     lambda m: {"effect": ".nothing", "auras": [f".toll {{ faceDown := true }} {{ how := .fixed {m[1]}, mine := true, "
+                                                "foe := true }"]}),
+    # The Sanctuary in the Sky: EFFECT_AVOID_BATTLE_DAMAGE on the Fairy monsters of both players
+    (rf"Battle damage to the controller of an? ({RACES_RE}) monster from a battle involving that monster becomes 0\.",
+     lambda m: {"effect": ".nothing", "auras": [f".toll {lean_filter(m[1])} "
+                                                "{ how := .zero, mine := true, rel := true }"]}),
     # Hexatellarknight: both fields (`c:GetOverlayCount()*200`)
     (r'Each "([^"]+)" Xyz Monster gains (\d+) ATK and DEF for each Xyz Material attached to it\.',
      lambda m: {"effect": ".nothing", "auras": [
@@ -10068,10 +10146,102 @@ def drill_of(sent: str) -> tuple[list[str], list[str], str] | None:
                                             f"{'2 倍的' if m['two'] else ''}贯穿伤害")
 
 
+# "Your opponent takes any battle damage you would have taken from battles involving this card." and the like: a change
+# of the battle damage (`Toll`, see `State.tolls` and `State.bill` in YuGiOh/Rules.lean) in a `Ward`. The scripts:
+# EFFECT_REFLECT_BATTLE_DAMAGE on this card (Amazoness Swords Woman), on the "Gusto" monsters (Daigusto Sphreez), on the
+# opponent while this card battles (Boycotton); EFFECT_CHANGE_INVOLVING_BATTLE_DAMAGE (whatever monster inflicts it:
+# Garura, Sauropod Brachion) or EFFECT_CHANGE_BATTLE_DAMAGE (only what this monster inflicts: `Toll.deals`) with
+# `aux.ChangeBattleDamage(1,DOUBLE_DAMAGE)`; "when it does so using this effect" is `Duel.GetAttackTarget()==nil`, only
+# one effect of attacking directly and a monster of the opponent's on the field (`TollOn.leap`).
+TOLL_BY = r"battles involving (?P<who>this card|(?:an? )?(?:face-up )?\"[^\"]+\" monsters?(?:\(s\))? you control)"
+TOLL_MIRROR = [
+    rf"Your opponent takes any [Bb]attle [Dd]amage you would have taken from {TOLL_BY}(?P<ex>, except this card)?"
+    r"(?:,? instead)?\.",
+    r"(?P<proof>(?:This card c|C)annot be destroyed by battle), also your opponent takes any battle damage you would "
+    rf"have taken from {TOLL_BY}\."]
+TOLL_BACK = (r"You take any battle damage your opponent would have taken from battles involving this card,? "
+             r"instead\.")
+# Emissary of the Oasis: EFFECT_AVOID_BATTLE_DAMAGE on your monsters and EFFECT_NO_BATTLE_DAMAGE on the opponent's
+TOLL_CALM = (r"While this card is face-up on your side of the field, any Battle Damage to the controller of this card "
+             r"from battle involving a Level (?P<lv>\d+) or lower Normal Monster becomes 0\.")
+TOLL_TWICE = [
+    (r"Double any battle damage your opponent takes when they attack this monster\."
+     r"|If this card is attacked, any battle damage your opponent takes from that battle is doubled\.",
+     "on := .attacked", "这张卡被攻击的场合，对方受到的战斗伤害变成 2 倍"),
+    (r"The [Bb]attle [Dd]amage this card inflicts by attacking your opponent's Life Points directly is doubled\.",
+     "on := .direct, deals := true", "这张卡直接攻击给与对方的战斗伤害变成 2 倍"),
+    (r"Any battle damage your opponent takes from battles involving this card is doubled\.",
+     "", "这张卡的战斗发生的对对方的战斗伤害变成 2 倍"),
+]
+TOLL_KIN = (r"Any battle damage your (?P<who>\"[^\"]+\") monsters, except \"(?P<name>[^\"]+)\", inflicts? to your "
+            r"opponent is doubled\.")
+TOLL_LEAP = (r"(?P<if>If you control no other monsters, t|If there are no cards in your opponent's Spell & Trap Zone, t"
+             r"|T)his card can attack (?:your opponent )?directly, but when it does so using this effect, the battle "
+             r"damage inflicted to your opponent is (?:(?P<half>halved)|the original ATK of this card)\.")
+TOLL_IF = {"If you control no other monsters, t": (".alone", "自己场上没有别的怪兽的场合，"),
+           "If there are no cards in your opponent's Spell & Trap Zone, t": (".foeBare", "对方的魔法与陷阱区没有卡的场合，")}
+# Sonic Shooter: the same in two sentences (`rdcon` is that of Submarineroid)
+TOLL_SAME = [
+    (r"this card can attack your opponent directly\. If it does, the battle damage inflicted to your opponent is the "
+     r"original ATK of this card\.",
+     "this card can attack your opponent directly, but when it does so using this effect, the battle damage inflicted "
+     "to your opponent is the original ATK of this card."),
+]
+
+
+def toll_of(sent: str, name: str) -> tuple[list[str], list[str], str] | None:
+    """`ward_of` for a sentence of TOLL_MIRROR, TOLL_CALM, TOLL_BACK, TOLL_TWICE, TOLL_KIN or TOLL_LEAP."""
+    me = "{{ me := true, ward := {{ {}toll := some {{ {} }} }} }}".format
+    for pat in TOLL_MIRROR:
+        if not (m := re.fullmatch(pat, sent)):
+            continue
+        g = m.groupdict()
+        mirror = "how := .mirror, mine := true"
+        if m["who"] == "this card":
+            if g.get("ex"):
+                return None
+            return ([me("battle := true, " if g.get("proof") else "", mirror)], [],
+                    ("这张卡不会被战斗破坏，" if g.get("proof") else "")
+                    + "这张卡的战斗发生的对自己的战斗伤害由对方代受")
+        if g.get("proof"):
+            return None
+        f = boost_filter(re.search(r'"[^"]+"', m["who"])[0], side="some .mine")
+        fs = [f"f := {f}"] + ["other := true"] * bool(g["ex"]) + [f"ward := {{ toll := some {{ {mirror} }} }}"]
+        return ([f"{{ {', '.join(fs)} }}"], [],
+                f"{'这张卡以外的' if g['ex'] else ''}自己场上表侧表示的 `{f}` 怪兽的战斗发生的对自己的战斗伤害由对方代受")
+    if m := re.fullmatch(TOLL_CALM, sent):
+        f = f"{{ type := some .normal, maxLevel := {m['lv']} }}"
+        return ([f"{{ f := {f}, ward := {{ toll := some {{ how := .zero, mine := true }} }} }}"], [],
+                f"{m['lv']} 星以下的通常怪兽的战斗发生的对自己的战斗伤害变成 0")
+    if re.fullmatch(TOLL_BACK, sent):
+        return ([me("", "how := .mirror, foe := true")], [], "这张卡的战斗发生的对对方的战斗伤害由自己代受")
+    for pat, fs, zh in TOLL_TWICE:
+        if re.fullmatch(pat, sent):
+            return [me("", "how := .twice, foe := true" + (", " + fs if fs else ""))], [], zh
+    if m := re.fullmatch(TOLL_KIN, sent):
+        if m["name"] != name:
+            raise Unsupported(sent)
+        f = boost_filter(m["who"], side="some .mine")
+        toll = "{ how := .twice, foe := true, deals := true }"
+        return ([f"{{ f := {f}, others := true, ward := {{ toll := some {toll} }} }}"], [],
+                f"自己场上同名卡以外的表侧表示的 `{f}` 怪兽给与对方的战斗伤害变成 2 倍")
+    if m := re.fullmatch(TOLL_LEAP, sent):
+        k = "directAttack := true"
+        if m["if"] in TOLL_IF:
+            c, zh = TOLL_IF[m["if"]]
+            k = f"directIf := some {c}"
+            KEYWORD_ZH_DYN[k] = zh + "这张卡可以直接攻击"
+        else:
+            KEYWORD_ZH_DYN[k] = "直接攻击"
+        return ([me("", f"how := {'.half' if m['half'] else '.orig'}, foe := true, deals := true, on := .leap")], [k],
+                f"用这个效果直接攻击的场合，给与对方的战斗伤害变成{'一半' if m['half'] else '这张卡的原本攻击力的数值'}")
+    return None
+
+
 def ward_of(sent: str, name: str) -> tuple[list[str], list[str], str] | None:
     """The `Shield`s (as Lean records), the other `MonsterSpec` fields and the Chinese of a sentence of WARD_RE,
-    WARD_SCREEN_RE, WARD_POS_RE or DRILL_RE of the card `name`."""
-    if r := drill_of(sent):
+    WARD_SCREEN_RE, WARD_POS_RE, DRILL_RE or `toll_of` of the card `name`."""
+    if r := drill_of(sent) or toll_of(sent, name):
         return r
     if sent == GEMINI_WARD:
         w, zh = ward_rec(by="card effects")
@@ -10133,7 +10303,7 @@ def wards_of(c: dict, text: str) -> tuple[list[str], str]:
     """The `MonsterSpec` fields of the protection sentences of `text` (`ward_of`; one `shields := [...]` for all of
     them) and the rest of the text; or nothing and `text`."""
     text = re.sub(r"\s+(?=● While in )", " ", text)
-    for pat, to in DRILL_SAME:
+    for pat, to in DRILL_SAME + TOLL_SAME:
         text = re.sub(pat, to, text)
     shields, more, zh, rest = [], [], [], []
     for x in sentences(text):
@@ -10150,7 +10320,9 @@ def wards_of(c: dict, text: str) -> tuple[list[str], str]:
     k = f"shields := [{', '.join(shields)}]"
     KEYWORD_ZH_DYN[k] = "；".join(zh)
     for x in more:  # the same words as SCREEN_MORE for the same field
-        f = re.fullmatch(r"screen := some \(\.unlike (.+)\)", x)[1]
+        if not (f := re.fullmatch(r"screen := some \(\.unlike (.+)\)", x)):
+            continue
+        f = f[1]
         KEYWORD_ZH_DYN[x] = f"对方不能选择同名卡以外的表侧表示的{'' if f == '{}' else f' `{f}` '}怪兽作为攻击对象"
     return [k] + more, " ".join(rest)
 
@@ -10458,13 +10630,18 @@ SCREEN_MORE = [
     (rf"While you control another {SCREEN_WHO}monster, monsters cannot attack this card\.",
      lambda m: (f"(.self {boost_filter(m['who'])})",
                 f"自己场上有这张卡以外的表侧表示的{who_zh(m['who'])}怪兽存在的场合，对方不能选择这张卡作为攻击对象")),
+    # Emissary of the Oasis: `c:IsFaceup() and c:IsType(TYPE_NORMAL) and c:IsLevelBelow(3)`
+    (r"While a face-up Level (?P<lv>\d+) or lower Normal Monster is on your side of the field, your opponent cannot "
+     r"select this card as an attack target\.",
+     lambda m: (f"(.self {{ type := some .normal, maxLevel := {m['lv']} }})",
+                f"自己场上有表侧表示的 {m['lv']} 星以下的通常怪兽存在的场合，对方不能选择这张卡作为攻击对象")),
     (r"Your opponent cannot select this card as an attack target\.",
      lambda m: ("(.cond { count := 0 })", "对方不能选择这张卡作为攻击对象")),
     (r"Your opponent cannot select this card as an attack target while they control any Spell/Trap Cards\.",
      lambda m: ("(.cond { filter := { sort := .spellTrap }, faceDown := true, foe := true })",
                 "对方场上有魔法·陷阱卡存在的场合，对方不能选择这张卡作为攻击对象")),
-    (rf"While you control another face-up {SCREEN_WHO}monster, your opponent cannot select this card as an attack "
-     r"target\.|This card cannot be attacked if there is another " + SCREEN_WHO.replace("who", "whom")
+    (rf"While you control another face-up {SCREEN_WHO}monster(?:\(s\))?, your opponent cannot select this card as an "
+     r"attack target\.|This card cannot be attacked if there is another " + SCREEN_WHO.replace("who", "whom")
      + r"monster on your side of the field\.",
      lambda m: (f"(.self {boost_filter(m['who'] or m['whom'])})",
                 f"自己场上有这张卡以外的表侧表示的{who_zh(m['who'] or m['whom'])}怪兽存在的场合，"
@@ -13764,6 +13941,7 @@ ATTACK_DOES = [
 AIMED = (r"(?P<once>Once per turn, )?(?:[Ww]hen|[Ii]f) this "
          r"(?P<pos>face-up Attack Position |Attack Position |face-up )?"
          r"card (?:you control )?is (?:targeted for an attack: |selected as an attack target, )")
+DETACH_IT = r"detach \d Xyz Material from this card"
 AIMED_DOES = [
     # Krebons (the cost: `Watch.cost`)
     (r"[Nn]egate the attack\.", ".negateAttack"),
@@ -13773,6 +13951,10 @@ AIMED_DOES = [
     # Performapal Skeeter Skimmer: `Duel.NegateAttack()` only if the position was changed
     (r"[Cc]hange this card to face-up Defense Position, and if you do, negate that attack\.",
      ".selfPos { atk := true } true"),
+    # Chronomaly Crystal Chrononaut: EFFECT_FLAG_CANNOT_DISABLE, if it is still face-up
+    (r"this turn, this card cannot be destroyed by battle or by card effects, also your opponent takes any Battle "
+     r"Damage you would have taken from battles involving this card\.",
+     f".relief {{ me := some {{ battle := true, destroy := true, toll := some {MIRROR_ME} }} }}"),
     # Cyber Larva: EFFECT_AVOID_BATTLE_DAMAGE for its controller until the End Phase
     (r"[Yy]ou take no battle damage for the rest of this turn\.", ".relief { avoid := true }"),
     (r"[Dd]raw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
@@ -13793,10 +13975,22 @@ AIMED_DOES = [
 # Number 39: Utopia: a mandatory EVENT_BE_BATTLE_TARGET trigger, `Duel.GetAttackTarget()==c and c:GetOverlayCount()==0`
 # (`TrigCond.bare`)
 BARE_TARGET = "If this card is targeted for an attack, while it has no material: Destroy this card."
+# The battle damage that its controller took in a battle of this card (`FieldWhen.hurt`), mandatory. Boycotton:
+# EVENT_DAMAGE with REASON_BATTLE, `not c:IsStatus(STATUS_BATTLE_DESTROYED)`; Number 54: Lion Heart:
+# EVENT_BATTLE_DAMAGE, `c:IsRelateToBattle()`, `ev` is the damage (`TrigEffect.hurtBurn`)
+HURT_WATCH = {
+    "If this card battles, is not destroyed, and you took damage from that battle: Return this card to the hand.":
+        {"when": "(.hurt (some true))", "effect": ".gainLP 0", "flags": set(), "lure": None,
+         "follow": "{ next := .fx (.bounce { spellTraps := false }) .me }"},
+    "If you take battle damage from battles involving this card: Inflict damage to your opponent equal to the battle "
+    "damage you took.": {"when": "(.hurt (some false))", "effect": ".hurtBurn", "flags": set(), "lure": None},
+}
 
 
 def aimed_match(x: str) -> dict | None:
     """The `Watch` (as a dict) of the sentence `x` if it is "When this card is targeted for an attack: ...", or None."""
+    if x in HURT_WATCH:
+        return {k: set(v) if k == "flags" else v for k, v in HURT_WATCH[x].items()}
     if x == BARE_TARGET:
         return {"when": ".targeted", "effect": ".gainLP 0", "flags": set(), "lure": None, "cond": ".bare",
                 "condZh": "这张卡没有超量素材", "follow": "{ next := .fx (.destroyMonster { faceDown := true }) .me }"}
@@ -13804,6 +13998,9 @@ def aimed_match(x: str) -> dict | None:
     if not m:
         return None
     body = x[m.end():]
+    if (d := re.fullmatch(rf"You can (?P<pay>{DETACH_IT}); (?P<rest>.+)", body)) and \
+            (w := aimed_match(m[0] + "You can " + d["rest"])) and not w["lure"]:
+        return dict(w, cost=match_template(IGN_PAYS, d["pay"]), flags=w["flags"] | {"canMiss"})
     # "you can <cost> to negate the attack" (EVENT_BE_BATTLE_TARGET, EFFECT_TYPE_TRIGGER_O without EFFECT_FLAG_DELAY):
     # The Fabled Rubyruda, X-Saber Galahad
     if (d := re.fullmatch(r"you can (?P<pay>.+) to negate the attack\.", body)) and not m["once"] \
@@ -15435,6 +15632,9 @@ def burial_of(c: dict, text: str) -> tuple[str, dict | None]:
             b["once"] = True
             after = after[1:]
         rest = " ".join(sents[:i] + after)
+        if f'You can only use each of the following effects of "{en}" once per turn.' in sents[:i]:
+            # Azamina Ilia Silvia: this effect is one of "the following effects"
+            b["once"] = True
         if ends:
             if b.get("once") or not rest:
                 return text, None
@@ -17435,6 +17635,9 @@ def worn_flux(**d) -> str:
 
 
 EQUIP_SAYS = [
+    # Rod of the Mind's Eye: EFFECT_CHANGE_BATTLE_DAMAGE of EFFECT_TYPE_EQUIP, `aux.ChangeBattleDamage(1,1000)`
+    (r"If a monster equipped with this card inflicts Battle Damage to your opponent, the damage becomes (\d+) points\.",
+     lambda m: [f".ward {{}} {{ toll := some {{ how := .fixed {m[1]}, foe := true, deals := true }} }}"]),
     (rf"{WORN} gains (\d+) ATK(/DEF| and DEF)?\.",
      lambda m: [stats(int(m[1]), 0, int(m[1]) if m[2] else 0, 0)]),
     (rf"{WORN} gains (\d+) ATK and loses (\d+) DEF\.", lambda m: [stats(int(m[1]), 0, 0, int(m[2]))]),
@@ -17954,6 +18157,7 @@ def lean_quick(q: dict) -> str:
             + (f', cost := {q["cost"]}' if q["cost"] != ".none" else "")
             + "".join(f", {k} := true" for k in QUICK_FLAGS if q.get(k))
             + (f', fight := some {q["fight"]}' if q.get("fight") else "") + follow_field(q)
+            + (f', boxing := some {q["boxing"]}' if q.get("boxing") else "")
             + (q["ifs"][1].replace(", ifControl", ", ifs", 1) if q.get("ifs") else "") + mat_field(q)
             + meter_field(q) + " }")
 
@@ -18399,6 +18603,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          once_zh(q), "、".join([x for x in [mat_zh(q)] if x]
                              + [x for k, x in QUICK_FLAGS.items() if x and q.get(k)]
                              + [x for x in [FIGHT_ZH.get(q.get("fight"))] if x]
+                             + ([f"自己的 `{q['boxing']}` 怪兽和对方怪兽战斗的战斗步骤，1 次战斗 1 次"]
+                                if q.get("boxing") else [])
                              + ([cond_zh(q["ifs"])] if q.get("ifs") else [])))
         for c, q in quicks + extra_quicks])
     def code(x) -> str:

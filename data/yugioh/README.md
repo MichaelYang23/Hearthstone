@@ -448,6 +448,14 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「for that battle, monsters cannot be destroyed by battle, also you take no battle damage」（海晶少女 石狗公）是 `Fight.truce`。
 「Destroy all monsters on the field, except Attack Position Normal Monsters」（正义雷破）是 `Sweep.keep`；「inflict damage to your opponent equal to the attacking monster's DEF」（波动障壁）是 `Smite.dfn`，「and if you do」「Then」是 `Follow`。
 
+战斗伤害的变化（都是 `Toll`，数值的种类是 `TollHow`；怪兽自己的、给别的怪兽的写在保护 `Ward.toll` 里，魔法·陷阱卡的是 `Aura.toll`，这回合的是 `Relief.turn`，只在这次战斗的是 `Relief.now`）：
+「Your opponent takes any battle damage you would have taken from battles involving this card instead.」（亚马逊剑士）、「your opponent takes the Battle Damage you would have taken from this battle」（次元壁）是 `mirror`，`mine` 为真；「You take any battle damage your opponent would have taken」（拒绝棉羊）也是 `mirror`，`foe` 为真。
+「Double any battle damage your opponent takes when they attack this monster.」（阿兹特克石像）、「double any Battle Damage to the controller of the attacking monster」（断层地带）、「inflicts by attacking your opponent's Life Points directly is doubled」（军队食人鱼）是 `twice`，哪些战斗算写在 `TollOn` 里；「this card inflicts」「your "Azamina" monsters … inflicts」是 `deals`。
+「is halved」（半伤不破、威风妖怪音波、No.72、No.73）是 `half`；「when it does so using this effect」（No.28、假面英雄 暗鬼）是 `leap`：对方场上有怪兽、只靠这一个效果直接攻击时才有。
+「the battle damage inflicted to your opponent is the original ATK of this card」（潜艇机人、音速射手）是 `orig`；「becomes 1000」（心眼之矛、心眼之祭殿）是 `fixed`；「becomes 0」（天空的圣域、绿洲的使者）是 `zero`。
+「If you control no other monsters, this card can attack directly」是 `DirectCond.alone`，「If there are no cards in your opponent's Spell & Trap Zone」是 `DirectCond.foeBare`（不算场地区域）。
+「during the Battle Step, if your "Battlin' Boxer" monster battles an opponent's monster」（No.105）是 `QuickAbility.boxing`，处理是 `FoeDo.duel`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；
