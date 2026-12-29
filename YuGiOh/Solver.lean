@@ -2641,10 +2641,14 @@ theorem State.graveRef_mem_choices {ts : State} {who : Side} {c : Card} {g : Gra
   unfold State.graveRef at hrf
   split at hrf
   · split at hrf
-    · rename_i ht
-      obtain rfl := Option.isNone_iff_eq_none.1 ht
-      exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
-    · contradiction
+    · split at hrf
+      · exact State.target_mem_choices hr hrf
+      · contradiction
+    · split at hrf
+      · rename_i ht
+        obtain rfl := Option.isNone_iff_eq_none.1 ht
+        exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+      · contradiction
   · exact State.target_mem_choices hr hrf
 
 /-- 墓地的效果的发动都在 `State.graveActs` 里 -/

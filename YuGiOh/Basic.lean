@@ -532,6 +532,8 @@ structure MonsterFilter where
   noToken : Bool := false
   /-- 只限特殊召唤的怪兽、从额外卡组特殊召唤的怪兽。特殊飓风、核成冰人、战友的誓言 -/
   came : Came := .any
+  /-- 只限上级召唤的怪兽（`Monster.advanced`）。牲祭怀抱的爆弹 -/
+  raised : Bool := false
   /-- 不是这个系列的怪兽。废铁搜索鸟（「废铁」怪兽以外） -/
   notSeries : Option String := none
   /-- 以它为对象破坏的效果结算时再看一次：还是表侧表示，等级还在范围里（`MonsterFilter.stillOk`；ygopro 的
@@ -1043,8 +1045,9 @@ inductive Trigger where
   /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
   | free
   /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人。`whose`：谁的怪兽攻击（相对于发动的一方），
-  `none` 是哪一方的都可以。心太炮式、自奏圣乐的起音（`none`） -/
-  | attack (direct : Bool) (whose : Option Side := some .opp)
+  `none` 是哪一方的都可以。心太炮式、自奏圣乐的起音（`none`）。`f`：攻击的怪兽要满足的条件。牲祭怀抱的爆弹
+  （上级召唤的怪兽） -/
+  | attack (direct : Bool) (whose : Option Side := some .opp) (f : Option MonsterFilter := none)
   /-- 自己的满足 `f` 的怪兽被对方怪兽选择为攻击对象时（攻击宣言时，重新选择了攻击对象时；ygopro 的
   `EVENT_BE_BATTLE_TARGET`）。D-反击（「命运英雄」怪兽）、棘之壁（植物族） -/
   | targeted (f : MonsterFilter)
@@ -1569,6 +1572,8 @@ structure Sweep where
   noField : Bool := false
   /-- 「……以外的」：魔法与陷阱区满足这个条件的表侧表示的卡不算（里侧表示的算）。狱火机·莉莉丝 -/
   spare : Option CardFilter := none
+  /-- 「……以外的」怪兽：满足这个条件的怪兽不算。正义雷破（表侧攻击表示的通常怪兽） -/
+  keep : Option MonsterFilter := none
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -1886,6 +1891,9 @@ structure Fight where
   safe : Bool := false
   /-- 那只怪兽要满足 `f` 才能发动（只在发动时看；`{}`：不看）。决斗融合（融合怪兽） -/
   f : MonsterFilter := {}
+  /-- 数值什么都不变，战斗的双方的怪兽都不会被这次战斗破坏，发动的一方不受这次战斗的战斗伤害（`State.truce`）。
+  海晶少女 石狗公 -/
+  truce : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「攻击力变成……」的是哪些怪兽（`SetStat.who`） -/
@@ -2058,6 +2066,8 @@ structure Smite where
   orig : Nat := 0
   /-- 自己回复攻击的怪兽的攻击力的数值（还表侧表示在场上的话）。神圣标枪 -/
   heal : Bool := false
+  /-- 给与对方攻击的怪兽的守备力数值的伤害（还表侧表示在场上的话）。波动障壁 -/
+  dfn : Bool := false
   deriving Repr, DecidableEq
 
 /-- 攻击被无效之后的附加效果 -/
@@ -2746,7 +2756,8 @@ inductive Effect where
   `t.need` 为真时数的地方一张都没有的话不能发动 -/
   | tally (n : Nat) (t : Tally) (gain : Bool := false)
   /-- 破坏这次战斗里和这张卡战斗的对方怪兽（不取对象；发动时记住它，结算时它还在对方场上、表示形式在 `pos` 里、
-  满足 `f` 的话破坏）。只做怪兽在战斗里诱发的效果（`TrigWhen.clash`，`TrigEffect.destroyFoe`）。
+  满足 `f` 的话破坏）。只做怪兽在战斗里诱发的效果（`TrigWhen.clash`，`TrigEffect.destroyFoe`）、被战斗破坏之后的
+  「那只对方怪兽破坏」（武神器-真经津，`State.slayer`）。
   一刀两断侍（只看还在不在：ygopro 的 `IsRelateToBattle`）、忍者头领 佐助、刷拉拉骑士（守备表示）、
   纳米破坏者（表侧表示的 3 星以下）、龙骨鬼（伤害步骤结束时） -/
   | destroyFoe (pos : List Position) (f : MonsterFilter)
@@ -3062,6 +3073,8 @@ inductive Did where
   /-- 自己的卡组少了，而且发动的怪兽是反转召唤的（发动时记下，`Cue.flipped`）。伤炎星-狼武松（「用反转召唤反转的场合」；
   前半句从卡组把卡盖放，ygopro 的 `Duel.SSet(tp,g)~=0`） -/
   | flipped
+  /-- 场上的攻击表示怪兽变少了（变成守备表示；ygopro 的 `Duel.ChangePosition(...)~=0`）。波动障壁 -/
+  | sunk
   deriving Repr, DecidableEq
 
 /-- 前半句做到了的话，对象已经不在场上（`Follow.mate`：发动时看空位、看有没有可以选的怪兽的时候，当作它已经离开） -/
@@ -3598,6 +3611,8 @@ inductive TrigCond where
   | place (n : String)
   /-- 和这张卡战斗的对方怪兽表侧表示，攻击力比这张卡高。漆黑之朱姆沃尔特 -/
   | outgunned
+  /-- 在战斗的这张卡没有超量素材。No.39 希望皇 霍普（被选择为攻击对象时） -/
+  | bare
   deriving Repr, DecidableEq
 
 /-- 诱发条件里要看这次战斗的表示形式的（`TrigCond.beat`、`TrigCond.braced`）成立吗：`me` 是这张卡、`foe` 是战斗破坏的
@@ -4731,9 +4746,10 @@ inductive FieldWhen where
   /-- 自己的满足 `f` 的怪兽攻击宣言，或者被选为攻击对象（`both` 为真的话，直接攻击不算：「自己的怪兽和对方怪兽之间的
   攻击宣言时」）。增援部队（战士族）；V形蛇T301（`both`） -/
   | attack (f : MonsterFilter) (both : Bool := false)
-  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算；`came`：攻击的怪兽是怎么出场的）。
-  拦截恶魔、美西螈绅士；No.39 希望皇 霍普·源望（`any`）；幻变骚灵·拖拽山妪（特殊召唤的怪兽） -/
-  | foeAttack (direct : Bool := false) (any : Bool := false) (came : Came := .any)
+  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击；`any` 为真的话自己的怪兽攻击也算；`came`：攻击的怪兽是怎么出场的；
+  `f`：攻击的怪兽要满足的条件）。拦截恶魔、美西螈绅士；No.39 希望皇 霍普（`any`）；幻变骚灵·拖拽山妪（特殊召唤的怪兽）；
+  幻想之黑魔导师（`any`，魔法师族通常怪兽） -/
+  | foeAttack (direct : Bool := false) (any : Bool := false) (came : Came := .any) (f : Option MonsterFilter := none)
   /-- 自己的满足 `f` 的怪兽攻击宣言（被攻击的不算）。`down` 为真的话，要是向守备表示怪兽（里侧的也算）的攻击宣言；
   `other` 为真的话，不看这张卡自己的攻击宣言（`FieldWhen.own`）。驱动勇士（电子界族）、枪兵恶魔（`down`）、
   机皇兵 神智一型（「机皇」怪兽，`down`、`other`） -/
@@ -4822,7 +4838,8 @@ def Watch.units (w : Watch) : Nat := 1 + (w.effect.units + Follow.unitsOf w.foll
 「武神」怪兽）、英豪使者（自己基本分 500 以下）、休眠龙（自己场上没有连接怪兽）；
 `stay`：这张卡不除外，留在墓地，代价是别的（`cost`）。纹章兽 阿伯康韦龙（除外另一张同名卡）；
 `home`：代价是这张卡回到卡组（最下面，和别的「回到卡组洗切」一样），不是除外。遗式的仪水镜；
-`me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`）。神剑-凤凰剑、宝石骑士融合、
+`me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`；把这张卡特殊召唤的话动作里写放到哪一格：
+连接栗子球）。神剑-凤凰剑、宝石骑士融合、
 魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）、炼装融合（洗回卡组，那之后抽 1 张：`Effect.graves`）；
 `share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
 （`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
@@ -5202,6 +5219,13 @@ structure MonsterSpec where
   rise : Option Rise := none
   /-- 在场上看别的卡的诱发效果（`Watch`，`State.watchOk`）：「怪兽召唤成功时」「怪兽被破坏时」…… -/
   watch : Option Watch := none
+  /-- 另一个看别的卡的诱发效果：和 `watch` 一样，各诱发各的（`MonsterSpec.watches`）。No.39 希望皇 霍普（被攻击的时候没有
+  超量素材的话破坏）。两个不能都是「这张卡的这个效果 1 回合 1 次」（`Watch.once`：按怪兽的编号记，分不开） -/
+  also : Option Watch := none
+  /-- 在手卡诱发的效果（`State.palmNotice`、`Watch.palmPend`）：发生了 `when` 的事时，手卡的这张卡诱发，可以发动
+  （`Action.trigger`）。代价（`Watch.cost`）是把这张卡丢弃（`IgnCost.discard`）或者送去墓地（`IgnCost.pick`），条件是这张卡的
+  卡名：选哪一张同名卡都一样。都是选发效果；有几张的话每张都诱发。栗子圆、武神器-五百箇、武神器-真经津 -/
+  palm : Option Watch := none
   /-- 「这张卡被送去墓地的场合」的诱发效果（`Burial`）。传说的白石、影依兽 -/
   burial : Option Burial := none
   /-- 「这张卡被除外的场合」（`Burial.ban`）、「这张卡从场上离开的场合」的诱发效果，和 `burial` 分开的一栏：两个都有的怪兽有
@@ -5929,6 +5953,9 @@ structure Monster where
   jams : List Nat := []
   /-- 这只怪兽通常召唤（盖放）时解放了几只怪兽（`SumWatch.tributes`）。冥界的宝札 -/
   tribs : Nat := 0
+  /-- 是解放怪兽召唤（盖放）的（ygopro 的 `SUMMON_TYPE_ADVANCE`，`MonsterFilter.raised`）：变成里侧表示、二重怪兽再度召唤
+  之后也还是 -/
+  advanced : Bool := false
   /-- 是特殊召唤的话从哪里（`Birth`），`none` 是通常召唤、盖放的。控制权变了也留着；变成里侧表示的话还是特殊召唤的，
   不过不记得从哪里来的了（`Birth.other`；ygopro 的 `summon.type`、`summon.location`）。
   二重怪兽再度召唤之后也还是（ygopro 的 `SUMMON_TYPE_DUAL` 加在上面） -/
@@ -6163,6 +6190,8 @@ inductive Ability where
   | burial
   /-- 「这张卡被除外的场合」「从场上离开的场合」的效果（`Card.exile`；`Burial.key`） -/
   | exile
+  /-- 在手卡诱发的效果（`MonsterSpec.palm`、`Pend.key`） -/
+  | palm
   deriving Repr, DecidableEq
 
 /-- 要把自己特殊召唤的卡：连锁上的一环的（`Link.rise`），诱发了还没有发动的（`Pend.rise`） -/
@@ -6213,7 +6242,8 @@ structure Pend where
   /-- 接着处理的效果（`TrigAbility.follow`、`LeaveFx.follow`） -/
   follow : Option Follow := none
   /-- 「这张卡被送去墓地的场合」「被除外的场合」「从场上离开的场合」的效果（`MonsterSpec.burial`、`Card.exile`）的
-  「1 回合 1 次」记成哪一种（`Burial.key`、`Pend.mark`）；别的效果是 `none` -/
+  「1 回合 1 次」记成哪一种（`Burial.key`、`Pend.mark`）；在手卡诱发的效果（`MonsterSpec.palm`）是 `.palm`；
+  别的效果是 `none` -/
   key : Option Ability := none
   /-- 「1 回合 1 次」按怪兽的编号记，不按卡名（`TrigAbility.each`、`Pend.mark`） -/
   each : Bool := false
@@ -6224,8 +6254,8 @@ structure Pend where
   oath : Oath := {}
   deriving Repr, DecidableEq
 
-/-- 手卡里诱发的效果：排在别的诱发效果后面（`segoc`） -/
-def Pend.inHand (p : Pend) : Bool := p.rise.any (·.place == .hand)
+/-- 手卡里诱发的效果（把自己特殊召唤的，`MonsterSpec.palm`）：排在别的诱发效果后面（`segoc`） -/
+def Pend.inHand (p : Pend) : Bool := p.rise.any (·.place == .hand) || p.key == some .palm
 
 /-- 发动一次用掉多少 `Player.effectsLeft`：效果的（`TrigEffect.units`），把自己特殊召唤的话再加 1 次，
 后半句要再选一次卡、会让局面变大的再加上它的（`Follow.units`），有代价的话（`Pend.cost`）再加 1 次 -/
@@ -6914,7 +6944,11 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            steady := false, hush := none, atkNeed := none, sole := .any, fieldName := none, hold := none,
            sumGag := none,
            trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
-           quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch }
+           quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch,
+           also := if m.gemini then none else m.also }
+
+/-- 场上的怪兽看别的卡的诱发效果（`MonsterSpec.watch`、`MonsterSpec.also`） -/
+def MonsterSpec.watches (m : MonsterSpec) : List Watch := m.watch.toList ++ m.also.toList
 
 /-- 「这张卡被送去墓地的场合」的效果（`MonsterSpec.burial`）。二重怪兽在墓地里是通常怪兽，没有 -/
 def Card.burial (c : Card) : Option Burial :=
@@ -7144,14 +7178,15 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
     | some f => if e.safe && c.alt.all Effect.safe then some f else none
     | none => none
 
-/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果、「这张卡被送去墓地的场合」的效果
-各发动一次、不从手卡的召唤规则的特殊召唤（`Far.units`）用掉多少 `Player.effectsLeft`，加起来；
+/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果（两个都算）、在手卡诱发的效果、
+「这张卡被送去墓地的场合」的效果各发动一次、不从手卡的召唤规则的特殊召唤（`Far.units`）用掉多少 `Player.effectsLeft`，加起来；
 可以向全部怪兽各作 1 次攻击的多算 1 次（第 3 次以后的攻击用掉的） -/
 def MonsterSpec.units (m : MonsterSpec) : Nat :=
   ((m.trigger.map TrigAbility.units).getD 0) + ((m.ignition.map IgnAbility.units).getD 0) +
     ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0) +
     ((m.watch.map Watch.units).getD 0) + (if m.attackAll then 1 else 0) + ((m.burial.map Burial.units).getD 0) +
-    ((m.exile.map Burial.units).getD 0) + ((m.far.map Far.units).getD 0)
+    ((m.exile.map Burial.units).getD 0) + ((m.far.map Far.units).getD 0) + ((m.also.map Watch.units).getD 0) +
+    ((m.palm.map Watch.units).getD 0)
 
 /-- 从 `o`（手卡、卡组、墓地、额外卡组）的召唤规则的特殊召唤：手卡的是 `MonsterSpec.proc`，别的是 `MonsterSpec.far` -/
 def MonsterSpec.procAt (m : MonsterSpec) : Birth → Option Proc

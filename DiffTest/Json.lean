@@ -208,9 +208,11 @@ def ignCostKind (s : State) (i : Nat) : String :=
 def quickCostKind (s : State) (i : Nat) : String :=
   (((s.player s.priority).monsters[i]?.bind (·.spec.quick)).map fun q => costKind q.cost).getD "none"
 
-/-- 诱发的效果里第 `k` 个的代价是哪一种（`costKind`；`"leave"` 是把墓地的这张卡自己除外，`Pend.leaves`：ygopro 不问选哪一张） -/
+/-- 诱发的效果里第 `k` 个的代价是哪一种（`costKind`；`"leave"` 是把墓地的这张卡自己除外，`Pend.leaves`，
+`"palm"` 是把手卡的这张卡自己丢弃、送去墓地，`MonsterSpec.palm`：ygopro 不问选哪一张） -/
 def trigCostKind (s : State) (k : Nat) : String :=
-  (s.pending[k]?.map fun q => if q.leaves then "leave" else costKind q.cost).getD "none"
+  (s.pending[k]?.map fun q => if q.key == some .palm then "palm" else if q.leaves then "leave" else
+    costKind q.cost).getD "none"
 
 /-- 召唤规则的特殊召唤 `o` 的第 `i` 张卡要把自己场上的怪兽全部作为代价（`PickCost.all`）吗：ygopro 不问选哪些 -/
 def procTakesAll (s : State) (i : Nat) (o : Birth) : Bool :=
@@ -378,7 +380,7 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 `"sentNames"`（`sentSTs`）；代价是除外墓地的卡（`Cost.banishGY`）的话
 加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果、墓地的效果、
 场上的魔法陷阱卡自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`，
-墓地的效果另外加上这张卡是不是留在墓地 `"stays"`（`GraveFx.stay`）；
+墓地的效果另外加上这张卡是不是留在墓地 `"stays"`（`GraveFx.stay`）、是不是把这张卡自己特殊召唤 `"itself"`（`GraveFx.me`、`Effect.raises`）；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
 （`Target.split`）；代价是从手卡、场上、卡组里选的（`Cost.pick`）的话加上选的卡 `"pick"` 和怎么支付 `"pickHow"`（`pickOf`） -/
 def Action.toJsonWith (s : State) (a : Action) : Json :=
@@ -424,8 +426,9 @@ def Action.toJsonWith (s : State) (a : Action) : Json :=
       (js ((s.pending[k]?.map s.seat).getD 0))
   | .activateGrave i _ _ =>
     let g := ((s.player s.priority).grave[i]?).bind Card.graveAbility
-    ((Action.toJson a).setObjVal! "costKind" (js ((g.map fun g => payKind g.cost).getD "none"))).setObjVal! "stays"
-      (js ((g.map GraveFx.stay).getD false))
+    (((Action.toJson a).setObjVal! "costKind" (js ((g.map fun g => payKind g.cost).getD "none"))).setObjVal! "stays"
+      (js ((g.map GraveFx.stay).getD false))).setObjVal! "itself"
+      (js ((g.map fun g => g.me && g.effect.raises).getD false))
   | .activateField i k t d =>
     let j := (Action.toJson a).setObjVal! "costKind" (js (fieldCostKind s i k))
     let j := j.setObjVal! "effects" (js ((((s.player s.priority).spellTraps[i]?).map fun c =>
@@ -518,7 +521,8 @@ def Link.toJson (s : State) (l : Link) : Json :=
       | none => Json.null)]
 
 def Pend.toJson (p : Pend) : Json :=
-  Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional), ("hand", js p.inHand)]
+  Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional), ("hand", js p.inHand),
+    ("mon", js p.mon)]
 
 /-- 现在行动的一方的合法动作：求解器的候选动作里 `State.step` 成功的那些（求解器的完备性保证这就是全部） -/
 def legal (s : State) : List Action := s.candidates.filter fun a => (s.step a).isSome

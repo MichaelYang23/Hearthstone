@@ -1126,7 +1126,8 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
      | none => true) && f.notType.all (fun k => !m.isType k) && !f.notNames.contains m.call &&
     (!f.noMats || m.xyzMats.isEmpty) && (!f.mats || !m.xyzMats.isEmpty) &&
     ((!f.noFx || m.isType .normal || m.spec.plain) && (!f.fx || m.active)) &&
-    ((!f.noToken || !m.token) && f.came.ok m.sp && !f.notSeries.any m.series.contains) &&
+    ((!f.noToken || !m.token) && (f.came.ok m.sp && (!f.raised || m.advanced)) &&
+      !f.notSeries.any m.series.contains) &&
     (f.maxRank.all (fun n => decide (m.spec.rank ≤ n)) && decide (f.minRank ≤ m.spec.rank)) &&
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
@@ -1159,10 +1160,12 @@ def Sweep.hits (w : Sweep) (own : Bool) (c : SetCard) : Bool :=
     if c.card.isMonster then w.f.sort == .any || w.f.sort == .spell none || w.f.sort == .spellTrap
     else w.f.matches c.card
 
-/-- `Effect.sweep w` 的范围里有自己（`own`）或者对方的怪兽 `m` 吗：表示形式，怪兽的条件（`Sweep.mon`） -/
+/-- `Effect.sweep w` 的范围里有自己（`own`）或者对方的怪兽 `m` 吗：表示形式，怪兽的条件（`Sweep.mon`），不是
+「……以外的」那种怪兽（`Sweep.keep`） -/
 def Sweep.hitsMonster (w : Sweep) (own : Bool) (m : Monster) : Bool :=
   w.monsters && (if own then w.mine else w.opp) && (if m.faceUp then w.faceUp else w.faceDown) &&
-    w.mon.all (·.matches .mine (if own then .mine else .opp) m)
+    w.mon.all (·.matches .mine (if own then .mine else .opp) m) &&
+    !w.keep.any (·.matches .mine (if own then .mine else .opp) m)
 
 /-- `Effect.sweep w` 结算时破坏自己（`own`）或者对方的怪兽 `m` 吗：在范围里（`Sweep.hitsMonster`），
 「这张卡以外的」（`w.others`）的话不是发动的怪兽自己（这一环记着的 `r`） -/
@@ -3359,6 +3362,16 @@ def State.fighter (s : State) (who : Side) : Option Monster :=
 def State.foe (s : State) (who : Side) : Option Monster :=
   if s.battle.any (·.target.isSome) then s.fighter who.other else none
 
+/-- 刚结束的那次攻击里 `who` 一方的怪兽是和哪只怪兽战斗的：对方一方的怪兽，还在场上的话。`who` 的怪兽被战斗破坏、离场
+以后也知道（`State.lastAttacker`、`State.lastTarget`；ygopro 的 `GetReasonCard`、`IsRelateToBattle`）。武神器-真经津；
+战斗还在进行的话看 `State.foe` -/
+def State.slayer (s : State) (who : Side) : Option Monster :=
+  if s.battle.isSome then none else
+    s.lastTarget.bind fun d =>
+      match who with
+      | .mine => s.opp.monster? d
+      | .opp => s.lastAttacker.bind s.me.monster?
+
 /-- `side` 一方的怪兽 `m` 的攻击力·守备力按 `z` 变化之后的样子（`Effect.setStat`；数值按局面 `s` 算）。
 原本的数值变化（收缩、右手持盾左手持剑）之后，之前「变成……」的数值不再算（ygopro 的 `card::add_effect`：登记
 `EFFECT_SET_BASE_ATTACK_FINAL` 时去掉这只怪兽的 `EFFECT_SET_ATTACK_FINAL`） -/
@@ -3517,14 +3530,21 @@ def Attack.settle (b : Attack) (id : Nat) (atk dfn : Bool) : Attack :=
 /-- 数值从 `a` 变成 `b`、守备力从 `c` 变成 `d` 的修正 -/
 def Mods.diff (a b c d : Nat) : Mods := { atkUp := b - a, atkDown := a - b, defUp := d - c, defDown := c - d }
 
+/-- 这次战斗里双方的怪兽（不受效果影响的除外）都不会被战斗破坏（`Attack.guards`），`who` 不受战斗伤害（`Fight.truce`，
+`x` 是效果的来源） -/
+def State.truce (s : State) (who : Side) (b : Attack) (x : Option Source) : Attack :=
+  let ids : Side → List Nat := fun side => ((s.fighter side).toList.filter fun m => !s.immune x side m).map (·.id)
+  { b.becalm who with guards := b.guards ++ (ids .mine ++ ids .opp) }
+
 /-- 伤害步骤里对战斗的怪兽的效果（`SetWho.fight k`）的结算，`x` 是效果的来源：战斗的怪兽（`k.foe` 的话是对方的）还在场上、
 受这个效果影响的话，`z.atk`、`z.dfn` 的数值变成 `z.val`，再上升 `k.gain`；`k.brief` 的话只在这次伤害计算时（记在
 `Attack.briefs`，`z.ward` 里只有贯穿 `Ward.drill` 也这样），不是的话直到回合结束（「变成……」的话之前的「只在这次伤害计算时」的变化也不再算）；
-`k.safe` 的话不会被这次战斗破坏 -/
+`k.safe` 的话不会被这次战斗破坏；`k.truce` 的话只做 `State.truce` -/
 def State.brawl (s : State) (who : Side) (z : SetStat) (k : Fight) (x : Option Source) : State :=
   let side := if k.foe then who.other else who
   match s.battle, s.brawler side with
   | some b, some m =>
+    if k.truce then { s with battle := some (s.truce who b x) } else
     -- 伤害步骤之前（攻击宣言时：连接栗子球、驱动勇士）的话那只怪兽还要是表侧表示；上升和它战斗的怪兽的攻击力的话，
     -- 那只怪兽也要（决斗融合、反射光子流）
     if s.immune x side m || (b.step == .declared && !((s.fighter side).any (·.faceUp) &&
@@ -3718,7 +3738,7 @@ def State.burnIf (s : State) (side : Side) (q : Option (CardFilter × Nat)) (cs 
 
 /-- 对攻击的怪兽（编号 `a`）和攻击对象（编号 `d`；`Smite.both`）做 `z`（`Effect.smite`）：都还在场上才处理
 （`Smite.live` 的话攻击的怪兽还要能继续攻击、攻击对象是表侧表示）；破坏，然后给与对方伤害（破坏和伤害算同时发生：
-ygopro 的脚本里没有 `Duel.BreakEffect`），或者回复攻击的怪兽的攻击力 -/
+ygopro 的脚本里没有 `Duel.BreakEffect`；`Smite.dfn` 是攻击的怪兽的守备力的数值），或者回复攻击的怪兽的攻击力 -/
 def State.smite (s : State) (who : Side) (z : Smite) (a : Nat) (d : Option Nat) (x : Option Source) : State :=
   match s.findMon a with
   | some (side, m) =>
@@ -3726,7 +3746,8 @@ def State.smite (s : State) (who : Side) (z : Smite) (a : Nat) (d : Option Nat) 
         (!z.live || (s.attackable side m && s.battle.any fun b => b.attacker == a && !b.stopped)) then
       let hit := fun (y : Monster) => z.kill && (y.id == a || d == some y.id)
       let t := (s.removeMonsters who (s.breaks x who hit)).removeMonsters who.other (s.breaks x who.other hit)
-      let n := z.burn + if z.orig != 0 && (t.findMon a).isNone then m.spec.atk / z.orig else 0
+      let n := z.burn + (if z.orig != 0 && (t.findMon a).isNone then m.spec.atk / z.orig else 0) +
+        if z.dfn && m.faceUp then s.defOf side m else 0
       let u := t.modifyPlayer who.other (·.damage (t.takes who.other n))
       if z.heal && m.faceUp then u.modifyPlayer who (·.heal (s.atkOf side m)) else u
     else s
@@ -5666,6 +5687,9 @@ def State.deckSize (s : State) : Nat :=
 def State.fieldSize (s : State) : Nat :=
   s.me.monsters.length + s.me.spellTraps.length + (s.opp.monsters.length + s.opp.spellTraps.length)
 
+/-- 双方场上一共几只攻击表示的怪兽（`Did.sunk`） -/
+def State.upright (s : State) : Nat := (s.me.monsters ++ s.opp.monsters).countP (·.pos == .attack)
+
 /-- 前半句做到了吗（`s` 是这一环处理之前的局面，`t` 是前半句处理之后的） -/
 def Did.ok (d : Did) (s t : State) (l : Link) : Bool :=
   match d with
@@ -5685,6 +5709,7 @@ def Did.ok (d : Did) (s t : State) (l : Link) : Bool :=
   | .stripped => decide (t.matCount < s.matCount)
   | .halted => s.battle.isSome && t.battle.isNone
   | .fewer => decide (t.fieldSize < s.fieldSize)
+  | .sunk => decide (t.upright < s.upright)
   | .shifted => (s.me.monsters ++ s.opp.monsters).any (·.pos != .attack)
   | .still => l.aimed.any fun id => (t.findMon id).any (·.2.faceUp)
   | .handed => l.aimed.any fun id => (s.findMon id).all (fun p => !p.2.token && p.2.spec.extra.isNone) &&
@@ -5896,8 +5921,9 @@ def FieldWhen.sees (t : FieldWhen) (s : State) (who : Side) (h : Happening) : Bo
   | .fought f, .fought ms => ms.any fun x => x.1 == who && f.matches who x.1 x.2
   | .attack f both, .attack ms =>
     (!both || decide (2 ≤ ms.length)) && ms.any fun x => x.1 == who && f.matches who x.1 x.2
-  | .foeAttack direct any came, .attack ms => (any || who == .opp) && (!direct || ms.length == 1) &&
-      (came == .any || ms.any fun x => x.1 == .mine && came.ok x.2.sp)
+  | .foeAttack direct any came f, .attack ms => (any || who == .opp) && (!direct || ms.length == 1) &&
+      (came == .any || ms.any fun x => x.1 == .mine && came.ok x.2.sp) &&
+      f.all fun f => ms.head?.any fun x => f.matches who x.1 x.2
   | .declares f down _, .attack ms => (ms.head?.any fun x => x.1 == who && f.matches who x.1 x.2) &&
       (!down || ms[1]?.any (·.2.pos != .attack))
   | .attacks direct, .attack ms => who == .mine && direct.all (· == (ms.length == 1))
@@ -6003,6 +6029,7 @@ def State.trigCond (s : State) (who : Side) : TrigCond → Bool
     match s.foe who, s.fighter who with
     | some d, some m => d.faceUp && decide (s.atkOf who m < s.atkOf who.other d)
     | _, _ => false
+  | .bare => (s.fighter who).any (·.xyzMats.isEmpty)
   -- 只在诱发时看（`TrigCond.posed`）
   | .beat _ | .braced => true
 
@@ -6077,12 +6104,10 @@ def State.fieldNotices (s : State) (who : Side) (h : Happening) : List Pend :=
     (c.card.fieldTrig.zipIdx c.card.fieldFx.length).filterMap fun x =>
       if s.fieldTrigOk who c x.2 x.1 h then some (x.1.pend who c x.2 h) else none
 
-/-- `h` 发生时 `who` 场上的怪兽看别的卡的诱发效果（`State.watchOk`、`Watch.pend`） -/
+/-- `h` 发生时 `who` 场上的怪兽看别的卡的诱发效果（`MonsterSpec.watches`、`State.watchOk`、`Watch.pend`） -/
 def State.watchNotices (s : State) (who : Side) (h : Happening) : List Pend :=
-  (s.player who).monsters.filterMap fun m =>
-    match m.spec.watch with
-    | some w => if s.watchOk who m w h then some (w.pend who m h) else none
-    | none => none
+  (s.player who).monsters.flatMap fun m =>
+    m.spec.watches.filterMap fun w => if s.watchOk who m w h then some (w.pend who m h) else none
 
 /-- `h` 发生之前卡 `c` 已经在 `who` 的墓地 `grave` 里了吗：刚离场送去墓地的不算（里面这样的卡比这次送去的多） -/
 def Happening.earlier (h : Happening) (who : Side) (grave : List Card) (c : Card) : Bool :=
@@ -6153,12 +6178,38 @@ def State.graveNotice (s : State) (who : Side) (h : Happening) (c : Card) : Opti
   | some g => g.on.bind fun w => if s.graveOn who h c g w then some (g.pend w who h c) else none
   | none => none
 
-/-- `h` 发生时 `who` 的手卡和墓地里诱发的效果：把自己特殊召唤的，在墓地诱发的（`GraveFx.on`）。有几张一样的卡的话只算一张
-（简化：手卡的每条连锁本来就只能用一个，`State.riseGone`；墓地里的 ygopro 每张都可以发动） -/
+/-- 卡 `c` 在手卡诱发的效果（`MonsterSpec.palm`） -/
+def Card.palm (c : Card) : Option Watch :=
+  match c.kind with
+  | .monster spec => spec.palm
+  | _ => none
+
+/-- `who` 的手卡的卡 `c` 在手卡诱发的效果 `w`（`Card.palm`）在 `h` 发生时诱发吗：时点对（`FieldWhen.sees`），没有错过时点，
+「这个卡名的这个效果 1 回合只能使用 1 次」还没有用过，不在伤害步骤里（`Watch.damage` 的除外），条件（`Watch.cond`）成立 -/
+def State.palmOn (s : State) (who : Side) (h : Happening) (c : Card) (w : Watch) : Bool :=
+  (w.when.sees s who h && !(w.canMiss && h.missed)) &&
+    !(w.nameOnce && s.used.contains (who, c.name, .palm)) && (w.damage || !s.inDamage) && s.trigCond who w.cond
+
+/-- `who` 的手卡的卡 `c` 在手卡诱发的效果 `w` 在 `h` 发生时诱发了（`Pend.key` 是 `.palm`） -/
+def Watch.palmPend (w : Watch) (who : Side) (h : Happening) (c : Card) : Pend :=
+  let p : Pend := { who, name := c.name, effect := w.effect, optional := true, once := w.nameOnce, canMiss := w.canMiss,
+                    key := some .palm, follow := w.follow, cost := w.cost, cond := w.cond, onSpecial := h.isSpecial }
+  match h with
+  | .damage _ _ n => p.withHurt n
+  | _ => p
+
+/-- `who` 的手卡的卡 `c` 在 `h` 发生时在手卡诱发的效果（`State.palmOn`、`Watch.palmPend`） -/
+def State.palmNotice (s : State) (who : Side) (h : Happening) (c : Card) : Option Pend :=
+  c.palm.bind fun w => if s.palmOn who h c w then some (w.palmPend who h c) else none
+
+/-- `h` 发生时 `who` 的手卡和墓地里诱发的效果：把自己特殊召唤的，在墓地诱发的（`GraveFx.on`），在手卡诱发的
+（`MonsterSpec.palm`）。前两种有几张一样的卡的话只算一张（简化：手卡的每条连锁本来就只能用一个，`State.riseGone`；
+墓地里的 ygopro 每张都可以发动）；在手卡诱发的每张都可以发动 -/
 def State.riseNotices (s : State) (who : Side) (h : Happening) : List Pend :=
   ((s.player who).hand.filterMap (s.riseNotice who false h)).eraseDups ++
-    (((s.player who).grave.filterMap (s.riseNotice who true h)).eraseDups ++
-      ((s.player who).grave.filterMap (s.graveNotice who h)).eraseDups)
+    ((((s.player who).grave.filterMap (s.riseNotice who true h)).eraseDups ++
+      ((s.player who).grave.filterMap (s.graveNotice who h)).eraseDups) ++
+        (s.player who).hand.filterMap (s.palmNotice who h))
 
 /-- 卡 `x` 去的地方对吗：「送去墓地」（`Burial.grave`），「被除外」（`Burial.ban`），「从场上离开」（`Burial.away`），
 「表侧表示的这张卡」「里侧守备表示的这张卡」（`Burial.up`、`Burial.down`），「从卡组加入手卡」（`Burial.hand`） -/
@@ -6179,16 +6230,17 @@ def State.burialOk (s : State) (b : Burial) («by» : Option Side) (x : Fell) : 
 /-- 卡 `c` 没有「被送去墓地的场合」「被除外的场合」「从场上离开的场合」的效果（`Card.burials`） -/
 def Card.inert (c : Card) : Bool := c.burial.isNone && c.exile.isNone
 
-/-- 手卡、墓地里的卡 `c` 把自己特殊召唤的诱发效果、在墓地诱发的效果看「卡被送去墓地时」「卡被除外时」（`FieldWhen.sent`） -/
+/-- 手卡、墓地里的卡 `c` 把自己特殊召唤的诱发效果、在墓地诱发的效果、在手卡诱发的效果看「卡被送去墓地时」「卡被除外时」
+（`FieldWhen.sent`） -/
 def Card.eyes (c : Card) : Bool :=
   (match c.kind with
   | .monster m => m.rise.any fun r => r.on.any (·.when.isSent)
-  | _ => false) || c.graveTrig.any (·.when.isSent)
+  | _ => false) || (c.graveTrig.any (·.when.isSent) || c.palm.any (·.when.isSent))
 
 /-- 有看「卡被送去墓地时」「卡被除外时」（`FieldWhen.sent`）的卡：场上的魔法陷阱卡、怪兽，手卡、墓地的卡（`Card.eyes`） -/
 def State.watched (s : State) : Bool :=
   [s.me, s.opp].any fun p => p.spellTraps.any (·.card.fieldTrig.any (·.when.isSent)) ||
-    p.monsters.any (·.spec.watch.any (·.when.isSent)) || (p.hand.any Card.eyes || p.grave.any Card.eyes)
+    p.monsters.any (·.spec.watches.any (·.when.isSent)) || (p.hand.any Card.eyes || p.grave.any Card.eyes)
 
 /-- 双方的墓地、除外的卡、额外卡组里表侧表示的卡里，没有有「这张卡被送去墓地的场合」「被除外的场合」的效果
 （`Card.inert`）的，手卡里没有有「从场上离开的场合」（`Burial.away`）、「从卡组加入手卡的场合」（`Burial.hand`）的效果的，
@@ -7832,12 +7884,13 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
   | .free =>
     s.window != some .damageCalc && s.window != some (.trigger true) && s.window != some .replay &&
       s.window != some .damageStep && s.lostNow.isNone && !s.summoning
-  | .attack direct whose =>
+  | .attack direct whose f =>
     -- 攻击的总是回合玩家的怪兽：「对方怪兽」攻击只有回合玩家的对方能用
     s.window == some .attackDeclared && whose.all (· == who) &&
-      match s.battle with
-      | some b => !direct || b.target.isNone
-      | none => false
+      (match s.battle with
+       | some b => !direct || b.target.isNone
+       | none => false) &&
+      f.all fun f => (s.fighter .mine).any (f.matches who .mine)
   | .targeted f =>
     (s.window == some .attackDeclared || s.window.any (·.isReplayed)) && who == .opp &&
       (s.fighter .opp).any (f.matches .opp .opp)
@@ -8545,7 +8598,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .swarm w, none => if w.opt || s.swarmAny who w then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .destroyFoe _ _, none | .foeDo _, none =>
-    match s.foe who with
+    match s.foe who <|> s.slayer who with
     | some d => some (some (.monster d.id))
     | none => none
   | .banishFoe self, none =>
@@ -9412,11 +9465,24 @@ def Effect.selfRef (e : Effect) (who : Side) (i : Nat) (c : Card) : Ref :=
   | .graves _, .opp => .graves [] [(i, c)]
   | _, _ => .grave who i c
 
+/-- 特殊召唤墓地的怪兽的效果（`Effect.reborn`） -/
+def Effect.raises : Effect → Bool
+  | .reborn .. => true
+  | _ => false
+
+/-- 是 `who` 一方墓地的第 `i` 张卡（放到哪一格都可以）吗 -/
+def Target.lies (who : Side) (i : Nat) : Target → Bool
+  | .grave side j _ => side == who && j == i
+  | _ => false
+
 /-- 墓地的效果 `g` 的对象（支付代价之后的局面 `s` 里）：效果处理的是这张卡自己的话（`GraveFx.me`）不选，就是墓地的最后一张
-（`Player.graveAgain`、`Effect.selfRef`） -/
+（`Player.graveAgain`、`Effect.selfRef`）。「把墓地的这张卡特殊召唤」（连接栗子球）写成 `Effect.reborn`：也只能是最后一张，
+动作里写的是放到哪一格（`Target.lies`） -/
 def State.graveRef (s : State) (who : Side) (c : Card) (g : GraveFx) (t : Option Target) : Option (Option Ref) :=
   if g.me then
-    if t.isNone then some (some (g.effect.selfRef who ((s.player who).grave.length - 1) c)) else none
+    if g.effect.raises then
+      if t.any (·.lies who ((s.player who).grave.length - 1)) then s.refFor who g.effect t else none
+    else if t.isNone then some (some (g.effect.selfRef who ((s.player who).grave.length - 1) c)) else none
   else s.refFor who g.effect t
 
 /-- 有优先权的一方现在能发动墓地的第 `i` 张卡 `c` 的效果 `g`、支付代价 `d` 吗（对象另外看）：
@@ -9621,7 +9687,7 @@ def State.newNormal (s : State) (c : Card) (spec : MonsterSpec) (ts : List Nat) 
       { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
         normalUp := pos == .attack, made := s.madeBy c spec ts,
         proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
-        tribs := (pickIdxs ts s.me.monsters).length })
+        tribs := (pickIdxs ts s.me.monsters).length, advanced := !ts.isEmpty })
 
 /-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`（`State.summonOk`）。
 这回合不能通常召唤、盖放的话（`Player.noNormal`）不能；不能召唤的话（`Player.noSummon`）只能盖放。
@@ -10409,10 +10475,12 @@ def Pend.leaves (q : Pend) : Bool :=
   | _ => false
 
 /-- 诱发的效果 `q` 是哪张卡的（`Link.body`；场上的魔法陷阱卡在 `Pend.base` 里，把自己特殊召唤的卡在 `Pend.rise` 里）：
-场上的怪兽；别的看成墓地里最后的 1 张同名卡（`Pend.leaves` 的话发动之后不在那里了）；墓地里没有的话在别的地方
-（除外状态），没有卡（卡名不知道是哪张） -/
+场上的怪兽；在手卡诱发的（`Pend.key` 是 `.palm`）是手卡的那张卡（作为代价离开手卡）；别的看成墓地里最后的 1 张同名卡
+（`Pend.leaves` 的话发动之后不在那里了）；墓地里没有的话在别的地方（除外状态），没有卡（卡名不知道是哪张） -/
 def State.bodyOf (s : State) (q : Pend) : Option Body :=
   if q.base.isSome || q.rise.isSome then none
+  else if q.key == some .palm then
+    ((s.player q.who).hand.find? (·.name == q.name)).map fun c => { card := c, place := .hand }
   else match q.mon.bind s.findMon, (s.player q.who).grave.reverse.find? (·.name == q.name) with
     | some (_, m), _ => some { card := m.toCard, place := .field, mon := if q.cost.free then none else some m }
     | none, some c => some { card := c, place := .grave, here := !q.leaves }

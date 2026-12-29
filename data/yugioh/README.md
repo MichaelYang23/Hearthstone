@@ -440,6 +440,14 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「Once per Battle Phase, if this card was Normal Summoned this turn (except during the Damage Step)」（高速战士）是诱发即时效果的 `step`、`normal`；「During your Battle Step, if this card battles (Quick Effect)」（灵魂龙）是 `myTurn`、`fight`。
 「Cannot attack unless you control another "Performapal" card.」（娱乐伙伴 槌子巨象）是 `AtkNeed.hold`。
 
+对方怪兽攻击宣言时的效果（时点是 `FieldWhen.foeAttack`，陷阱是 `Trigger.attack`）：
+「When a monster declares an attack」（No.39 希望皇 霍普）双方的都算，「When an opponent's monster declares an attack」只算对方的，「that was Tribute Summoned」（牲祭怀抱的爆弹）是 `Trigger.attack` 的 `f`，里面写 `MonsterFilter.raised`；「on your Normal Monster」（正义雷破）是被攻击的怪兽的条件，用 `Trigger.targeted`。
+「If this card is targeted for an attack, while it has no material: Destroy this card.」是第二个看别的卡的效果 `MonsterSpec.also`，条件 `TrigCond.bare`。
+「You can discard this card」「You can send this card from your hand to the GY」加上场上的时点（栗子圆、武神器-五百箇、武神器-真经津）是在手卡诱发的效果 `MonsterSpec.palm`（`with_palm`），代价写成这张卡的卡名；红莲镜要取对象，照旧是手坑 `handTrap`。
+「You can Tribute 1 Level 1 monster; Special Summon this card」（连接栗子球，在墓地）是 `GraveFx.me`。
+「for that battle, monsters cannot be destroyed by battle, also you take no battle damage」（海晶少女 石狗公）是 `Fight.truce`。
+「Destroy all monsters on the field, except Attack Position Normal Monsters」（正义雷破）是 `Sweep.keep`；「inflict damage to your opponent equal to the attacking monster's DEF」（波动障壁）是 `Smite.dfn`，「and if you do」「Then」是 `Follow`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

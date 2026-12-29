@@ -1407,6 +1407,8 @@ theorem State.ZonesOk.brawl {s : State} {who : Side} {z : SetStat} {k : Fight} {
   generalize (if k.foe = true then who.other else who) = side
   split
   · split
+    · exact State.ZonesOk.players h rfl rfl
+    split
     · exact h
     · split
       · exact State.ZonesOk.players h rfl rfl

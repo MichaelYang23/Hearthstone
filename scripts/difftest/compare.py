@@ -1658,13 +1658,26 @@ class Run:
             self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
             hand_after = [n for i, n in enumerate(hand_after) if i not in a["discard"]]
             grave_after[side] += gone
+        if a.get("itself") and (a["target"] or {}) != {**(a["target"] or {}), "kind": "grave", "side": side,
+                                                       "idx": len(grave_after[side]) - 1}:
+            # `GraveFx.me`: ygopro asks for no target, the Lean target must be the card itself (after the cost)
+            raise Desync("the effect Special Summons the card itself, the Lean action names another card")
         self.no_tributes = k in ("summon", "set") and not a["tributes"]
         if k in ("summon", "set") and a["tributes"]:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
         # the cost (`IgnCost`) of an ignition effect, a quick effect or a trigger effect (`Pend.cost`) of a monster
         paid = a["tributes"] if k == "ignite" else a["mats"] if k == "quick" else a["cost"] if k == "trigger" else []
         payer = a["payer"] if k == "trigger" else a.get("idx")
-        if paid and a["costKind"] == "pick":
+        if paid and a["costKind"] == "palm":
+            # `MonsterSpec.palm`: the card in the hand discards itself or is sent to the GY, no question (Kuriboo); the
+            # Lean side names the hand card (`Cost.pick`: `pick`)
+            name = s["pending"][a["idx"]]["name"]
+            named = [x["name"] for x in a["pick"]] if a.get("pick") is not None else [hand_after[i] for i in paid]
+            if named != [name]:
+                raise Desync(f"the cost is {name} itself, the Lean action names another card")
+            hand_after.remove(name)
+            grave_after[side].append(name)
+        elif paid and a["costKind"] == "pick":
             # `IgnCost.pick`: cards from the hand, the field or the Deck (Gravi-Crush Dragon, Amores of Prophecy)
             removed = self.pick_cost(a, p, side, hand_after, grave_after)
         elif paid and a["costKind"] in ("discard", "bottom"):
@@ -1721,7 +1734,9 @@ class Run:
                 self.duos = (self.duos if s["chain"] else []) + [list(refs)]
                 # the Link Monster that changes sides or comes back from the GY goes to this zone
                 t = {**t, "zone": next((h["zone"] for h in t["halves"] if h["zone"] != "main"), "main")}
-            if refs or t["kind"] not in ("many", "alt"):
+            # (an effect in the GY that Special Summons the card itself, Linkuriboh: ygopro asks for no target, the Lean
+            # target only says where it goes)
+            if not a.get("itself") and (refs or t["kind"] not in ("many", "alt")):
                 self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
                 if t["kind"] == "mats" and t["to"] is None and len(t["mine"]) + len(t["opp"]) == 1:
                     self.plan[-1]["hosts"] = [self.monster_ref(sd, j % 7, s) for sd in SIDE for j in t[sd]]
@@ -1988,7 +2003,11 @@ class Run:
             code = self.ctx.code(s["pending"][a["idx"]]["name"])
             start = len(self.duel.log)
             if qn == "SELECT_CHAIN" and mine and any(e["code"] == code for e in q["chains"]):
-                self.respond(next(i for i, e in enumerate(q["chains"]) if e["code"] == code))
+                # of two monsters with the same name (two copies of Number 39: Utopia) the one the Lean side names
+                at = self.seq_of(s["pending"][a["idx"]]["mon"])
+                same = [i for i, e in enumerate(q["chains"]) if e["code"] == code]
+                self.respond(next((i for i in same if at and at[1:] == (q["chains"][i]["at"]["loc"],
+                                                                        q["chains"][i]["at"]["seq"])), same[0]))
                 self.to_claim = (code, start)
             elif qn == "SELECT_EFFECTYN" and mine and q["code"] == code:
                 # the activation this answer makes is this action's: a later copy of the same monster (Hero Kid
@@ -2330,6 +2349,8 @@ class Run:
             return f"illegal on both sides ({self.cost_refused})"
         if any(i["refs"] for i in self.plan) and self.q and self.q["name"] in SELECTIONS:
             return "illegal on both sides (ygopro does not offer the card the Lean action names)"
+        if a["kind"] == "extraSummon" and any(i["what"] == "materials" and i["refs"] for i in self.plan):
+            return "illegal on both sides (ygopro takes fewer materials than the Lean action names)"
         if any(i["what"] == "materials (fusion)" and i["refs"] for i in self.plan):
             return "illegal on both sides (ygopro takes fewer Fusion Materials than the Lean action names)"
         if any(i["what"] == "materials (ritual)" and i["refs"] for i in self.plan):
@@ -2396,12 +2417,12 @@ class Run:
                                           for i in self.plan):
             # more Xyz Materials than the cost of the trigger effect (Grenosaurus): ygopro has taken only some of them
             return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
-        if a["kind"] in ("rise", "activateField", "activateGrave", "trigger", "ignite", "quick") and not paid and \
-                a["costKind"] != "none" and \
+        if not paid and (a["kind"] in ("rise", "activateField", "activateGrave", "trigger", "ignite", "quick") and
+                         a["costKind"] != "none" or a.get("tributeCost") and not a.get("sentIds")) and \
                 self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
             # `Action.rise`, `Action.activateField`, `Action.activateGrave`, `Action.trigger`, `Action.ignite` with no
-            # card for its cost (Galaxy Soldier; Number 56: Gold Rat, which detaches one of its two materials):
-            # ygopro asks for the cards
+            # card for its cost (Galaxy Soldier; Number 56: Gold Rat, which detaches one of its two materials), a Spell
+            # or Trap whose cost is a Tribute (Barrier Wave): ygopro asks for the cards
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
         if isinstance(t, dict) and (t.get("kind") == "graves" and not (t["mine"] or t["opp"]) or

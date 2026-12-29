@@ -58,7 +58,7 @@ def State.graveMoves (s : State) : List Action :=
       match c.graveAbility with
       | some g =>
         (g.cost.graveChoices p.hand.length p.grave.length ++ g.cost.picks (p.fromGrave i c g)).flatMap fun d =>
-          (if g.me || !g.effect.targeted then [none]
+          (if g.me && !g.effect.raises || !g.effect.targeted then [none]
             else (s.gravePaid i c g d).targetChoices ++ (s.gravePaid i c g d).multiChoices g.effect).map fun t =>
             Action.activateGrave i t d
       | none => []
@@ -228,9 +228,14 @@ theorem State.activateGrave_moves {s x : State} {i : Nat} {t : Option Target} {d
               unfold State.graveRef at hr
               split at hr
               · split at hr
-                · rename_i hnone
-                  exact List.mem_singleton.2 (Option.isNone_iff_eq_none.1 hnone)
-                · contradiction
+                · rename_i hra
+                  split at hr
+                  · exact List.mem_singleton.2 (Effect.refFor_untargeted (by simpa [hra] using hn) hr)
+                  · contradiction
+                · split at hr
+                  · rename_i hnone
+                    exact List.mem_singleton.2 (Option.isNone_iff_eq_none.1 hnone)
+                  · contradiction
               · rename_i hme
                 exact List.mem_singleton.2 (Effect.refFor_untargeted (by simpa [hme] using hn) hr)
             · exact State.graveRef_mem_choices hrange hr

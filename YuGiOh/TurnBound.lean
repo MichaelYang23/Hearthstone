@@ -2310,6 +2310,11 @@ theorem Monster.stats_pot (m v : Monster) (ws : List Ward) (xs : List (Side × I
 /-- 这次战斗 `who` 一方不受战斗伤害（`Attack.becalm`）：这次攻击留着的预算不变 -/
 theorem Attack.becalm_step (b : Attack) (who : Side) : (b.becalm who).step = b.step := by cases who <;> rfl
 
+/-- 双方的怪兽不会被这次战斗破坏、自己不受战斗伤害（`State.truce`）：战斗进行到哪一步不变 -/
+theorem State.truce_step (s : State) (who : Side) (b : Attack) (x : Option Source) :
+    (s.truce who b x).step = b.step := by
+  cases who <;> rfl
+
 /-- 伤害步骤里对战斗的怪兽的效果（`State.brawl`）：预算不变 -/
 theorem State.brawl_core (s : State) (who : Side) (z : SetStat) (k : Fight) (src : Option Source) :
     (s.brawl who z k src).core = s.core := by
@@ -2319,6 +2324,8 @@ theorem State.brawl_core (s : State) (who : Side) (z : SetStat) (k : Fight) (src
   split
   · rename_i b m hb _
     have hs : s.battleBudget = b.step.weight := by simp only [State.battleBudget, hb]
+    split
+    · simp only [State.core, State.battleBudget, hb, State.truce_step]
     split
     · rfl
     · split
@@ -7831,7 +7838,7 @@ theorem State.newNormal_shape (s : State) (c : Card) (spec : MonsterSpec) (ts : 
     ∃ fa fd ab al db dl o l w eb, s.newNormal c spec ts pos = { Monster.doze
       { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true, normalUp := pos == .attack,
         proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
-        tribs := (pickIdxs ts s.me.monsters).length } with
+        tribs := (pickIdxs ts s.me.monsters).length, advanced := !ts.isEmpty } with
       fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
       made := w, ebbs := eb } := by
   have h1 : ∀ (cs : List Card) (m y : Monster) (b : Bool), y = (if b then spec.matMade.on cs m else m) →
