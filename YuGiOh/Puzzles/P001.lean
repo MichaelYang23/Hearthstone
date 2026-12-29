@@ -1,0 +1,602 @@
+import YuGiOh.Puzzles.Common
+
+/-!
+# 游戏王：用真实卡牌出的残局 1～25
+
+说明见 `YuGiOh/Puzzles.lean`。
+-/
+
+namespace YuGiOh.Puzzles
+
+open YuGiOh RealCards
+
+/-! # 第一部分：对手没有可以响应的卡
+
+第一阶段的六个残局。对手什么都没有，但每个响应窗口里双方仍然要轮流放弃。 -/
+
+/-! ## 残局 1：两次攻击 + 突进
+
+对手 3400 基本分，场上没有怪兽。手卡是隼骑士（1000 攻，可以攻击两次）和突进。
+通常召唤隼骑士，用突进让它的攻击力变成 1700，进入战斗阶段攻击两次，1700 × 2 = 3400。 -/
+
+def puzzle1 : State := State.setup { hand := [hayabusaKnight, rushRecklessly] } { lp := 3400 }
+
+/-- 一条完整的打法：召唤成功、发动突进、进入战斗阶段、每次攻击宣言和伤害计算前，双方都放弃连锁 -/
+theorem puzzle1_line :
+    puzzle1.isLethal [.summon 0 [], .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle1_wins : puzzle1.Wins := by win_search
+
+/-! ## 残局 2：黑洞 + 死者苏生
+
+对手场上有一只青眼白龙（3000 攻）。手卡是黑洞、死者苏生、紫翠玉龙（4 星，2000 攻）。
+黑洞把双方的怪兽全部破坏，死者苏生把对手墓地的青眼白龙特殊召唤到自己场上，再通常召唤紫翠玉龙，
+两只怪兽直接攻击，3000 + 2000 = 5000。对手多 100 基本分就赢不了了。 -/
+
+def puzzle2 (lp : Nat) : State :=
+  State.setup { hand := [darkHole, monsterReborn, alexandriteDragon] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle2_wins : (puzzle2 5000).Wins := by win_search
+
+theorem puzzle2_plus100 : ¬ (puzzle2 5100).Wins := by no_win_search
+
+/-! ## 残局 3：先攻的第一个回合
+
+先攻玩家的第一个回合不能进行战斗阶段。自己场上有青眼白龙，手卡是昼夜的大火灾（800 伤害）和火星（200 伤害）。 -/
+
+def puzzle3 (lp : Nat) : State :=
+  State.setup { hand := [ookazi, sparks], monsters := [blueEyesWhiteDragon.toMonster] } { lp }
+    (firstTurn := true)
+
+theorem puzzle3_wins : (puzzle3 1000).Wins := by win_search
+
+theorem puzzle3_no_win : ¬ (puzzle3 1100).Wins := by no_win_search
+
+/-! ## 残局 4：贯穿 + 『守备』封禁
+
+对手 1300 基本分，场上有一只里侧守备表示的岩石巨兵（1300 攻 / 2000 守）。
+自己场上有元素英雄 金刃侠（2600 攻，贯穿）。直接攻击里侧的岩石巨兵，贯穿伤害只有 2600 - 2000 = 600；
+先用『守备』封禁把它变成攻击表示，再攻击：2600 - 1300 = 1300。 -/
+
+def puzzle4 (hand : List Card) : State :=
+  State.setup { hand, monsters := [elementalHEROBladedge.toMonster] }
+    { lp := 1300, monsters := [giantSoldierOfStone.toMonster .faceDown] }
+
+theorem puzzle4_wins : (puzzle4 [stopDefense]).Wins := by win_search
+
+theorem puzzle4_without_spell : ¬ (puzzle4 []).Wins := by no_win_search
+
+/-! ## 残局 5：强欲之壶
+
+局面是公开信息，卡组的顺序也是已知的。对手 1300 基本分。手卡只有强欲之壶，
+卡组最上面两张是火球（500 伤害）和昼夜的大火灾（800 伤害）。 -/
+
+def puzzle5 : State :=
+  State.setup { hand := [potOfGreed], deck := [hinotama, ookazi, blueEyesWhiteDragon] } { lp := 1300 }
+
+theorem puzzle5_wins : puzzle5.Wins := by win_search
+
+/-! ## 残局 6：解放召唤
+
+自己场上有魔法灯（400 攻）和百足虫（300 攻），手卡是青眼白龙（8 星）。
+两只小怪兽直接攻击只有 700 伤害；把它们解放掉上级召唤青眼白龙，直接攻击 3000。 -/
+
+def puzzle6 : State :=
+  State.setup { hand := [blueEyesWhiteDragon], monsters := [mysticLamp.toMonster, leghul.toMonster] }
+    { lp := 3000 }
+
+theorem puzzle6_wins : puzzle6.Wins := by win_search
+
+/-- 解放的数量必须正好：8 星怪兽只解放 1 只是不合法的 -/
+theorem puzzle6_one_tribute : puzzle6.step (.summon 0 [0]) = none := by decide
+
+/-! # 第二部分：对手会响应 -/
+
+/-! ## 残局 7：先拆陷阱，再攻击
+
+对手 3000 基本分，盖放着神圣防护罩 -反射镜力-（对方怪兽宣言攻击时，破坏对方场上全部攻击表示怪兽）。
+自己场上有青眼白龙，手卡是旋风。
+
+神圣防护罩只能在宣言攻击时发动，所以在主要阶段发动旋风时，对手没有办法连锁它，只能看着它被破坏。
+先攻击的话，对手发动神圣防护罩，青眼白龙被破坏，旋风也救不了它。 -/
+
+def puzzle7 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, spellTraps := [mirrorForce.toSet] }
+
+/-- 一条打法：旋风破坏神圣防护罩（对手不能连锁），然后直接攻击 -/
+theorem puzzle7_line :
+    (puzzle7 [mysticalSpaceTyphoon]).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle7_wins : (puzzle7 [mysticalSpaceTyphoon]).Wins := by win_search
+
+theorem puzzle7_without_mst : ¬ (puzzle7 []).Wins := by no_win_search
+
+/-- 先攻击就晚了：宣言攻击之后，无论怎么打，对手都有办法不输 -/
+theorem puzzle7_attack_first :
+    ∀ t, (puzzle7 [mysticalSpaceTyphoon]).run [.toBattle, .pass, .pass, .attack 0 none] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-- 对手的应对：发动神圣防护罩，青眼白龙被破坏 -/
+theorem puzzle7_mirror_force :
+    ((puzzle7 [mysticalSpaceTyphoon]).run [.toBattle, .pass, .pass, .attack 0 none,
+      .pass, .activateSet 0 none, .pass, .pass]).map (·.me.monsters.length) = some 0 := by decide
+
+/-! ## 残局 8：栗子球
+
+对手 3000 基本分，手卡里有栗子球（伤害计算时丢弃，这次战斗不受伤害）。
+自己场上有青眼白龙（3000 攻）和黑魔导（2500 攻），手卡是突进（速攻魔法，攻击力上升 700）。
+
+栗子球只能挡一次攻击。没有突进的话，对手用栗子球挡下青眼白龙，黑魔导的 2500 不够；
+有突进的话，被栗子球挡下的是哪一只，另一只都能造成 3000 以上的伤害。 -/
+
+def puzzle8 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] }
+    { lp := 3000, hand := [kuriboh] }
+
+theorem puzzle8_wins : (puzzle8 [rushRecklessly]).Wins := by win_search
+
+theorem puzzle8_without_rush : ¬ (puzzle8 []).Wins := by no_win_search
+
+/-! ## 残局 9：盗贼的七道具对魔法筒
+
+对手 3000 基本分，盖放着魔法筒（攻击无效，给与攻击怪兽攻击力数值的伤害）。
+自己场上有青眼白龙，魔法与陷阱区盖放着盗贼的七道具（反击陷阱：支付 1000 基本分，无效陷阱卡的发动）。
+
+青眼白龙攻击时对手发动魔法筒，自己连锁盗贼的七道具把它无效，攻击继续，3000 伤害。
+但如果自己只剩 1000 基本分：支付代价之后基本分是 0，自己先输了。 -/
+
+def puzzle9 (lp : Nat) : State :=
+  State.setup { lp, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [sevenToolsOfTheBandit.toSet] }
+    { lp := 3000, spellTraps := [magicCylinder.toSet] }
+
+theorem puzzle9_wins : (puzzle9 3000).Wins := by win_search
+
+theorem puzzle9_lp1000 : ¬ (puzzle9 1000).Wins := by no_win_search
+
+theorem puzzle9_lp1001 : (puzzle9 1001).Wins := by win_search
+
+/-! ## 残局 10：拆不掉的威吓之咆哮
+
+对手 3000 基本分，盖放着威吓之咆哮（这回合对方不能宣言攻击）。自己场上有青眼白龙，手卡是旋风。
+
+和残局 7 不同，威吓之咆哮没有发动时点的限制：对旋风连锁发动就行。旋风最后结算时，它已经不在场上了。
+要赢，得用盗贼的七道具无效它的发动。 -/
+
+def puzzle10 (sets : List SetCard) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [mysticalSpaceTyphoon], spellTraps := sets }
+    { lp := 3000, spellTraps := [threateningRoar.toSet] }
+
+/-- 对手的应对：对旋风连锁发动威吓之咆哮。连锁结算之后，自己这回合不能宣言攻击 -/
+theorem puzzle10_roar :
+    ((puzzle10 []).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none, .pass, .pass]).map
+      (·.me.cannotAttack) = some true := by decide +kernel
+
+theorem puzzle10_no_win : ¬ (puzzle10 []).Wins := by no_win_search
+
+theorem puzzle10_seven_tools : (puzzle10 [sevenToolsOfTheBandit.toSet]).Wins := by win_search
+
+/-! ## 残局 11：落穴管不了特殊召唤
+
+对手盖放着落穴（对方通常召唤、反转召唤攻击力 1000 以上的怪兽时，破坏它）。
+自己的墓地里有青眼白龙，手卡是变形斗士·狼人（4 星，1900 攻）和死者苏生。
+
+通常召唤的狼人会被落穴破坏，死者苏生特殊召唤的青眼白龙不会。对手 3000 基本分的话，青眼白龙直接攻击就够了；
+4900 基本分需要两只怪兽都打到，落穴不会放过狼人。 -/
+
+def puzzle11 (lp : Nat) : State :=
+  State.setup { hand := [geneWarpedWarwolf, monsterReborn], grave := [blueEyesWhiteDragon] }
+    { lp, spellTraps := [trapHole.toSet] }
+
+theorem puzzle11_wins : (puzzle11 3000).Wins := by win_search
+
+theorem puzzle11_no_win : ¬ (puzzle11 4900).Wins := by no_win_search
+
+/-! ## 残局 12：魔宫的贿赂
+
+对手盖放着魔宫的贿赂（反击陷阱：对方发动魔法、陷阱卡时，无效那次发动，对方抽 1 张）。
+手卡是昼夜的大火灾（800）、火球（500）、火星（200），卡组最上面是另一张火球。
+
+手卡的伤害一共 1500。对手 1300 基本分时，对手无效昼夜的大火灾，只剩 700，再抽到的火球也只到 1200；
+对手 1200 基本分时，正好够：被无效哪一张都不怕，**贿赂让自己抽的那张卡**补上了差额。
+卡组是空的话，对手反而不能发动魔宫的贿赂（要让自己抽 1 张，官方的补充说明），手卡的 1500 全部打得出去。 -/
+
+def puzzle12 (lp : Nat) (deck : List Card) : State :=
+  State.setup { hand := [ookazi, hinotama, sparks], deck } { lp, spellTraps := [darkBribe.toSet] }
+
+theorem puzzle12_wins : (puzzle12 1200 [hinotama]).Wins := by win_search
+
+theorem puzzle12_no_win : ¬ (puzzle12 1300 [hinotama]).Wins := by no_win_search
+
+theorem puzzle12_empty_deck : (puzzle12 1500 []).Wins ∧ ¬ (puzzle12 1501 []).Wins :=
+  ⟨by win_search, by no_win_search⟩
+
+/-! # 第三部分：留在场上的卡
+
+永续魔法、装备魔法、场地魔法、永续陷阱结算之后表侧表示留在场上，它们的持续效果一直生效，
+直到它们离场。攻击力、守备力都按伤害计算时场上的卡来算（`State.atkOf`）。 -/
+
+/-! ## 残局 13：装备魔法
+
+自己场上有精灵剑士（4 星战士族，1400 攻），手卡是传说之剑（装备魔法：装备的战士族怪兽攻击力、守备力上升 300）。
+装备之后是 1700 攻：对手 1700 基本分的话直接攻击正好赢，1701 就不够。
+如果对手盖放着旋风，宣言攻击之后对手破坏传说之剑，攻击力回到 1400。 -/
+
+def puzzle13 (lp : Nat) (opp : List SetCard) : State :=
+  State.setup { hand := [legendarySword], monsters := [celticGuardian.toMonster] } { lp, spellTraps := opp }
+
+/-- 传说之剑结算之后表侧表示留在场上，装备着精灵剑士，攻击力 1700 -/
+theorem puzzle13_equip :
+    ((puzzle13 1700 []).run [.activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.spellTraps.map (·.attached), s.me.monsters.head?.map (s.atkOf .mine))) =
+      some ([some 0], some 1700) := by decide
+
+theorem puzzle13_wins : (puzzle13 1700 []).Wins := by win_search
+
+theorem puzzle13_lp1701 : ¬ (puzzle13 1701 []).Wins := by no_win_search
+
+theorem puzzle13_opp_mst : ¬ (puzzle13 1700 [mysticalSpaceTyphoon.toSet]).Wins := by no_win_search
+
+/-! ## 残局 14：两张场地魔法
+
+对手场上有表侧表示的酸雨（场地魔法：地属性怪兽攻击力下降 500、守备力上升 400），对手 1400 基本分。
+自己场上有精灵剑士（地属性，1400 攻），被酸雨减到 900。
+
+双方各自可以有一张场地魔法，两张同时生效：发动大地力量（地属性怪兽攻击力上升 500、守备力下降 400），
+攻击力回到 1400；用旋风破坏酸雨也是 1400。草原（战士族攻击力、守备力上升 200）只到 1100，不够。 -/
+
+def puzzle14 (hand : List Card) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] } { lp := 1400, spellTraps := [faceUp acidicDownpour] }
+
+theorem puzzle14_no_win : ¬ (puzzle14 []).Wins := by no_win_search
+
+theorem puzzle14_gaia_power : (puzzle14 [gaiaPower]).Wins := by win_search
+
+theorem puzzle14_mst : (puzzle14 [mysticalSpaceTyphoon]).Wins := by win_search
+
+theorem puzzle14_sogen : ¬ (puzzle14 [sogen]).Wins := by no_win_search
+
+/-! ## 残局 15：超重力网逃不过旋风
+
+对手 3000 基本分，盖放着超重力网（永续陷阱：4 星以上的怪兽不能攻击）。自己场上有青眼白龙（8 星），手卡是旋风。
+
+对手可以对旋风连锁发动超重力网：它先结算，表侧表示留在场上；然后旋风结算，照样把它破坏。
+和残局 10 的威吓之咆哮（通常陷阱，结算之后就送去墓地）不同，永续陷阱连锁之后还在场上，逃不过旋风。 -/
+
+def puzzle15 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] } { lp := 3000, spellTraps := [gravityBind.toSet] }
+
+/-- 对手对旋风连锁发动超重力网：连锁结算完，超重力网在墓地里 -/
+theorem puzzle15_chain :
+    ((puzzle15 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none,
+      .pass, .pass]).map (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) =
+      some (0, ["超重力网"]) := by decide +kernel
+
+theorem puzzle15_wins : (puzzle15 [mysticalSpaceTyphoon]).Wins := by win_search
+
+theorem puzzle15_no_mst : ¬ (puzzle15 []).Wins := by no_win_search
+
+/-! ## 残局 16：活死人的呼声
+
+对手场上有用活死人的呼声特殊召唤的青眼白龙（3000 攻），对手 1400 基本分。
+自己场上有精灵剑士（1400 攻），手卡是旋风。
+
+活死人的呼声离场时，它特殊召唤的怪兽被破坏：用旋风破坏活死人的呼声，青眼白龙也跟着被破坏，
+精灵剑士就能直接攻击。 -/
+
+def puzzle16 (hand : List Card) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] }
+    { lp := 1400, monsters := [{ blueEyesWhiteDragon.toMonster with id := 1 }],
+      spellTraps := [{ faceUp callOfTheHaunted with attached := some 1 }] }
+
+/-- 旋风破坏活死人的呼声，青眼白龙也被破坏，两张卡都进了墓地 -/
+theorem puzzle16_line :
+    ((puzzle16 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name)) =
+      some (0, ["活死人的呼声", "青眼白龙"]) := by decide +kernel
+
+theorem puzzle16_wins : (puzzle16 [mysticalSpaceTyphoon]).Wins := by win_search
+
+theorem puzzle16_no_mst : ¬ (puzzle16 []).Wins := by no_win_search
+
+/-! ## 残局 17：自己的和平使者
+
+自己场上有青眼白龙（3000 攻）和精灵剑士（1400 攻），魔法与陷阱区有表侧表示的和平使者
+（永续魔法：攻击力 1500 以上的怪兽不能宣言攻击）。和平使者对双方都有效，挡住的是自己的青眼白龙：
+只有精灵剑士能攻击，对手 1400 基本分赢得了，1401 就不行。
+手卡有旋风的话，破坏自己的和平使者，两只都能攻击，4400 正好。 -/
+
+def puzzle17 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster, celticGuardian.toMonster],
+                spellTraps := [faceUp messengerOfPeace] } { lp }
+
+theorem puzzle17_wins : (puzzle17 [] 1400).Wins := by win_search
+
+theorem puzzle17_lp1401 : ¬ (puzzle17 [] 1401).Wins := by no_win_search
+
+theorem puzzle17_mst : (puzzle17 [mysticalSpaceTyphoon] 4400).Wins := by win_search
+
+theorem puzzle17_mst_lp4401 : ¬ (puzzle17 [mysticalSpaceTyphoon] 4401).Wins := by no_win_search
+
+/-! ## 残局 18：六芒星之咒缚
+
+对手 3000 基本分，盖放着六芒星之咒缚（永续陷阱：以对方 1 只怪兽为对象发动，那只怪兽不能攻击，
+也不能改变表示形式）。自己场上有青眼白龙，手卡是旋风。
+
+没有旋风的话，对手会在进入战斗阶段时把青眼白龙束缚起来。用旋风破坏六芒星之咒缚：
+对手连锁发动它束缚青眼白龙，但旋风随后把它破坏，束缚也就解除了。 -/
+
+def puzzle18 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, spellTraps := [spellbindingCircle.toSet] }
+
+/-- 对手对旋风连锁发动六芒星之咒缚：连锁结算完，六芒星之咒缚被破坏，青眼白龙又能攻击了 -/
+theorem puzzle18_chain :
+    ((puzzle18 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)),
+      .activateSet 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.opp.spellTraps.length, s.me.monsters.head?.map (s.attackBlocked .mine))) =
+      some (0, some false) := by decide +kernel
+
+theorem puzzle18_wins : (puzzle18 [mysticalSpaceTyphoon]).Wins := by win_search
+
+theorem puzzle18_no_mst : ¬ (puzzle18 []).Wins := by no_win_search
+
+/-! # 第四部分：诱发效果
+
+怪兽的诱发效果诱发之后，先由它的控制者发动（`.trigger 第几个 对象`）或者不发动（`.pass`，只能用于选发效果，
+或者现在没法发动的必发效果），然后双方才能连锁。同时诱发的同一类效果，控制者可以按任意顺序发动
+（`.trigger 1 …` 先发动排在第 1 个的效果）。
+
+检索、从卡组（手卡）特殊召唤的效果发动时不选卡（对象是 `none`），连锁结算到它的时候停下来，
+由它的控制者选（`.choose 对象`）：`.deck 0 false` 是卡组的第 0 张（特殊召唤时 `true` 是守备表示），
+`.hand 0 false` 是手卡的第 0 张。 -/
+
+/-! ## 残局 19：食人虫
+
+自己场上有上一回合盖放的食人虫（反转：以场上 1 只怪兽为对象，破坏它）和紫翠玉龙（2000 攻），
+对手场上有青眼白龙（3000 攻），对手 2450 基本分。
+
+反转召唤食人虫，它的效果破坏青眼白龙，两只怪兽直接攻击：2000 + 450 = 2450。
+食人虫的效果是必发效果：反转之后一定要发动，场上只剩自己的怪兽的话也得破坏一只。 -/
+
+def puzzle19 (lp : Nat) : State :=
+  State.setup { monsters := [manEaterBug.toMonster .faceDown, alexandriteDragon.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 反转召唤（`changePosition`）之后先处理食人虫的效果，以对手的第 0 只怪兽为对象 -/
+theorem puzzle19_line :
+    (puzzle19 2450).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 食人虫的效果不能不发动 -/
+theorem puzzle19_mandatory : (puzzle19 2450).run [.changePosition 0, .pass] = none := by decide
+
+theorem puzzle19_wins : (puzzle19 2450).Wins := by win_search
+
+theorem puzzle19_lp2451 : ¬ (puzzle19 2451).Wins := by no_win_search
+
+/-! ## 残局 20：杀人番茄
+
+自己场上有两只杀人番茄（1400 攻；被战斗破坏送去墓地时，可以从卡组把 1 只攻击力 1500 以下的暗属性怪兽
+攻击表示特殊召唤），卡组是人造人7号（500 攻）和魔法灯（400 攻），都可以直接攻击。
+对手场上有青眼白龙（3000 攻）。
+
+让两只杀人番茄去撞青眼白龙，换来两只能直接攻击的怪兽：500 + 400 = 900。
+特殊召唤的怪兽这回合还没有攻击过，可以马上攻击。
+对手手卡有栗子球的话，会挡住人造人7号的攻击，只剩 400。 -/
+
+def puzzle20 (oppHand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [mysticTomato.toMonster, mysticTomato.toMonster], deck := [jinzo7, mysticLamp] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], hand := oppHand }
+
+/-- 每只杀人番茄被战斗破坏之后，效果结算时从卡组特殊召唤卡组最上面的怪兽 -/
+theorem puzzle20_line :
+    (puzzle20 [] 900).isLethal [.toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle20_wins : (puzzle20 [] 900).Wins := by win_search
+
+theorem puzzle20_lp901 : ¬ (puzzle20 [] 901).Wins := by no_win_search
+
+theorem puzzle20_kuriboh : (puzzle20 [kuriboh] 400).Wins := by win_search
+
+theorem puzzle20_kuriboh_lp401 : ¬ (puzzle20 [kuriboh] 401).Wins := by no_win_search
+
+/-! ## 残局 21：三眼怪的限制
+
+对手 3000 基本分，场上有三眼怪（从场上送去墓地的场合：从卡组把 1 只攻击力 1500 以下的怪兽加入手卡，
+这回合不能发动这个卡名的卡和效果），手卡有栗子球，卡组只有另一张栗子球。自己场上有青眼白龙，手卡是雷击。
+
+用雷击破坏三眼怪：三眼怪的效果是必发效果，卡组里能检索的只有栗子球，对手只能把它加入手卡，
+于是这回合不能发动「栗子球」，手卡原来的那张栗子球也用不了了。青眼白龙直接攻击 3000。
+
+对手卡组里还有速攻稻草人的话，对手会检索速攻稻草人，栗子球就还能用。
+不用雷击、直接攻击三眼怪的话，对手用栗子球挡住这次攻击，之后检索的栗子球虽然不能用，但已经没有怪兽能攻击了。 -/
+
+def puzzle21 (hand oppDeck : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, monsters := [sangan.toMonster], hand := [kuriboh], deck := oppDeck }
+
+/-- 雷击结算之后，对手处理三眼怪的效果：检索栗子球，这回合不能再发动「栗子球」 -/
+theorem puzzle21_search :
+    ((puzzle21 [raigeki] [kuriboh]).run [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false))]).map (fun s => (s.opp.hand.length, s.opp.locked)) = some (2, ["栗子球"]) := by decide
+
+theorem puzzle21_line :
+    (puzzle21 [raigeki] [kuriboh]).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle21_wins : (puzzle21 [raigeki] [kuriboh]).Wins := by win_search
+
+theorem puzzle21_scarecrow : ¬ (puzzle21 [raigeki] [kuriboh, swiftScarecrow]).Wins := by no_win_search
+
+theorem puzzle21_no_raigeki : ¬ (puzzle21 [] [kuriboh]).Wins := by no_win_search
+
+/-! ## 残局 22：三叉戟战士和落穴
+
+手卡是三叉戟战士（1800 攻；通常召唤成功时，可以从手卡特殊召唤 1 只 3 星怪兽）和隼骑士（3 星，1000 攻，
+可以攻击两次），对手场上什么都没有。
+
+通常召唤三叉戟战士，用它的效果特殊召唤隼骑士：1800 + 1000 × 2 = 3800。
+对手盖放着落穴的话，会对三叉戟战士的效果连锁发动落穴把它破坏，但三叉戟战士的效果照样结算，
+隼骑士还是能特殊召唤（落穴只能响应通常召唤、反转召唤），剩下 2000。 -/
+
+def puzzle22 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [tridentWarrior, hayabusaKnight] } { lp, spellTraps := oppSet }
+
+/-- 三叉戟战士的效果是连锁 1，对手的落穴是连锁 2；落穴先结算，之后三叉戟战士的效果结算时才选隼骑士 -/
+theorem puzzle22_line :
+    (puzzle22 [trapHole.toSet] 2000).isLethal [.summon 0 [], .trigger 0 none,
+      .activateSet 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle22_wins : (puzzle22 [] 3800).Wins := by win_search
+
+theorem puzzle22_lp3801 : ¬ (puzzle22 [] 3801).Wins := by no_win_search
+
+theorem puzzle22_trap_hole : (puzzle22 [trapHole.toSet] 2000).Wins := by win_search
+
+theorem puzzle22_trap_hole_lp2001 : ¬ (puzzle22 [trapHole.toSet] 2001).Wins := by no_win_search
+
+/-! ## 残局 23：自己的三眼怪
+
+自己场上有三眼怪，手卡是黑洞，卡组里有隼骑士；对手场上有青眼白龙，2000 基本分。
+
+黑洞破坏双方的怪兽，三眼怪的效果检索隼骑士。「不能发动这个卡名的卡和效果」不妨碍通常召唤：
+召唤隼骑士攻击两次，1000 × 2 = 2000。 -/
+
+def puzzle23 (deck : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [sangan.toMonster], hand := [darkHole], deck }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle23_wins : (puzzle23 [hayabusaKnight] 2000).Wins := by win_search
+
+theorem puzzle23_lp2001 : ¬ (puzzle23 [hayabusaKnight] 2001).Wins := by no_win_search
+
+/-- 卡组里还有人造人7号也一样：检索哪一张由自己选 -/
+theorem puzzle23_choice : (puzzle23 [jinzo7, hayabusaKnight] 2000).Wins := by win_search
+
+/-! ## 残局 24：三眼怪和黑森林的魔女同时检索
+
+对手 3000 基本分，场上有三眼怪（检索攻击力 1500 以下的怪兽）和黑森林的魔女（检索守备力 1500 以下的怪兽），
+两只都是「从场上送去墓地的场合」的必发效果，检索的卡这回合不能发动；对手手卡有栗子球，卡组是栗子球和速攻稻草人。
+自己场上有青眼白龙，手卡是雷击。
+
+雷击同时破坏两只：对手必须发动两个效果（同一类的两个效果，顺序由对手决定），结算时各检索一张。
+卡组里只有两张卡，第一个结算的效果拿走速攻稻草人之后，第二个效果**必须**检索栗子球，
+于是「栗子球」被锁住，手卡里原来的那张也用不了了。青眼白龙直接攻击 3000。
+
+检索的卡要是在发动时就选好，对手可以让两个效果都选速攻稻草人：后结算的那个找不到卡、什么也不做，
+栗子球就躲过去了。真实规则是结算时才选，有可以选的卡就必须选，躲不掉。
+对手卡组里再多一张速攻稻草人的话，两个效果都检索速攻稻草人，栗子球挡住攻击。 -/
+
+def puzzle24 (oppDeck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [raigeki], monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp, monsters := [sangan.toMonster, witchOfTheBlackForest.toMonster], hand := [kuriboh], deck := oppDeck }
+
+/-- 两个效果的顺序由对手决定：可以先发动黑森林的魔女（排在第 1 个）的效果，三眼怪的效果还在等着 -/
+theorem puzzle24_order :
+    ((puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .trigger 1 none]).map
+      (fun s => s.pending.map (·.name)) = some ["三眼怪"] := by decide
+
+/-- 都是必发效果，不能不发动 -/
+theorem puzzle24_mandatory :
+    (puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .pass] = none := by decide
+
+/-- 第一个结算的效果拿走速攻稻草人之后，连锁停在第二个效果上，由对手选；「不选」不合法 -/
+theorem puzzle24_forced :
+    ((puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.actor, (s.step (.choose none)).isNone)) = some (.opp, true) := by decide
+
+theorem puzzle24_line :
+    (puzzle24 [kuriboh, swiftScarecrow] 3000).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .choose (some (.deck 0 false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle24_wins : (puzzle24 [kuriboh, swiftScarecrow] 3000).Wins := by win_search
+
+theorem puzzle24_lp3001 : ¬ (puzzle24 [kuriboh, swiftScarecrow] 3001).Wins := by no_win_search
+
+theorem puzzle24_two_scarecrows :
+    ¬ (puzzle24 [kuriboh, swiftScarecrow, swiftScarecrow] 3000).Wins := by no_win_search
+
+/-! # 第五部分：起动效果和错过时点
+
+起动效果在自己的主要阶段、开放状态下发动（`.ignite 第几只怪兽 解放 对象`）：`.ignite 0 [1] none` 是发动自己第 0 只
+怪兽的效果，解放第 1 只怪兽（作为代价，发动时就送去墓地）；有对象的效果，对象的编号是**支付代价之后**的场上的位置。
+起动效果是连锁 1，咒文速度 1，发动之后对方先得到优先权。
+
+**错过时点**：「……时，可以……」的选发效果诱发之后又发生了别的事（解放召唤：解放之后才召唤；
+作为发动的代价送去墓地：之后才发动；连锁的一环结算之后还要结算下一环），就不能发动了。
+「……的场合」的效果和必发效果不会错过时点；作为代价送去墓地时诱发的这些效果在连锁结算之后才处理。 -/
+
+/-! ## 残局 25：加农炮兵
+
+先攻的第一个回合（不能战斗），自己场上有加农炮兵（解放 1 只怪兽：给与对方 500 伤害，可以发动任意次，
+也可以解放自己）和另一只怪兽，卡组只有彩虹花（2 星，400 攻）。
+
+另一只是三眼怪的话：解放三眼怪发动加农炮兵，三眼怪「从场上送去墓地的场合」的效果在连锁结算之后发动，
+检索彩虹花；通常召唤彩虹花，再解放它，最后解放加农炮兵自己：500 × 3 = 1500。
+另一只是植物少女（「从场上送去墓地时，可以」检索 1 只守备力 1000 以下的植物族怪兽）的话，
+它作为代价送去墓地之后才发动加农炮兵的效果，**错过时点**，检索不到彩虹花，只有 500 × 2 = 1000。 -/
+
+def puzzle25 (fodder : Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, fodder.toMonster], deck := [rainbowFlower] } { lp }
+    (firstTurn := true)
+
+/-- 三眼怪作为代价送去墓地：它的效果记在加农炮兵的那一环上，连锁结算之后加入待处理的队列，由自己发动 -/
+theorem puzzle25_sangan_after :
+    ((puzzle25 sangan 1500).run [.ignite 0 [1] none]).map (fun s => s.chain.map (·.after.map (·.name))) =
+      some [["三眼怪"]] := by decide
+
+theorem puzzle25_sangan_pending :
+    ((puzzle25 sangan 1500).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["三眼怪"] := by decide
+
+/-- 植物少女错过时点：连锁结算之后没有要处理的效果 -/
+theorem puzzle25_botanical_misses :
+    ((puzzle25 botanicalGirl 1500).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.pending.length) =
+      some 0 := by decide
+
+theorem puzzle25_line :
+    (puzzle25 sangan 1500).isLethal [.ignite 0 [1] none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle25_wins : (puzzle25 sangan 1500).Wins := by win_search
+
+theorem puzzle25_lp1501 : ¬ (puzzle25 sangan 1501).Wins := by no_win_search
+
+theorem puzzle25_botanical : (puzzle25 botanicalGirl 1000).Wins := by win_search
+
+theorem puzzle25_botanical_lp1001 : ¬ (puzzle25 botanicalGirl 1001).Wins := by no_win_search
+
+/-- 亚马逊射手同时解放三眼怪和植物少女：只有三眼怪的效果留下来 -/
+theorem puzzle25_archer :
+    ((State.setup { monsters := [amazonessArcher.toMonster, sangan.toMonster, botanicalGirl.toMonster] } {}
+      (firstTurn := true)).run [.ignite 0 [1, 2] none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["三眼怪"] := by decide
+
+/-- 解放召唤也一样：解放植物少女上级召唤弹射龟，植物少女错过时点；解放三眼怪的话，三眼怪的效果照样发动 -/
+theorem puzzle25_tribute_summon :
+    ((State.setup { monsters := [botanicalGirl.toMonster], hand := [catapultTurtle] } {}).run
+      [.summon 0 [0]]).map (fun s => s.pending.length) = some 0 ∧
+    ((State.setup { monsters := [sangan.toMonster], hand := [catapultTurtle] } {}).run
+      [.summon 0 [0]]).map (fun s => s.pending.map (·.name)) = some ["三眼怪"] := by decide
+
+end YuGiOh.Puzzles
