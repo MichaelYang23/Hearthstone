@@ -95,4 +95,12 @@ def machineAngelRitual : Card :=
   { name := "机械天使的仪式", kind := .spell .ritual .nothing, series := ["Machine Angel"],
     ifControl := [{ count := 99 }] }
 
+/-- 王家长眠之谷（密码 47355498）的替身：告知不幸的黑猫、告知幸运的白鸮、守墓的暗杀者的效果看它在不在场上。
+
+导入不了（把移动墓地的卡的效果无效），这里只写场上的「守墓」怪兽的攻击力·守备力上升 500，写成总是不能发动
+（`ifControl`：要 99 只怪兽）。 -/
+def necrovalley : Card :=
+  { name := "王家长眠之谷", series := ["Necrovalley"], ifControl := [{ count := 99 }],
+    kind := .spell .field .nothing (auras := [.stats { series := some "Gravekeeper's" } 500 0 500 0]) }
+
 end YuGiOh.Puzzles

@@ -430,6 +430,16 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「(Flip effects are not activated.)」（VW-强击虎）是 `PosMap.quiet`；「change that attack target's battle position」（VWXYZ-神龙强击炮）是 `PosMap.struck`；「except "Void" cards」（狱火机·莉莉丝）是 `Sweep.spare`。
 「return 1 card your opponent controls to the hand」「inflict damage to your opponent equal to the original ATK of 1 monster they control (your choice)」（凭依觉醒）不取对象，结算时选，是 `More.wreck` 的 `Touch.back`、`Touch.singe`。
 
+攻击宣言时诱发的怪兽效果（`with_watch`，时点是 `FieldWhen.attacks`）：
+「When this card declares an attack: …」没有「You can」的是必发（勇气机关车 勇敢噗噗、毛绒动物·狮子、漆黑之朱姆沃尔特）。
+「while "Necrovalley" is on the field」（守墓的暗杀者）是 `TrigCond.place`，「if the ATK of the attack target is higher than this card」（漆黑之朱姆沃尔特）是 `TrigCond.outgunned`，写在 `Watch.cond`。
+「until the end of the Damage Step」「until the end of the Battle Phase」是 `Until.damage`、`Until.battle`，写在 `Grow`、`Pump`、`SetStat` 的 `till`；别的卡的「until the end of this turn」照旧不写。
+「Its ATK becomes half its original ATK」是 `SetVal.origHalf`，「becomes equal to this face-up card's current ATK」是 `SetVal.rival`，「switch the current ATK and DEF」是交换。
+「becomes the combined original ATK of the materials used for its Fusion Summon」（邪心英雄 暗黑地魔）是 `ProcMade.baseAtk`，只改原本攻击力。
+「You can only use 1 "Edge Imp Chain" effect per turn, and only once that turn.」是 `Watch.share`，和「sent from the hand or field to the GY」的效果记在一起。
+「Once per Battle Phase, if this card was Normal Summoned this turn (except during the Damage Step)」（高速战士）是诱发即时效果的 `step`、`normal`；「During your Battle Step, if this card battles (Quick Effect)」（灵魂龙）是 `myTurn`、`fight`。
+「Cannot attack unless you control another "Performapal" card.」（娱乐伙伴 槌子巨象）是 `AtkNeed.hold`。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

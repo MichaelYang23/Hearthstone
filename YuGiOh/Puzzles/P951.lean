@@ -840,12 +840,6 @@ def sPYRALSuperAgent : Card :=
     kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .warrior, attr := .earth },
     series := ["SPYRAL"] }
 
-/-- 王家长眠之谷（密码 47355498）的替身：告知不幸的黑猫、告知幸运的白鸮的效果看它在不在场上。
-
-导入不了（把移动墓地的卡的效果无效），这里只写卡名和种类，写成总是不能发动（`ifControl`：要 99 只怪兽）。 -/
-def necrovalley : Card :=
-  { name := "王家长眠之谷", kind := .spell .field .nothing, series := ["Necrovalley"], ifControl := [{ count := 99 }] }
-
 /-! ## 残局 961：凤凰神的羽毛
 
 自己手卡有凤凰神的羽毛（丢弃 1 张手卡，选自己墓地 1 张卡回到卡组最上面）、强欲之壶（抽 2 张）和海，场上有巨斧袭击者（攻 1700），墓地有昼夜的大火灾（给与 800 伤害）、恶魔之斧（攻击力上升 1000）和地碎

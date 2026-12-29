@@ -954,7 +954,7 @@ to_expr_for
   Ward NoHurt Relief WardFor SpellType TrapType CardSort SpHow SpecCond CardFilter Oath NegAlt SumWhen
   Aimed Place Harm Deed Cue Chaining Brawl Trigger FoeStat Gag ChainLimit AtkLimit Control GraveCond
   MatSrc MatTo Stock Melt Rite RankUp Call TakeIf TakeHow Take SummonFrom Deal Swarm FieldFilter Home Sweep
-  TokenSpec FoeDo HideWho Hide Pump Fate Tally Grow ThanStat Than Send Raise SetVal LvOp LvVal
+  TokenSpec FoeDo HideWho Hide Until Pump Fate Tally Grow ThanStat Than Send Raise SetVal LvOp LvVal
   Gain Fight SetWho SetStat Redirect Lure GraveTo Negation Smite Reward Top LPFx Pile Toss Whose
   Under Stack Strip WayTo Way GroupCall SetHow Lay Load Graves Half Kick Seat Duo Touch More Strikes
   Effect MatFor BattleTime TrigWhen Did Pass FollowOn LvTie Tie Gauge Meter Kin BurnBy Next Follow
@@ -963,7 +963,7 @@ to_expr_for
   Flux Exempt BattleProof Shield Screen DirectCond NoDirect BattleWhen BattleMod LeaveFx Bond Hold
   Gone Origin BuryHow SumWatch LossHow LossWatch SentWatch WornWhen FieldWhen Watch GraveFx RiseFee RiseMade
   Rise Burial Need Hush MatBan Over AtkLock AtkNeed Sole HandUse MonsterSpec Clash GagFor Aura
-  CardKind LPCond FieldTime FieldFx FieldTrig Card Special Zone OwnStat Fix Monster SetCard Player
+  CardKind LPCond FieldTime FieldFx FieldTrig Card Special Zone OwnStat Fix Ebb Monster SetCard Player
   Phase AttackStep Mods Attack Base RiseAt Ability Riser Pend SumKind Lost Event Marks Ref Body
   Link Voided Loss Made Cause Fell State Spot Aims Target Action
 

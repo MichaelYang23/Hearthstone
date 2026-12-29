@@ -2168,6 +2168,22 @@ theorem Monster.exempted_pot (who : Side) (i : Option Immune) (m : Monster) :
     (Monster.exempted who i m).pot = m.pot := by
   cases i <;> rfl
 
+/-- 记下到什么时候为止（`Monster.ebbing`）、到时候变化消失（`Monster.settled`）不改变潜力 -/
+theorem Monster.ebbing_pot (m : Monster) (t : Option Until) (a d : Nat) (own : Bool) :
+    (m.ebbing t a d own).pot = m.pot := by
+  cases t <;> rfl
+
+theorem Monster.settled_pot (m : Monster) (u : Until) : (m.settled u).pot = m.pot := by
+  unfold Monster.settled
+  split <;> rfl
+
+theorem Monster.lifted_pot (m : Monster) (up dfn own : Bool) (n : Nat) (t : Option Until) :
+    (m.lifted up dfn own n t).pot = m.pot := by
+  unfold Monster.lifted
+  dsimp only
+  rw [Monster.ebbing_pot]
+  rfl
+
 /-- 攻击力、守备力上升或下降，效果无效（禁忌的圣杯），不受效果影响（禁忌的圣枪）：潜力不变多 -/
 theorem State.pump_pot_le (who : Side) (p : Pump) (k : Nat) (m : Monster) :
     (m.pumped who p k).pot ≤ m.pot := by
@@ -2175,14 +2191,20 @@ theorem State.pump_pot_le (who : Side) (p : Pump) (k : Nat) (m : Monster) :
   split
   · rw [Monster.exempted_pot]
     refine Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq ?_)
-    split <;> rfl
+    split
+    · rw [Monster.ebbing_pot]
+      rfl
+    · rfl
   · split <;> exact Nat.le_refl _
 
 /-- 这张卡自己的攻击力变化（`Effect.grow`）不改变潜力 -/
 theorem Monster.grown_pot (g : Grow) (k : Nat) (m : Monster) : (m.grown g k).pot = m.pot := by
   unfold Monster.grown
   dsimp only
-  split <;> rfl
+  split
+  · rw [Monster.ebbing_pot]
+    rfl
+  · rfl
 
 /-- 全部攻击力变化（`Effect.raise`）不改变潜力 -/
 theorem Monster.raised_pot (r : Raise) (k : Nat) (m : Monster) : (m.raised r k).pot = m.pot := by
@@ -2200,6 +2222,9 @@ theorem State.setVals_pot (s : State) (side : Side) (z : SetStat) (m : Monster) 
   · rfl
   · rfl
   · cases z.dfn <;> rfl
+  · split
+    · split <;> rfl
+    · rfl
   · rfl
   · rfl
   · cases z.atk <;> cases z.dfn <;> rfl
@@ -2255,8 +2280,8 @@ theorem State.setSelf_pot (s : State) (side : Side) (z : SetStat) (m x : Monster
   · split
     · rw [Monster.relevel_pot]
       repeat' split
-      all_goals rfl
-    · rfl
+      all_goals first | rfl | exact Monster.lifted_pot _ _ _ _ _ _
+    · exact Monster.lifted_pot _ _ _ _ _ _
 
 /-- 两只怪兽的等级都变成合计（`State.setBoth`）不改变预算 -/
 theorem State.setBoth_core (s : State) (z : SetStat) (t : Nat) (m : Monster) (x : Nat) :
@@ -2425,6 +2450,29 @@ theorem State.core_endAttack {s : State} {ph : Phase} {k : Nat} (hph : ph.rank �
     omega
   omega
 
+/-- 场上怪兽的变化到时候消失（`Player.settled`、`State.lull`）不改变预算，也不改变窗口、连锁这些 -/
+theorem Player.settled_weight (p : Player) (u : Until) : (p.settled u).weight = p.weight := by
+  have h := potential_map_eq p.monsters (·.settled u) (fun m => m.settled_pot u)
+  simp only [Player.weight, Player.settled] at h ⊢
+  omega
+
+theorem State.lull_core (s : State) : s.lull.core = s.core := by
+  unfold State.lull
+  split
+  · rw [State.modifyPlayer_core_eq _ _ _ (fun p => p.settled_weight _),
+      State.modifyPlayer_core_eq _ _ _ (fun p => p.settled_weight _)]
+  · rfl
+
+theorem State.lull_same (s : State) : s.lull.window = s.window ∧ s.lull.chain = s.chain ∧ s.lull.battle = s.battle ∧
+    s.lull.pending = s.pending ∧ s.lull.phase = s.phase ∧ s.lull.resolving = s.resolving ∧
+    s.lull.passes = s.passes := by
+  unfold State.lull
+  split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem State.lull_budget (s : State) : s.lull.budget = s.budget := by
+  obtain ⟨h1, h2, -, h4, -, h6, h7⟩ := s.lull_same
+  simp only [State.budget, State.windowBudget, State.lull_core, h1, h2, h4, h6, h7]
+
 /-- 战斗阶段结束（`State.endBattlePhase`）：怪兽只是变成表侧守备表示（势能不会变多），阶段变成主要阶段 2 -/
 theorem State.endBattlePhase_core (s : State) : s.endBattlePhase.core + 3 * s.phase.rank ≤ s.core := by
   have h := potential_map_le (fun m => if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then
@@ -2433,7 +2481,9 @@ theorem State.endBattlePhase_core (s : State) : s.endBattlePhase.core + 3 * s.ph
       split
       · exact m.pos_pot .defense (by decide)
       · exact Nat.le_refl _) s.me.monsters
-  simp only [State.endBattlePhase, State.modifyPlayer, State.core, Player.weight, State.battleBudget, Phase.rank] at h ⊢
+  simp only [State.endBattlePhase, State.modifyPlayer, State.core, Player.settled_weight, State.battleBudget,
+    Phase.rank]
+  simp only [Player.weight] at h ⊢
   omega
 
 theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
@@ -3090,22 +3140,22 @@ theorem State.melt_core (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs 
 
 /-- 召唤规则、素材给召唤的怪兽的变化（`ProcMade.on`）只改变攻击力、守备力、等级和原本的攻击力·守备力 -/
 theorem ProcMade.on_shape (x : ProcMade) (cs : List Card) (m : Monster) :
-    ∃ fa fd ab al db dl o l w, x.on cs m = { m with
+    ∃ fa fd ab al db dl o l w eb, x.on cs m = { m with
       fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
-      made := w } := by
+      made := w, ebbs := eb } := by
   cases x with
   | level n =>
     unfold ProcMade.on Monster.relevel
     dsimp only
-    split <;> exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
-  | _ => exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
+    split <;> exact ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩
+  | _ => exact ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩
 
 /-- 所以不改变卡名、编号、卡上写的、表示形式、格子、超量素材、怎么来的，也是这回合召唤的 -/
 theorem ProcMade.on_facts (x : ProcMade) (cs : List Card) (m : Monster) :
     (x.on cs m).name = m.name ∧ (x.on cs m).id = m.id ∧ (x.on cs m).spec = m.spec ∧ (x.on cs m).pos = m.pos ∧
       (x.on cs m).zone = m.zone ∧ (x.on cs m).xyzMats = m.xyzMats ∧ (x.on cs m).summoned = m.summoned ∧
       (x.on cs m).sp = m.sp := by
-  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, h⟩ := x.on_shape cs m
+  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, eb, h⟩ := x.on_shape cs m
   rw [h]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -3243,7 +3293,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     simp only [Bool.and_eq_true] at h
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                         own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
-                        fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
+                        ebbs := [], fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
                         made := none, wards := [], immunes := [], grips := m.grips.filter (·.2.isNone),
                         noTribute := false, noRelease := false, direct := false,
                         proven := false, outcast := false, tune := false, bar := none,
@@ -3263,7 +3313,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                        own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
-                       fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
+                       ebbs := [], fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
+                       made := none, wards := [],
                        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
                        direct := false, proven := false, outcast := false, tune := false, bar := none,
                        sp := m.sp.map fun _ => .other } :
@@ -3271,7 +3322,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
-                    fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
+                    ebbs := [], fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
+                    made := none, wards := [],
                     immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
                     direct := false, proven := false, outcast := false, tune := false, bar := none,
                     sp := m.sp.map fun _ => .other } :
@@ -6693,14 +6745,14 @@ theorem State.openWindow_pending (s : State) (ev : Event) (h : s.pending ≠ [])
 theorem State.afterBattle_budget (t : State) (lost : List Lost) (hw : t.window = none) (hch : t.chain = []) :
     (t.pending = [] → (t.afterBattle lost).budget ≤ t.core + 2) ∧
       (t.pending ≠ [] → (t.afterBattle lost).budget ≤ t.core) := by
-  have h0 : ∀ u : State, u = (if t.hasPending then t.openTriggers true else t) → u.budget ≤ t.core := by
+  have h0 : ∀ u : State, u = (if t.hasPending then t.openTriggers true else t.lull) → u.budget ≤ t.core := by
     intro u hu
     subst hu
     split
     · rename_i hp
       rw [State.openTriggers_budget hp _ (by rw [hw]; rfl), hch, chainWeight_nil]
       omega
-    · rw [State.open_budget hw, hch, chainWeight_nil]
+    · rw [State.lull_budget, State.open_budget hw, hch, chainWeight_nil]
       omega
   unfold State.afterBattle
   split
@@ -6785,7 +6837,7 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
     rw [State.openTriggers_budget hp _ (by rw [hw0]; rfl), hch0, chainWeight_nil]
     omega
   · split
-    · rw [State.open_budget hw0, hch0, chainWeight_nil]
+    · rw [State.lull_budget, State.open_budget hw0, hch0, chainWeight_nil]
       omega
     · rename_i b hb
       split
@@ -6797,22 +6849,26 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
             · rename_i hr
               simp only [State.canReplay, Bool.and_eq_true, bne_iff_ne, ne_eq] at hr
               exact State.replay_budget s0 hch0 hr.1.2
-            · exact State.noBattle_budget s0 hw0 hch0
+            · rw [State.lull_budget]
+              exact State.noBattle_budget s0 hw0 hch0
           · split
             · split
               · rename_i hm
                 simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hm
                 exact State.realign_budget s0 b hb hch0 hm.2
               · exact State.battleStart_budget s0 b hb hstep hw0 hch0
-            · exact State.noBattle_budget s0 hw0 hch0
+            · rw [State.lull_budget]
+              exact State.noBattle_budget s0 hw0 hch0
         · rename_i hstep
           split
           · exact State.enterCalc_budget s0 b hb (by rw [hstep]; decide) hch0
-          · exact State.endDamageStep_budget s0 b hw0 hch0
+          · rw [State.lull_budget]
+            exact State.endDamageStep_budget s0 b hw0 hch0
         · rename_i hstep
           split
           · exact State.toDamageCalc_budget s0 b hb (by rw [hstep]; decide) hch0
-          · exact State.endDamageStep_budget s0 b hw0 hch0
+          · rw [State.lull_budget]
+            exact State.endDamageStep_budget s0 b hw0 hch0
         · rename_i hstep
           dsimp only
           split
@@ -6831,7 +6887,8 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
           have := State.concludes_budget (s0.fall.battleBreak b) b (s0.me.monster? b.attacker)
             ((b.target.bind s0.opp.monster?).map b.before) (s0.breakLost b) (hf.1.trans hw0) (hf.2.1.trans hch0)
           omega
-        · exact State.noBattle_budget s0 hw0 hch0
+        · rw [State.lull_budget]
+          exact State.noBattle_budget s0 hw0 hch0
 
 /-- 通常召唤成功（`State.summonSuccess`）：和打开召唤成功的响应窗口一样，鹰眼的「陷阱卡不能发动」不影响预算 -/
 theorem State.summonSuccess_budget (s : State) (id : Nat) :
@@ -7771,20 +7828,20 @@ theorem State.newExtra_facts (s : State) (c : Card) (spec : MonsterSpec) (k : Ex
 
 /-- 通常召唤、盖放的怪兽（`State.newNormal`）：除了攻击力、守备力、等级和原本的攻击力·守备力，和刚从手卡放到场上的怪兽一样 -/
 theorem State.newNormal_shape (s : State) (c : Card) (spec : MonsterSpec) (ts : List Nat) (pos : Position) :
-    ∃ fa fd ab al db dl o l w, s.newNormal c spec ts pos = { Monster.doze
+    ∃ fa fd ab al db dl o l w eb, s.newNormal c spec ts pos = { Monster.doze
       { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true, normalUp := pos == .attack,
         proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
         tribs := (pickIdxs ts s.me.monsters).length } with
       fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
-      made := w } := by
+      made := w, ebbs := eb } := by
   have h1 : ∀ (cs : List Card) (m y : Monster) (b : Bool), y = (if b then spec.matMade.on cs m else m) →
-      ∃ fa fd ab al db dl o l w, y = { m with
+      ∃ fa fd ab al db dl o l w eb, y = { m with
         fatk := fa, fdfn := fd, atkBonus := ab, atkLoss := al, defBonus := db, defLoss := dl, own := o, lvs := l,
-        made := w } := by
+        made := w, ebbs := eb } := by
     intro cs m y b hy
     subst hy
     cases b
-    · exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
+    · exact ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩
     · exact spec.matMade.on_shape cs m
   have h2 : ∀ (y : Monster) (k : Option Nat), ∃ l,
       (match k with | some n => y.relevel (some (.to n)) true | none => y) = { y with lvs := l } := by
@@ -7795,9 +7852,9 @@ theorem State.newNormal_shape (s : State) (c : Card) (spec : MonsterSpec) (ts : 
   unfold State.newNormal MonsterSpec.bear
   dsimp only
   generalize hy : (if (Monster.doze _).pos == .attack then _ else _) = y
-  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, h⟩ := h1 _ _ y _ hy.symm
+  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, eb, h⟩ := h1 _ _ y _ hy.symm
   obtain ⟨l', h'⟩ := h2 y ((if s.tributeOk c spec.level ts then none else s.ownWay spec ts).bind (·.level))
-  refine ⟨fa, fd, ab, al, db, dl, o, l', w, h'.trans ?_⟩
+  refine ⟨fa, fd, ab, al, db, dl, o, l', w, eb, h'.trans ?_⟩
   rw [h]
   rfl
 
@@ -7807,7 +7864,7 @@ theorem State.newNormal_facts (s : State) (c : Card) (spec : MonsterSpec) (ts : 
       (s.newNormal c spec ts pos).pos = pos ∧ (s.newNormal c spec ts pos).zone = .main ∧
       (s.newNormal c spec ts pos).xyzMats = [] ∧ (s.newNormal c spec ts pos).summoned = true ∧
       (s.newNormal c spec ts pos).token = false := by
-  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, h⟩ := s.newNormal_shape c spec ts pos
+  obtain ⟨fa, fd, ab, al, db, dl, o, l, w, eb, h⟩ := s.newNormal_shape c spec ts pos
   rw [h]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

@@ -437,6 +437,9 @@ KEYWORD_SENTENCES = {
     "card.": "matMade := .atkTo .twice",
     "The original ATK/DEF of this card become the combined original ATK of the 2 materials used for its Fusion Summon.":
         "matMade := .base .atk",
+    # Evil HERO Dark Gaia (EFFECT_SET_BASE_ATTACK only)
+    "The original ATK of this card becomes the combined original ATK of the materials used for its Fusion Summon.":
+        "matMade := .baseAtk .atk",
     "This card's ATK/DEF each become the total original ATK of the materials used for its Synchro Summon.":
         "matMade := .both .atk",
     # Mirage Knight (`BattleWhen.calc`, `BattleMod.foe`: `Duel.GetCurrentPhase()==PHASE_DAMAGE_CAL`)
@@ -603,6 +606,7 @@ KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿"
               "matMade := .atkTo .atk": "攻击力变成为上级召唤解放的怪兽原本攻击力的合计",
               "matMade := .atkTo .twice": "攻击力变成为上级召唤解放的怪兽原本攻击力的 2 倍",
               "matMade := .base .atk": "原本的攻击力·守备力变成融合素材的怪兽原本攻击力的合计",
+              "matMade := .baseAtk .atk": "原本的攻击力变成融合素材的怪兽原本攻击力的合计",
               "matMade := .both .atk": "攻击力·守备力变成同调素材的怪兽原本攻击力的合计",
               "inBattle := [{ when := .calc, foe := true }]":
                   "伤害计算时攻击力上升战斗的对方怪兽的原本攻击力数值",
@@ -4586,6 +4590,11 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"At the start of the Damage Step, if this card battles an opponent's monster: You can return both the opponent's "
      r"monster and this card to the hand\.",
      lambda m: foe_trig(".start", None, FOE_THERE, ".foeDo (.back .hand true)", optional=True)),
+    # Hi-Speedroid Puzzle: EFFECT_SET_ATTACK_FINAL without RESET_DISABLE, until the end of the Damage Step (`with_till`)
+    (r"At the start of the Damage Step, if this card battles a Special Summoned monster: You can make this card's ATK "
+     r"become double its current ATK\.",
+     lambda m: foe_trig(".start", None, f"(.foe [.attack, .defense, .faceDown] {born_filter()})",
+                        ".setStat { who := .me, val := .double }", optional=True)),
     (r"If this card battles a Synchro Monster, return both monsters to their owners' hands at the start of the Damage "
      r"Step \(without damage calculation\)\.",
      lambda m: foe_trig(".start", None, "(.foe [.attack, .defense] { type := some .synchro })",
@@ -7041,6 +7050,9 @@ IGN_PAYS = [
     (r"detach ([12]) (?:Xyz )?[Mm]aterials? from this card", lambda m: f".detach {m[1]}"),
     (r"discard ([12]) (.+?)(?: to the (?:GY|Graveyard))?", lambda m: ign_discard(m[1], m[2])),
     (r"send ([12]) (.+?) from your hand to the (?:GY|Graveyard)", lambda m: ign_discard(m[1], m[2])),
+    # Amazoness Princess: LOCATION_ONFIELD+LOCATION_HAND, face-down cards too
+    (r"send 1 other card from your hand or field to the (?:GY|Graveyard)",
+     lambda m: f".pick {{ f := {NO_CARD}, hand := true, field := true, down := true, others := true }}"),
     (r"Tribute this card", lambda m: ".self"),
     (r"send this (?:face-up )?card(?: you control| from the field)? to the (?:GY|Graveyard)", lambda m: ".self true"),
     (r"(?:banish|remove from play) (\d+) (.+?) (?:from|in) your (?:GY|Graveyard)",
@@ -7458,7 +7470,8 @@ QUICK_FLAGS = {"once": "", "nameOnce": "", "oppTurn": "对方回合", "myTurn": 
                "special": "这张卡是特殊召唤的",
                "aimed": "以这张卡为对象", "others": "这张卡以外的怪兽的效果", "noHand": "自己没有手卡",
                "mainOnly": "主要阶段", "forced": "必发", "send": "", "perBattle": "1 次战斗只能 1 次",
-               "hand": "和从手卡发动的合起来 1 回合 1 次"}
+               "hand": "和从手卡发动的合起来 1 回合 1 次", "step": "战斗步骤没有连锁时",
+               "normal": "这张卡通常召唤的回合"}
 
 
 QUICK_TEMPLATES = [
@@ -7652,6 +7665,12 @@ QUICK_WHEN = [
     (r"During your opponent's turn \(Quick Effect\): ", ".free", {"opp_turn": True}),
     (r"During your opponent's Main Phase \(Quick Effect\): ", ".free", {"opp_turn": True, "main_only": True}),
     (r"During the Main Phase \(Quick Effect\): ", ".free", {"main_only": True}),
+    # Spirit Ryu: `GetTurnPlayer()==tp`, the Battle Phase, this card is the attacker or the attack target (`fight`)
+    (r"During your Battle Step, if this card battles \(Quick Effect\): ", ".free", {"myTurn": True, "fight": "true"}),
+    # Speed Warrior: `GetCurrentPhase()==PHASE_BATTLE_STEP and GetCurrentChain()==0` (`step`), a flag of
+    # EVENT_SUMMON_SUCCESS until the End Phase (`normal`)
+    (r"Once per Battle Phase, if this card was Normal Summoned this turn \(except during the Damage Step\): ", ".free",
+     {"once": True, "step": True, "normal": True}),
 ]
 QUICK_COSTS = [
     (r"[Yy]ou can pay (?P<n>\d+) LP(?:; |, then )", lambda m: f".payLP {m['n']}"),
@@ -7672,7 +7691,8 @@ QUICK_COSTS = [
     # Naturia Gaiastrio (sent, not discarded); Witchcrafter Edel, Witchcrafter Haine
     (r"[Yy]ou can send (?P<n>\d) (?P<w>[^;,]+?) from your hand to the (?:GY|Graveyard)(?:; |, then )",
      lambda m: ign_discard(m["n"], m["w"])),
-    (r"[Yy]ou can discard (?P<n>\d) (?P<w>[^;,]+?)(?:; |, then )", lambda m: ign_discard(m["n"], m["w"])),
+    (r"[Yy]ou can discard (?P<n>\d) (?P<w>[^;,]+?)(?: to the GY)?(?:; |, then )",
+     lambda m: ign_discard(m["n"], m["w"])),
     # Prominence, Molten Swordsman
     (r"[Yy]ou can banish (?P<n>\d) (?P<w>[^;,]+?) from your (?:GY|Graveyard)(?:; |, then )",
      lambda m: f".banish {m['n']} {cost_filter(m['w'])}"),
@@ -7722,6 +7742,11 @@ QUICK_DOES = [
      lambda m: f".banishGrave {grave_filter(m[1])}"),
     # Prominence, Molten Swordsman: this card itself
     (r"this card gains (?P<n>\d+) ATK until the End Phase\.", lambda m: f".grow {{ n := {m['n']} }}"),
+    # Spirit Ryu, Speed Warrior: until the end of the Battle Phase (`till`), RESET_DISABLE (`own`)
+    (r"this card gains (?P<n>\d+) ATK/DEF until the end of the Battle Phase\.",
+     lambda m: f".grow {{ n := {m['n']}, dfn := true, till := some .battle }}"),
+    (r"make its ATK become double its original ATK, until the end of the Battle Phase\.",
+     lambda m: ".setStat { who := .me, val := .orig 2, own := true, till := some .battle }"),
     # Zoodiac Drident ("on the field")
     # Rokket Tracer ("you control")
     (r"target 1 (?P<up>face-up )?card (?P<sd>your opponent controls|on the field|you control); destroy it\.",
@@ -8420,6 +8445,20 @@ SPELL_TEMPLATES += [
      r"calculation only\.",
      lambda m: {"timing": brawl(True, "{}", atk=True, weaker=True), "effect": fight(gain=".lpGap", brief=True),
                 "cost": None, "send": False, "cond": ("lp", ".gap 1", "双方的基本分不同")}),
+    # Ego Boost, Battle Fusion (EVENT_ATTACK_ANNOUNCE of either player): the time of the change is in `with_till`
+    (r"When a monster declares an attack: Target 1 face-up monster on the field; it gains (?P<n>\d+) ATK\.",
+     lambda m: {"timing": "(.attack false none)", "effect": f".pump {{ n := {m['n']} }}", "cost": None, "send": False}),
+    (r"When an attack is declared involving a Fusion Monster you control and an opponent's monster: That monster you "
+     r"control gains ATK equal to the ATK of the opponent's monster\.",
+     lambda m: {"timing": "(.attack false none)", "effect": ".setStat { who := .fight { gain := some .foe, f := { "
+                "type := some .fusion } }, val := .same }", "cost": None, "send": False}),
+]
+TRAP_TEMPLATES += [
+    # Photon Current: EVENT_BE_BATTLE_TARGET
+    (rf"When a face-up ({ATTR_RE}) ({RACE_RE})-Type monster you control is targeted for an attack: The attack target "
+     r"gains ATK equal to the attacking monster's ATK\.",
+     lambda m: (f"(.targeted {lean_filter(m[1] + ' ' + m[2])})",
+                ".setStat { who := .fight { gain := some .foe }, val := .same }")),
 ]
 
 
@@ -9066,7 +9105,46 @@ def sentences(text: str) -> list[str]:
 template_re = functools.cache(re.compile)
 
 
+# "until the end of the Damage Step" (RESET_PHASE+PHASE_DAMAGE: whenever an attack ends) and "until the end of the
+# Battle Phase" (PHASE_BATTLE) at the end of a sentence: `Until`, the field `till` of a `Grow`, a `Pump` or a
+# `SetStat`. The rest of the sentence is read as if the change lasted for the turn.
+TILL_RE = re.compile(r"(.+?),? until the end of the (Battle Phase|Damage Step)\.")
+TILL_LEAN = {"Battle Phase": "battle", "Damage Step": "damage"}
+TILL_IN = re.compile(r"\.(?:grow|pump|setStat) \{ ")
+# What `till` does not cover: a loss, a change of the original ATK/DEF or of a Level, ATK gained besides
+TILL_NOT = ("up := false", "lv := ", "plus := ", ".halfOrig", ".origTo", ".origUp", ".swapOrig", "negate := true",
+            "twice := true", "ward := ", "immune := ", "till := ")
+
+
+def with_till(r, till: str):
+    """The result `r` of a template (an effect, a tuple or a dict with one) with `till` in its one change of ATK/DEF."""
+    if isinstance(r, dict):
+        ks = [k for k, v in r.items() if isinstance(v, str) and TILL_IN.search(v)]
+        return dict(r, **{ks[0]: with_till(r[ks[0]], till)}) if len(ks) == 1 else None
+    if isinstance(r, tuple):
+        ks = [i for i, v in enumerate(r) if isinstance(v, str) and TILL_IN.search(v)]
+        x = with_till(r[ks[0]], till) if len(ks) == 1 else None
+        return None if x is None else (*r[:ks[0]], x, *r[ks[0] + 1:])
+    if not isinstance(r, str) or len(TILL_IN.findall(r)) != 1 or any(k in r for k in TILL_NOT):
+        return None
+    start = TILL_IN.search(r).end()
+    depth = 1
+    for i in range(start, len(r)):
+        depth += {"{": 1, "}": -1}.get(r[i], 0)
+        if depth == 0:
+            return r[:i].rstrip() + f", till := some .{till} " + r[i:]
+    return None
+
+
 def match_template(templates: list, text: str):
+    r = match_whole(templates, text)
+    if r is None and (m := TILL_RE.fullmatch(text)):
+        r = with_till(match_whole(templates, m[1] + "."), TILL_LEAN[m[2]])
+    return r
+
+
+def match_whole(templates: list, text: str):
+    """The result of the first of the `templates` that matches the whole `text`, or None."""
     for pat, result in templates:
         m = template_re(pat).fullmatch(text)
         if m:
@@ -10109,6 +10187,8 @@ ATK_LOCKS = [
 # `MonsterSpec.atkNeed` (`AtkNeed`, `State.atkNeedOk`): EFFECT_CANNOT_ATTACK on the card itself with `SetCondition`,
 # `GetFieldGroupCount(tp,LOCATION_MZONE,0)>1` (Photon Thrasher) or no other face-up Dragon (Cave Dragon)
 ATK_ALONE = "Cannot attack if you control another monster."
+# Performapal Elephammer: `IsExistingMatchingCard(cfilter,tp,LOCATION_ONFIELD,0,1,e:GetHandler())` with a face-up card
+ATK_HOLD = r'Cannot attack unless you control another (?P<who>"[^"]+") card\.'
 ATK_MATE = rf"This card cannot declare an attack unless you control another (?P<who>{RACE_RE})(?:-Type)? monster\."
 # `MonsterSpec.sumBars` (`State.normalBars`): EFFECT_CANNOT_SUMMON with `GetFieldGroupCount(tp,LOCATION_MZONE,0)>0`
 SUM_BAR = "Cannot be Normal Summoned while you control a monster."
@@ -10121,7 +10201,7 @@ SOLE_OWN = r'You can only control 1 "(?P<name>[^"]+)"\.'
 SOLE_FIELD = r'There can only be 1 (?:face-up )?"(?P<name>[^"]+)" on the field\.'
 # `MonsterSpec.fieldName`, `.graveName` (`Monster.call`, `Card.lying`): `aux.EnableChangeCode(c, code)`, with
 # LOCATION_MZONE+LOCATION_GRAVE for both; `.callName` (`Card.call`): the `alias` of the card database
-FIELD_NAME = r"This card's name becomes \"([^\"]+)\" while on the field(?P<gy> or in the GY)?\."
+FIELD_NAME = r"This card's name becomes \"([^\"]+)\" while (?:it is )?on the field(?P<gy> or in the GY)?\."
 CALL_NAME = r"\(This card's name is always treated as \"([^\"]+)\"\.\)\s*"
 # `MonsterSpec.screen` (`Screen.unlike`) for the attacks of both players (EFFECT_CANNOT_BE_BATTLE_TARGET on the monsters
 # of both fields: `both`, `Monster.screensFoe`)
@@ -10152,8 +10232,8 @@ RESTRICTIONS = ("matBans", "lockAttack", "atkNeed", "sumBars", "sole", "fieldNam
 
 def restrict_of(sent: str, name: str) -> dict[str, str] | None:
     """The `MonsterSpec` fields of a sentence of the card `name` that only restricts or changes its name (MAT_BANS,
-    ATK_LOCKS, ATK_ALONE, ATK_MATE, SUM_BAR, SUM_NEED, SOLE_OWN, SOLE_FIELD, FIELD_NAME, SCREEN_UNLIKE), each with its
-    Chinese."""
+    ATK_LOCKS, ATK_ALONE, ATK_MATE, ATK_HOLD, SUM_BAR, SUM_NEED, SOLE_OWN, SOLE_FIELD, FIELD_NAME, SCREEN_UNLIKE),
+    each with its Chinese."""
     if r := mat_ban_of(sent):
         return r
     for pat, make in ATK_LOCKS:
@@ -10165,6 +10245,10 @@ def restrict_of(sent: str, name: str) -> dict[str, str] | None:
     if m := re.fullmatch(ATK_MATE, sent):
         return {f"atkNeed := some (.mate {lean_filter(m['who'])})":
                 f"自己场上没有这张卡以外的{RACE_ZH[m['who']]}怪兽存在的场合不能攻击"}
+    if m := re.fullmatch(ATK_HOLD, sent):
+        # two of them, and this card is one
+        return {f"atkNeed := some (.hold {{ filter := {strict_filter(m['who'], sort='.any')}, count := 2 }})":
+                f"自己场上没有这张卡以外的{who_zh(m['who'])}卡存在的场合不能攻击"}
     if sent == SUM_BAR:
         return {"sumBars := [{ faceDown := true }]": "自己场上有怪兽存在的场合不能通常召唤（可以盖放）"}
     if m := re.fullmatch(SUM_NEED, sent):
@@ -11394,6 +11478,9 @@ FREE_TEMPLATES = [(pat.removesuffix(PROC_TAIL) + FREE_TAIL, f)
     (r'If you control an? face-up "(?P<name>[^"]+)", ' + FREE_TAIL,
      lambda m: f'.control {name_filter(m["name"])} 1 false'),
     (r"If your opponent controls (?P<k>\d+) or more monsters, " + FREE_TAIL, lambda m: f'.oppAtLeast {m["k"]}'),
+    # Performapal Elephammer: `IsFaceup()`, LOCATION_ONFIELD
+    (r'If you control (?P<k>\d+) or more (?P<who>"[^"]+") cards, ' + FREE_TAIL,
+     lambda m: f'.fields [{{ filter := {strict_filter(m["who"], sort=".any")}, count := {m["k"]} }}]'),
     # Wicked Acolyte Chilam Sabak: with this card (`Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)>=5`)
     (r"If you have (?P<k>\d+) or more cards in your hand, " + FREE_TAIL,
      lambda m: count_cond(NO_CARD, "myHand", m["k"])),
@@ -11500,6 +11587,8 @@ PROC_COND_ZH = [
      lambda m: "对方场上有从额外卡组特殊召唤的表侧表示的怪兽、自己场上没有怪兽"),
     (r"\.fields \[\{ filter := (\{.*\}), came := \.extra \}\]",
      lambda m: f"自己场上有从额外卡组特殊召唤的表侧表示的 `{m[1]}` 怪兽"),
+    (r"\.fields \[\{ filter := (\{.*\}), count := (\d+) \}\]",
+     lambda m: f"自己场上有表侧表示的 `{m[1]}` 卡 {m[2]} 张以上"),
     (r"\.sameRace (\d+)", lambda m: f"自己场上有 {m[1]} 只以上同种族的表侧表示怪兽"),
     (r"\.oppAtLeast (\d+)", lambda m: f"对方场上有 {m[1]} 只以上怪兽"),
     (r"\.handOnly", lambda m: "这张卡是自己唯一的手卡"),
@@ -11825,7 +11914,7 @@ GRAVE_IF = [
     # Heroic Envoy
     (r"If your LP are (\d+) or less", lambda m: f".lpAtMost {m[1]}"),
     # Infernity General
-    (r"If you have no cards in your hand", lambda m: count_cond("{ sort := .any }", "myHand", 0, 0)),
+    (r"(?:If|While) you have no cards in your hand", lambda m: count_cond("{ sort := .any }", "myHand", 0, 0)),
     # Bujingi Quilin, Bujingi Centipede, Bujingi Boar, Darklord Djehuty (face-up monsters)
     (rf'If you control an? ((?:{ATTR_RE} )?(?:{RACES_RE} ?)?(?:"[^"]+" )?)(Fusion|Synchro|Xyz|Link)? ?[Mm]onster',
      lambda m: f".control {strict_filter(m[1], **({'how': f'some .{m[2].lower()}'} if m[2] else {}))} 1 false"),
@@ -13505,10 +13594,24 @@ WATCH_WHEN = [
      lambda m: ".targeted {} (some false)"),
     # The attack declaration (`Watch.cost`, ATTACK_DOES): Naturia Butterfly, Number 39: Utopia Roots (either player's
     # attack), Bravedrive (your attacking monster, `FieldWhen.declares`)
-    (r"(?P<pre>Once per turn, when|When) your opponent's monster declares an attack: ", lambda m: ".foeAttack false"),
+    (r"(?P<pre>Once per turn, when|When) (?:your|an) opponent's monster declares an attack: ",
+     lambda m: ".foeAttack false"),
     (r"(?P<pre>When) any player's monster declares an attack: ", lambda m: ".foeAttack false true"),
     # VWXYZ-Dragon Catapult Cannon: this card's own attack (EFFECT_TYPE_SINGLE), not a direct one
     (r"(?P<pre>When) this card declares an attack on an opponent's monster: ", lambda m: ".attacks (some false)"),
+    # The attack declaration of the card itself (EFFECT_TYPE_SINGLE with EVENT_ATTACK_ANNOUNCE), with a condition that
+    # is checked then and on activation (`Watch.cond`): Gravekeeper's Assailant (`Duel.IsEnvironment(47355498)`),
+    # Turbo Warrior (`d:IsFaceup()`), Dark Diviner (`tc:GetAttack()>e:GetHandler():GetAttack()`)
+    (r'(?P<pre>When) this card declares an attack while "(?P<en>[^"]+)" is on the field: ',
+     lambda m: (".attacks ", f'(.place {name_zh(chr(34) + m["en"] + chr(34))})',
+                f"场上有「{name_zh(chr(34) + m['en'] + chr(34)).strip(chr(34))}」存在")),
+    (r"(?P<pre>When) this card declares an attack on a Level (?P<lv>\d+) or higher Synchro Monster: ",
+     lambda m: (".attacks (some false)",
+                f"(.foe [.attack, .defense] {{ minLevel := {m['lv']}, type := some .synchro }})",
+                f"攻击对象是 {m['lv']} 星以上的同调怪兽")),
+    (r"(?P<pre>When) this card declares an attack, if the ATK of the attack target is higher than this card: ",
+     lambda m: (".attacks (some false)", ".outgunned", "攻击对象表侧表示、攻击力比这张卡高")),
+    (r"(?P<pre>When|If) this (?:face-up )?card declares an attack(?:: |, )", lambda m: ".attacks "),
     # Altergeist Dragvirion: `tc:IsControler(1-tp) and tc:IsSummonType(SUMMON_TYPE_SPECIAL)`
     (r"(?P<pre>When) an opponent's Special Summoned monster declares an attack: ",
      lambda m: ".foeAttack false false .special"),
@@ -13528,6 +13631,40 @@ ATTACK_DOES = [
      r"not activated\))?\.",
      lambda m: ".repos false true { atk := true, dfn := true, down := some true"
                + (", quiet := true" if m["quiet"] else "") + ", struck := true }"),
+    # Gravekeeper's Assailant, Infinity Dark (a target too, whatever its text says)
+    (r"[Yy]ou can (?:target 1 face-up monster your opponent controls; change that target's battle position|change the "
+     r"battle position of 1 face-up monster your opponent controls)\.",
+     lambda m: ".repos false true { atk := true, dfn := true }"),
+    # The attack target without targeting it (`Duel.GetAttackTarget()` at resolution, `State.posHits`): Sky Galloping
+    # Gaia the Dragon Champion. A Set monster is turned to face-up Attack Position.
+    (r"[Yy]ou can change the battle position of that opponent's monster\.",
+     lambda m: ".positions false true { atk := true, dfn := true, down := some true, struck := true }"),
+    # Evil HERO Dark Gaia: `Card.IsDefensePos`, face-down ones too
+    (r"[Yy]ou can change all Defense Position monsters your opponent controls to face-up Attack Position\. \(Flip "
+     r"effects are not activated at this time\.\)",
+     lambda m: ".positions false true { dfn := true, down := some true, quiet := true }"),
+    # EFFECT_SET_ATTACK_FINAL and EFFECT_SET_DEFENSE_FINAL on the face-up monsters with a DEF, at least one. Chaos
+    # King Archfiend
+    (r"[Yy]ou can switch the current ATK and DEF of all face-up monsters your opponent controls\.",
+     lambda m: set_stat("(.all false true {} true)", ".swap", "ATK/DEF")),
+    # `math.ceil(c:GetBaseAttack()/2)` of this card (`SetVal.origHalf`): Lionhearted Locomotive
+    (r"[Ii]ts ATK becomes half its original ATK\.", lambda m: set_stat(".me", ".origHalf")),
+    # The attack target: Turbo Warrior; not if its ATK is not higher any more (`SetVal.rival`)
+    (r"[Hh]alve the ATK of the attack target\.", lambda m: set_stat("(.fight { foe := true })", ".half")),
+    (r"The ATK of the attack target becomes equal to this face-up card's current ATK\. This change lasts\.",
+     lambda m: set_stat("(.fight { foe := true })", ".rival")),
+    # Destiny HERO - Celestial: `IsFaceup() and IsType(TYPE_SPELL)`, LOCATION_ONFIELD
+    (r"[Yy]ou can target 1 face-up Spell your opponent controls; destroy it\.",
+     lambda m: ".destroyCards [{ monsters := false, side := some .opp, faceDown := false, "
+               "card := some { sort := .spell none } }] false"),
+    # Heroic Challenger - Spartan: `Duel.SelectTarget` of a face-up monster, `GetBaseAttack()` when it resolves
+    (r"[Yy]ou can target 1 face-up (\"[^\"]+\") monster you control, except this card; this card gains ATK equal to "
+     r"that face-up monster's original ATK\.",
+     lambda m: f".setStat {{ who := .one {{ {boost_filter(m[1]).strip('{ }')}, side := some .mine, others := true }}, "
+               "val := .orig 1, atk := false, gain := true }"),
+    # Performapal Elephammer: at least one (`Card.IsAbleToHand`)
+    (r"[Yy]ou can return all Spell and Trap Cards your opponent controls to the hand\.",
+     lambda m: sweep_back("mine := false")),
     (r"[Yy]ou can negate (?:the|that) attack\.", lambda m: ".negateAttack"),
     # `a:IsFaceup() and a:IsType(TYPE_XYZ)`: `a:GetRank()*500`, on this card (EFFECT_UPDATE_ATTACK without an end)
     (r"[Yy]ou can negate the attack, and if you negated an Xyz Monster's attack, this card gains ATK equal to that "
@@ -13655,7 +13792,7 @@ def watch_plain(c: dict, x: str, more: tuple = ()) -> dict | None:
         body = x[m.end():]
         opt = body[:7].lower() == "you can"
         try:
-            when = make(m)
+            when, *cond = as_tuple(make(m))
             does = ATTACK_DOES + TRIG_DOES \
                 if when.startswith((".foeAttack ", ".declares ", ".targeted ", ".attacks ")) else TRIG_DOES
             does = extra + does
@@ -13671,8 +13808,15 @@ def watch_plain(c: dict, x: str, more: tuple = ()) -> dict | None:
                                 ("canMiss", opt and pre.lower().endswith("when") and name not in WATCH_DELAY),
                                 ("stays", name in STAYS_TOO), ("attack", when == ".foeAttack"),
                                 ("damage", opt and battle)) if v}
-        return {"when": when, "effect": effect, "flags": flags}
+        return {"when": when.strip(), "effect": effect, "flags": flags} | \
+            ({"cond": cond[0], "condZh": cond[1]} if cond else {})
     return None
+
+
+# A sentence that belongs to the one before: Dark Diviner, Evil HERO Dark Gaia (`Duel.ChangePosition` with
+# `noflip`)
+WATCH_ALSO = (r"This change lasts until the end of the Battle Phase\.",
+              r"\(Flip effects are not activated at this time\.\)")
 
 
 def watch_of(c: dict, text: str) -> tuple[str, dict | None]:
@@ -13683,10 +13827,13 @@ def watch_of(c: dict, text: str) -> tuple[str, dict | None]:
     body = text.removesuffix(each)
     sents = sentences(body)
     for i, x in enumerate(sents):
+        after = sents[i + 1:]
+        if after and any(re.fullmatch(p, after[0]) for p in WATCH_ALSO):
+            x = x + " " + after[0]
+            after = after[1:]
         w = watch_match(c, x)
         if w is None:
             continue
-        after = sents[i + 1:]
         if after and after[0] == WATCH_STAYS:
             w["flags"].add("stays")
             after = after[1:]
@@ -13716,19 +13863,26 @@ def with_watch(c: dict, r: tuple | None, w: dict) -> tuple | None:
         return None
     if "each effect" in c["text"]["en"] and not one_effect(r):
         return None
+    return r[0] + [watch_key(w)], *r[1:]
+
+
+def watch_key(w: dict) -> str:
+    """The `watch` field for the effect `w` (noted for COVERAGE.md)."""
     k = "watch := some " + lean_watch(w)
     WATCH_ROWS[k] = w
-    KEYWORD_ZH_DYN[k] = "自己的召唤的另一个诱发效果" if "me" in w["flags"] else "看别的卡的诱发效果"
-    return r[0] + [k], *r[1:]
+    KEYWORD_ZH_DYN[k] = "自己的召唤的另一个诱发效果" if "me" in w["flags"] else \
+        "自己攻击宣言时的诱发效果" if w["when"].startswith(".attacks") else "看别的卡的诱发效果"
+    return k
 
 
-WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "ready", "damage", "me")
+WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "ready", "damage", "me", "share")
 
 
 def lean_watch(w: dict) -> str:
     """The `Watch` as a Lean structure instance."""
     return (f'{{ when := {w["when"]}, effect := {w["effect"]}'
             + "".join(f", {k} := true" for k in WATCH_FLAGS if k in w["flags"])
+            + (f', cond := {w["cond"]}' if w.get("cond") else "")
             + (f', lure := some {w["lure"]}' if w.get("lure") else "")
             + (f', cost := {w["cost"]}' if w.get("cost") else "") + follow_field(w) + " }")
 
@@ -13751,11 +13905,13 @@ def watch_row(c: dict) -> dict | None:
 def watch_zh(w: dict) -> str:
     """When the effect `w` triggers, for COVERAGE.md."""
     names = (("optional", "可以不发动"), ("canMiss", "会错过时点"), ("once", "1 回合 1 次"),
-             ("nameOnce", "按卡名 1 回合 1 次"), ("stays", "结算时也要表侧表示在场上"),
+             ("nameOnce", "按卡名 1 回合 1 次"), ("share", "和另一个诱发效果一共 1 次"),
+             ("stays", "结算时也要表侧表示在场上"),
              ("me", "只看这张卡自己"), ("attack", "这张卡是攻击表示"), ("ready", "发动时这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
     lure = {None: [], LURE_HALF: ["攻击对象转移为那只怪兽，攻击怪兽的攻击力变成一半"]}.get(
         w.get("lure"), ["攻击对象转移为那只怪兽，马上进行伤害计算"])
-    pay = ["代价：" + ign_cost_zh(w["cost"])] if w.get("cost") else []
+    pay = ([] if w.get("cond", ".free") in ("", ".free") else [w["condZh"]]) \
+        + (["代价：" + ign_cost_zh(w["cost"])] if w.get("cost") else [])
     return "、".join([f'`{w["when"]}`'] + [z for k, z in names if k in w["flags"]] + lure + pay)
 
 
@@ -14349,6 +14505,9 @@ FOLLOWS = AIM_FOLLOWS + [
      lambda m: (f".fx (.damage {m[1]} 0)", {})),
     (r"(?<=if you do, destroy it), then inflict (\d+) damage to your opponent",
      lambda m: (f".fx (.damage {m[1]} 0)", {})),
+    # Destiny HERO - Celestial: `Duel.Destroy(tc,REASON_EFFECT)~=0`
+    (r"(?<=; destroy it), and if you do, inflict (\d+) damage to your opponent",
+     lambda m: (f".fx (.damage {m[1]} 0)", {})),
     # Karma Cut
     (r", then banish all cards with the same name as that monster from your opponent's (?:GY|Graveyard)",
      lambda m: (".twins", {})),
@@ -14822,7 +14981,9 @@ def plain_text(en: str) -> str:
 BURY_HEAD = (r"(?P<pre>When|If) this (?P<born>(?:Fusion|Synchro|Xyz|Link) Summoned )?card"
              r"(?P<where> on the field| you control| in your possession| in its owner's (?:control|possession))? is ")
 BURY_FROM = {"the field": "[.field]", "your field": "[.field]", "the hand": "[.hand]", "your hand": "[.hand]",
-             "your hand or Deck": "[.hand, .deck]", "the hand or Deck": "[.hand, .deck]"}
+             "your hand or Deck": "[.hand, .deck]", "the hand or Deck": "[.hand, .deck]",
+             # Edge Imp Chain: LOCATION_HAND+LOCATION_ONFIELD
+             "the hand or field": "[.hand, .field, .zone]"}
 BURY_BY = {None: ".any", "card effect": ".effect", "a card effect": ".effect",
            "an opponent's card effect": ".foe", "your opponent's card effect": ".foe",
            "your opponent's card": "(.foe true)", "an opponent's card": "(.foe true)"}
@@ -15160,7 +15321,14 @@ def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
             return None
         other = [k for k in keys if k.startswith(("burial := ", "exile := "))]
         rise = [k for k in keys if k.startswith("rise := ")]
-        if rise:                    # Chiwen, Light of the Yang Zing
+        watch = [k for k in keys if k.startswith("watch := ")]
+        if watch and not other and not rise:    # Edge Imp Chain (`Watch.share`)
+            w = WATCH_ROWS[watch[0]]
+            if r[1] or any(r[2:]) or "nameOnce" not in w["flags"]:
+                return None
+            w = w | {"flags": w["flags"] | {"share"}}
+            keys = [k for k in keys if k != watch[0]] + [watch_key(w)]
+        elif rise:                  # Chiwen, Light of the Yang Zing
             fx = RISE_ROWS[rise[0]]
             if other or r[1] or any(r[2:]) or not fx.get("once"):
                 return None

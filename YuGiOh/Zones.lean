@@ -728,15 +728,37 @@ theorem State.ZonesOk.endDamageStep {s : State} {b : Attack} (h : s.ZonesOk) : (
       { m with battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos })
     (fun _ => rfl) h) rfl rfl
 
-/-- 战斗阶段结束（`State.endBattlePhase`）：怪兽只是变成守备表示，编号不变 -/
-theorem State.ZonesOk.endBattlePhase {s : State} (h : s.ZonesOk) : s.endBattlePhase.ZonesOk := by
+/-- 场上怪兽的变化到时候消失（`Player.settled`、`State.lull`）：编号不变 -/
+theorem State.ZonesOk.settled {s : State} {side : Side} {u : Until} (h : s.ZonesOk) :
+    (s.modifyPlayer side (·.settled u)).ZonesOk := by
   refine h.mono (fun side' => ?_) (fun i ⟨side', m, hm, hid⟩ => ?_)
-  · cases side' <;> exact List.Sublist.refl _
-  · cases side'
-    · refine ⟨.mine, if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m,
-        List.mem_map_of_mem hm, ?_⟩
-      split <;> exact hid
-    · exact ⟨.opp, m, hm, hid⟩
+  · cases side <;> cases side' <;> exact List.Sublist.refl _
+  · by_cases hs : side' = side
+    · subst hs
+      refine ⟨side', m.settled u, ?_, (m.settled_id u).trans hid⟩
+      cases side' <;> exact List.mem_map_of_mem hm
+    · refine ⟨side', m, ?_, hid⟩
+      cases side <;> cases side' <;> first | exact hm | exact absurd rfl hs
+
+theorem State.ZonesOk.lull {s : State} (h : s.ZonesOk) : s.lull.ZonesOk := by
+  unfold State.lull
+  split
+  · exact h.settled.settled
+  · exact h
+
+/-- 战斗阶段结束（`State.endBattlePhase`）：怪兽只是变成守备表示、数值变化消失，编号不变 -/
+theorem State.ZonesOk.endBattlePhase {s : State} (h : s.ZonesOk) : s.endBattlePhase.ZonesOk := by
+  have h1 : (s.modifyPlayer .mine (fun p => { p with monsters := p.monsters.map fun m =>
+      if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m })).ZonesOk := by
+    refine h.mono (fun side' => ?_) (fun i ⟨side', m, hm, hid⟩ => ?_)
+    · cases side' <;> exact List.Sublist.refl _
+    · cases side'
+      · refine ⟨.mine,
+          if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m,
+          List.mem_map_of_mem hm, ?_⟩
+        split <;> exact hid
+      · exact ⟨.opp, m, hm, hid⟩
+  exact State.ZonesOk.players (h1.settled (side := .mine) (u := .battle)).settled rfl rfl
 
 /-- 无效这次攻击（`State.dropAttack`）：场上的卡不变 -/
 theorem State.ZonesOk.dropAttack {s : State} {b : Attack} (h : s.ZonesOk) : (s.dropAttack b).ZonesOk := by
@@ -806,7 +828,7 @@ theorem State.ZonesOk.rankUp {s : State} {who : Side} {self : Option Nat} {id n 
   · split
     · refine State.ZonesOk.updateMonster (fun m => ?_) h
       split
-      · unfold Monster.grown; dsimp only; split <;> rfl
+      · exact Monster.grown_id _ _ _
       · rfl
     · exact h
   · exact h
@@ -910,7 +932,8 @@ theorem State.ZonesOk.pumpAt {s : State} {who : Side} {p : Pump} {id : Nat} (h :
   have hf : ∀ m : Monster, (m.pumped who p (s.pumpBy who p)).id = m.id := fun m => by
     unfold Monster.pumped
     split
-    · rw [Monster.exempted_id, Monster.negateIf_id]; split <;> rfl
+    · rw [Monster.exempted_id, Monster.negateIf_id]
+      split <;> first | exact Monster.ebbing_id _ _ _ _ _ | rfl
     · split <;> rfl
   unfold State.pumpAt
   exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl)
@@ -1343,6 +1366,9 @@ theorem State.setMon_id (s : State) (who side : Side) (z : SetStat) (m : Monster
     · rfl
     · rfl
     · cases z.dfn <;> rfl
+    · split
+      · split <;> rfl
+      · rfl
     · rfl
     · rfl
     · cases z.atk <;> cases z.dfn <;> rfl
@@ -1358,7 +1384,7 @@ theorem State.setSelf_id (s : State) (side : Side) (z : SetStat) (m x : Monster)
     · rw [Monster.relevel_id]
       repeat' split
       all_goals rfl
-    · rfl
+    · exact Monster.lifted_id _ _ _ _ _ _
 
 /-- 两只怪兽的等级都变成合计（`State.setBoth`）之后格子还是合法的 -/
 theorem State.ZonesOk.setBoth {s : State} {z : SetStat} {t : Nat} {m : Monster} {x : Nat} (h : s.ZonesOk) :
@@ -1446,10 +1472,7 @@ theorem State.ZonesOk.sendOff {s : State} {who : Side} {g : Send} {id : Nat} {x 
 
 theorem State.ZonesOk.sendMonster {s : State} {who : Side} {g : Send} {r : Option Ref} {x : Option Source}
     (h : s.ZonesOk) : (s.resolve who (.sendMonster g) r x).ZonesOk := by
-  have hg : ∀ (g : Grow) (m : Monster), (m.grown g g.n).id = m.id := fun g m => by
-    unfold Monster.grown
-    dsimp only
-    split <;> rfl
+  have hg : ∀ (g : Grow) (m : Monster), (m.grown g g.n).id = m.id := fun g m => m.grown_id g g.n
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ |
     ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;> simp only [State.resolve] <;> try exact h
   · exact h.sendOff
@@ -1690,7 +1713,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       have hf : ∀ m : Monster,
           (if m.faceUp then Monster.exempted who g.immune (m.grown g (s.growBy who g)) else m).id = m.id := fun m => by
         split
-        · rw [Monster.exempted_id]; unfold Monster.grown; dsimp only; split <;> rfl
+        · rw [Monster.exempted_id, Monster.grown_id]
         · rfl
       exact State.ZonesOk.updateMonster hf (State.ZonesOk.updateMonster hf h)
     all_goals zones_tac
@@ -2618,7 +2641,7 @@ theorem State.ZonesOk.afterBattle {s : State} {lost : List Lost} (h : s.ZonesOk)
   · exact State.ZonesOk.players h rfl rfl
   · split
     · exact State.ZonesOk.players h rfl rfl
-    · exact h
+    · exact h.lull
 
 /-- 进入伤害计算之前（`State.enterCalc`）：场上的卡不变 -/
 theorem State.ZonesOk.enterCalc {s : State} (b : Attack) (h : s.ZonesOk) : (s.enterCalc b).ZonesOk := by
@@ -2650,8 +2673,10 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
   unfold State.afterChain
   split
   · exact State.ZonesOk.players h rfl rfl
-  · split
-    · exact h
+  · have hx : ({ s with battle := none } : State).lull.ZonesOk :=
+      (State.ZonesOk.players (t := { s with battle := none }) h rfl rfl).lull
+    split
+    · exact h.lull
     · rename_i b _
       split
       · exact State.ZonesOk.players h rfl rfl
@@ -2659,24 +2684,24 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
         · split
           · split
             · exact h.replay
-            · exact State.ZonesOk.players h rfl rfl
+            · exact hx
           · split
             · split
               · exact h.realign _
               · exact State.ZonesOk.battleStart _ h
-            · exact State.ZonesOk.players h rfl rfl
+            · exact hx
         · split
           · exact h.enterCalc b
-          · exact State.ZonesOk.endDamageStep h
+          · exact (State.ZonesOk.endDamageStep h).lull
         · split
           · exact State.ZonesOk.players h rfl rfl
-          · exact State.ZonesOk.endDamageStep h
+          · exact (State.ZonesOk.endDamageStep h).lull
         · dsimp only
           split
           · exact State.ZonesOk.players (State.ZonesOk.calcNow b h) rfl rfl
           · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.damageCalc b (h.hush b)))
         · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.battleBreak b h.fall))
-        · exact State.ZonesOk.players h rfl rfl
+        · exact hx
 
 theorem State.ZonesOk.openWindow {s : State} {ev : Event} (h : s.ZonesOk) : (s.openWindow ev).ZonesOk :=
   h.players rfl rfl

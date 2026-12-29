@@ -568,7 +568,8 @@ structure PosMap where
   /-- 「这个时候，反转怪兽的效果不发动」：里侧表示的翻开时反转效果不诱发（`State.flipTo` 的 `quiet`；ygopro 的
   `Duel.ChangePosition` 的 `noflip`）。VW-强击虎 -/
   quiet : Bool := false
-  /-- 「以攻击对象怪兽为对象」：只能选进行中的战斗的攻击对象（选对象时看）。VWXYZ-神龙强击炮 -/
+  /-- 「以攻击对象怪兽为对象」：只能选进行中的战斗的攻击对象（选对象时看）。VWXYZ-神龙强击炮。不取对象的（`Effect.positions`）
+  只改变攻击对象（`State.posHits`；天翔之龙骑士 盖亚） -/
   struck : Bool := false
   deriving Repr, DecidableEq
 
@@ -1633,6 +1634,17 @@ structure Hide where
   stuck : Bool := false
   deriving Repr, DecidableEq
 
+/-- 攻击力·守备力的变化到什么时候消失（`Grow.till`、`Pump.till`、`SetStat.till`；`none` 是直到回合结束） -/
+inductive Until where
+  /-- 直到伤害步骤结束时（ygopro 的 `RESET_PHASE+PHASE_DAMAGE`）：这次攻击结束的时候，攻击被无效、没有进入伤害步骤也一样 -/
+  | damage
+  /-- 直到战斗阶段结束时（`RESET_PHASE+PHASE_BATTLE`） -/
+  | battle
+  deriving Repr, DecidableEq
+
+/-- 到了 `u` 的时候，到 `t` 为止的变化消失吗：战斗阶段结束的时候两种都消失 -/
+def Until.over (t u : Until) : Bool := t == u || u == .battle
+
 /-- 直到回合结束的攻击力·守备力变化（`Effect.pump`）：以场上 1 只满足 `f` 的表侧表示怪兽为对象
 （`f.side` 相对于发动效果的一方），`attacking` 为真时只能以正在攻击的怪兽为对象；攻击力上升（`up` 为假时下降）`n`，
 `dfn` 为真时守备力也一样变化。突进（700）、盾矛（攻击力·守备力 +400）、鼓舞（自己的怪兽 +700）、
@@ -1666,6 +1678,8 @@ structure Pump where
   /-- 那只怪兽这回合还不受这些效果影响（`Monster.immunes`）。禁忌的圣枪（魔法·陷阱卡）、No.81 超重型炮塔列车 优越多拉炮
   （`n` 是 0：只有这个） -/
   immune : Option Immune := none
+  /-- 上升的攻击力·守备力到什么时候消失（`Ebb`；只用在 `up` 为真的时候）。虚荣巨影 -/
+  till : Option Until := none
   deriving Repr, DecidableEq
 
 /-- 召唤被无效的怪兽怎么处理（`Effect.negateSummon`） -/
@@ -1717,6 +1731,8 @@ structure Grow where
   /-- 变化的不是这张卡，是用这张卡作为素材召唤的怪兽（「那只怪兽的攻击力上升」，`Pend.sum`）：不是它自己的效果给的，
   所以它的效果被无效时不消失（不记在 `Monster.own` 里；ygopro 的重置条件没有 `RESET_DISABLE`）。高超同调士 -/
   mat : Bool := false
+  /-- 上升的攻击力·守备力到什么时候消失（`Ebb`；只用在 `up` 为真的时候）。毛绒动物·狮子、灵魂龙 -/
+  till : Option Until := none
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一个数值（`Than`）：现在的攻击力、守备力（连接怪兽没有守备力，不满足），原本的攻击力（`State.origAtkOf`） -/
@@ -1813,6 +1829,11 @@ inductive SetVal where
   | origUp (n : Nat)
   /-- 守备力变成自己场上的表侧表示怪兽原本守备力的合计（`State.wall`；连接怪兽没有守备力，不算）。团结 UNITY -/
   | allies
+  /-- 变成原本数值的一半（不是原本的数值变成一半：之后的上升下降才照样算）。勇气机关车 勇敢噗噗 -/
+  | origHalf
+  /-- 攻击力变成和它战斗的怪兽现在的攻击力，那只怪兽要表侧表示、攻击力比它低，不然不变（只用在 `SetWho.fight`）。
+  漆黑之朱姆沃尔特 -/
+  | rival
   deriving Repr, DecidableEq
 
 /-- 等级的一次变化（`Monster.lvs`；ygopro 的 `EFFECT_CHANGE_LEVEL`、`EFFECT_UPDATE_LEVEL`） -/
@@ -1863,6 +1884,8 @@ structure Fight where
   brief : Bool := false
   /-- 那只怪兽不会被这次战斗破坏（`Attack.guards`）。苍天之捷特、守卫竹篱、护盾战士 -/
   safe : Bool := false
+  /-- 那只怪兽要满足 `f` 才能发动（只在发动时看；`{}`：不看）。决斗融合（融合怪兽） -/
+  f : MonsterFilter := {}
   deriving Repr, DecidableEq
 
 /-- 「攻击力变成……」的是哪些怪兽（`SetStat.who`） -/
@@ -1911,7 +1934,8 @@ structure SetStat where
   /-- 变化的不是对象，是发动的怪兽自己：变成对象的数值（`val` 是 `.orig 1` 的话是对象原本的数值，`.same` 的话是现在的）。
   黑羽-龙卷之哈里肯、模仿的幻想师 -/
   copy : Bool := false
-  /-- 发动的怪兽自己的攻击力上升对象失去的数值（它还表侧表示在场上的话；效果被无效也留着）。暗叛逆超量龙、元素英雄 大地侠 -/
+  /-- 发动的怪兽自己的攻击力上升对象失去的数值（它还表侧表示在场上的话；效果被无效也留着）。暗叛逆超量龙、元素英雄 大地侠；
+  `atk` 是假的话对象不变，只有自己上升 `val` 的数值：急袭猛禽-起翼猎鹰、英豪挑战者 斯巴达兵（对象原本的攻击力） -/
   gain : Bool := false
   /-- 那只怪兽的效果也无效（`Monster.negate`）。狮面草的鬃毛、霞鸟 辉剑鸟 -/
   negate : Bool := false
@@ -1940,6 +1964,9 @@ structure SetStat where
   bar : Option Oath := none
   /-- 那些怪兽先变成表侧守备表示，变了的才变化数值（全部的怪兽，`SetWho.all`）。阿努比斯的诅咒 -/
   turn : Bool := false
+  /-- 「变成……」的数值（`Fix.till`）、上升的数值（`Fight.gain`、`gain`，`Ebb`）到什么时候消失。原本的数值变化、`plus`、等级
+  这些不看。恶魔混沌王、勇气机关车 勇敢噗噗、决斗融合 -/
+  till : Option Until := none
   deriving Repr, DecidableEq
 
 /-- 攻击力和守备力都要看的：没有守备力的连接怪兽不受影响，也不能作为对象（ygopro：`IsDefenseAbove(0)`） -/
@@ -3567,6 +3594,10 @@ inductive TrigCond where
   | beat (pos : List Position)
   /-- 「守备表示的这张卡战斗过」：这张卡在这次战斗里是守备表示。只在诱发时看（`TrigCond.posed`）。传说的柔术家 -/
   | braced
+  /-- 场上（哪一方的都可以）有表侧表示的卡名是 `n` 的魔法·陷阱卡（`State.environment`）。守墓的暗杀者（「王家长眠之谷」） -/
+  | place (n : String)
+  /-- 和这张卡战斗的对方怪兽表侧表示，攻击力比这张卡高。漆黑之朱姆沃尔特 -/
+  | outgunned
   deriving Repr, DecidableEq
 
 /-- 诱发条件里要看这次战斗的表示形式的（`TrigCond.beat`、`TrigCond.braced`）成立吗：`me` 是这张卡、`foe` 是战斗破坏的
@@ -3855,6 +3886,11 @@ structure QuickAbility where
   ifs : List Control := []
   /-- 这张卡是特殊召唤的（`Monster.sp`）才能发动。封狼雷坊 -/
   special : Bool := false
+  /-- 只在战斗步骤、没有连锁的时候才能发动（ygopro：`GetCurrentPhase()==PHASE_BATTLE_STEP and GetCurrentChain()==0`）：
+  战斗阶段开始的窗口（`Event.battleStart`）里也不行。高速战士 -/
+  step : Bool := false
+  /-- 这张卡通常召唤的回合才能发动（`Monster.normalUp`）。高速战士 -/
+  normal : Bool := false
   /-- `some true`：战斗的自己的怪兽是这张卡（注射天使 莉莉、熔岩谷炎人）；`some false`：是另外的怪兽（幻想之见习魔导师） -/
   fight : Option Bool := none
   /-- 「1 次战斗只能使用 1 次」：同一条连锁上只能发动一次（伤害步骤里的一个窗口只有一条连锁）。注射天使 莉莉 -/
@@ -4173,6 +4209,8 @@ inductive ProcMade where
   /-- **原本的**攻击力·守备力变成（不是 0 的话；`Monster.made`）。巨岩龙（除外的数量 × 700）、
   飞碟机人战士（融合素材原本攻击力的合计） -/
   | base (v : ProcVal)
+  /-- **原本的**攻击力变成（守备力不变）。邪心英雄 暗黑地魔（融合素材原本攻击力的合计） -/
+  | baseAtk (v : ProcVal)
   deriving Repr, DecidableEq
 
 /-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`MonsterSpec.oneTribute`）：条件 `cond` 成立的话，7 星以上的这张卡
@@ -4758,6 +4796,12 @@ structure Watch where
   cost : IgnCost := .none
   /-- 接着处理的效果（`Pend.follow`）。自然蝴蝶、花札卫-桐- -/
   follow : Option Follow := none
+  /-- 诱发的时候、发动的时候要成立的条件（`State.trigCond`、`Pend.cond`）。守墓的暗杀者（「王家长眠之谷」在场上）、
+  漆黑之朱姆沃尔特（攻击对象的攻击力比这张卡高） -/
+  cond : TrigCond := .free
+  /-- 「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」（要有 `nameOnce`）：和另一个诱发效果记在一起（`Pend.mark`）。
+  锋利小鬼·链子 -/
+  share : Bool := false
   deriving Repr, DecidableEq
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动和 `Pend.units` 一样：`TrigEffect.units` 次，
@@ -5074,6 +5118,8 @@ inductive AtkNeed where
   | alone
   /-- 自己场上有这张卡以外的满足 `f` 的表侧表示怪兽的场合。巨龙（龙族怪兽） -/
   | mate (f : MonsterFilter)
+  /-- 自己场上有这些卡的场合（`Control.holds`；这张卡自己也算进去）。娱乐伙伴 槌子巨象（别的「娱乐伙伴」卡：连这张卡 2 张） -/
+  | hold (k : Control)
   deriving Repr, DecidableEq
 
 /-- 「……在场上只能有 1 张表侧表示存在」（`MonsterSpec.sole`，`State.soleBars`；ygopro 的 `SetUniqueOnField`） -/
@@ -5734,6 +5780,18 @@ structure Fix where
   n : Nat
   seen : List Nat := []
   own : Bool := false
+  /-- 到什么时候消失（`SetStat.till`；`none` 是直到回合结束）。消失以后，这之前的上升下降也不回来（ygopro 登记
+  `EFFECT_SET_ATTACK_FINAL` 时就把它们去掉了，`card::add_effect`），这之后的上升下降照样算 -/
+  till : Option Until := none
+  deriving Repr, DecidableEq
+
+/-- 会消失的攻击力·守备力上升（`Monster.ebbs`）：已经算在 `Monster.atkBonus`、`Monster.defBonus` 里（`own` 为真的话
+`Monster.own` 里也有），到了 `till` 的时候减掉（`Monster.settled`）。毛绒动物·狮子、虚荣巨影 -/
+structure Ebb where
+  till : Until
+  atk : Nat := 0
+  dfn : Nat := 0
+  own : Bool := false
   deriving Repr, DecidableEq
 
 /-- 场上的一只怪兽 -/
@@ -5755,6 +5813,8 @@ structure Monster where
   /-- 上面四种变化里，这张卡自己的效果给的部分（`Effect.grow`）：这张卡的效果被无效时消失（`Monster.negate`；ygopro 的
   `RESET_DISABLE`），别的卡给的变化还留着。炎龙、废品战士 -/
   own : OwnStat := {}
+  /-- 上升里到伤害步骤、战斗阶段结束时消失的（`Ebb`）。离场、变成里侧表示时清空 -/
+  ebbs : List Ebb := []
   /-- 「攻击力（守备力）变成……」的数值（`Fix`、`Effect.setStat`）。离场、变成里侧表示时消失。颠倒眼镜、暗叛逆超量龙 -/
   fatk : Option Fix := none
   fdfn : Option Fix := none
@@ -6304,7 +6364,8 @@ def Source.of (who : Side) (c : Option CardKind) (fx : Bool) (e : Effect) (id : 
 没有写「这个卡名的」的「1 回合 1 次」（`Pend.each`）也按编号记 -/
 def Pend.mark (p : Pend) : Side × String × Ability :=
   match p.watch with
-  | some w => if w.once then (.mine, p.name, .watch p.mon) else (p.who, p.name, .watch none)
+  | some w =>
+    if w.once then (.mine, p.name, .watch p.mon) else (p.who, p.name, if w.share then .trigger else .watch none)
   | none =>
     if p.each then (.mine, p.name, .watch p.mon)
     else (p.who, p.name, p.key.getD (if p.rise.isSome then .rise else .trigger))
@@ -6748,11 +6809,35 @@ def Monster.seenDfn (m : Monster) : List Nat := (m.fdfn.map Fix.seen).getD []
 
 /-- 攻击力变成 `x`（`Effect.setStat`）：之前的上升下降都清零 -/
 def Monster.fixAtk (m : Monster) (x : Fix) : Monster :=
-  { m with fatk := some x, atkBonus := 0, atkLoss := 0, own := { m.own with atkUp := 0, atkDown := 0 } }
+  { m with fatk := some x, atkBonus := 0, atkLoss := 0, own := { m.own with atkUp := 0, atkDown := 0 },
+           ebbs := m.ebbs.map fun e => { e with atk := 0 } }
 
 /-- 守备力变成 `x` -/
 def Monster.fixDfn (m : Monster) (x : Fix) : Monster :=
-  { m with fdfn := some x, defBonus := 0, defLoss := 0, own := { m.own with defUp := 0, defDown := 0 } }
+  { m with fdfn := some x, defBonus := 0, defLoss := 0, own := { m.own with defUp := 0, defDown := 0 },
+           ebbs := m.ebbs.map fun e => { e with dfn := 0 } }
+
+/-- 刚上升的攻击力 `a`、守备力 `d` 到 `t` 的时候消失（`Ebb`；`none` 的话直到回合结束，什么也不用记） -/
+def Monster.ebbing (m : Monster) (t : Option Until) (a d : Nat) (own : Bool) : Monster :=
+  match t with
+  | some till => { m with ebbs := { till, atk := a, dfn := d, own } :: m.ebbs }
+  | none => m
+
+/-- 有到伤害步骤、战斗阶段结束时消失的变化吗（`Monster.ebbs`、`Fix.till`） -/
+def Monster.waning (m : Monster) : Bool :=
+  !m.ebbs.isEmpty || m.fatk.any (·.till.isSome) || m.fdfn.any (·.till.isSome)
+
+/-- 到了 `u` 的时候：到这时为止的上升（`Monster.ebbs`）减掉，「变成……」的数值（`Fix.till`）消失 -/
+def Monster.settled (m : Monster) (u : Until) : Monster :=
+  if m.waning then
+    let es := m.ebbs.filter (·.till.over u)
+    let os := es.filter (·.own)
+    { m with atkBonus := m.atkBonus - (es.map Ebb.atk).sum, defBonus := m.defBonus - (es.map Ebb.dfn).sum,
+             own := { m.own with atkUp := m.own.atkUp - (os.map Ebb.atk).sum,
+                                 defUp := m.own.defUp - (os.map Ebb.dfn).sum },
+             fatk := m.fatk.filter (!·.till.any (·.over u)), fdfn := m.fdfn.filter (!·.till.any (·.over u)),
+             ebbs := m.ebbs.filter (!·.till.over u) }
+  else m
 
 def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 
@@ -6871,7 +6956,8 @@ def Monster.negate (m : Monster) : Monster :=
            own := {}, made := none,
            atkBonus := m.atkBonus - m.own.atkUp, atkLoss := m.atkLoss - m.own.atkDown,
            defBonus := m.defBonus - m.own.defUp, defLoss := m.defLoss - m.own.defDown,
-           fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own), lvs := m.lvs.filter (!·.2) }
+           fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own), ebbs := m.ebbs.filter (!·.own),
+           lvs := m.lvs.filter (!·.2) }
 
 /-- 效果无效（`Monster.negate`），去了墓地也还是无效（`Monster.dulled`；`bar`：也不能发动） -/
 def Monster.dullBy (bar : Bool) (m : Monster) : Monster := { m with dulled := some (bar || m.dulled.getD false) }
